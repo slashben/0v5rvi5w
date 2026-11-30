@@ -1,0 +1,196 @@
+import { statSync } from 'node:fs';
+import { basename } from 'node:path';
+import {
+  columnOf, initial, lastAssistantText, lastToolSummary, reduce,
+  type Column, type Ev, type HookPayload, type PanelItem, type State, type Tracked,
+} from '@0v5rvi5w/core';
+import { transcriptPathFor, type RegistryEntry } from './registry.js';
+import type { SeenFile } from './seen.js';
+import { tailItems } from './tail.js';
+
+export interface SessionView {
+  key: string;
+  name: string; cwd: string; folder: string; kind: string;
+  state: State; column: Column; hooked: boolean;
+  line: string;
+  blockedKind?: 'permission' | 'question';
+  since: number;
+  stateSince: number;
+  rev: number;
+}
+export interface StoreDeps { scan(): RegistryEntry[]; seen: SeenFile; now(): number; tail?: typeof tailItems }
+
+interface Rec {
+  entry: RegistryEntry;
+  tracked: Tracked;
+  path?: string;
+  cache?: { path: string; mtime: number; items: PanelItem[] };
+}
+
+const THINKING = 'Thinking…';
+
+export class Store {
+  private recs = new Map<string, Rec>();
+  private listeners = new Set<() => void>();
+  private signature = '[]';
+  private tail: typeof tailItems;
+  /** One-shot: the first-run baseline covers only the first sweep after construction. */
+  private baseline: boolean;
+
+  constructor(private deps: StoreDeps) {
+    this.tail = deps.tail ?? tailItems;
+    this.baseline = deps.seen.firstRun;
+  }
+
+  refresh(): void {
+    const at = this.deps.now();
+    const live = new Map<string, RegistryEntry>();
+    for (const e of this.deps.scan()) live.set(String(e.pid), e);
+    for (const key of [...this.recs.keys()]) if (!live.has(key)) this.recs.delete(key);
+    for (const [key, e] of live) {
+      const rec = this.recs.get(key);
+      if (!rec) {
+        try { this.add(key, e, at); } catch (err) {
+          this.recs.delete(key);
+          console.error(`failed to add session ${key}:`, err);
+        }
+        continue;
+      }
+      const changed = rec.entry.status !== e.status || rec.entry.statusUpdatedAt !== e.statusUpdatedAt;
+      if (rec.entry.sessionId !== e.sessionId) { rec.path = undefined; rec.cache = undefined; }
+      rec.entry = e;
+      rec.tracked = reduce(rec.tracked, changed ? this.registryEv(e, at) : { t: 'tick', at });
+    }
+    if (this.baseline) this.deps.seen.flush(); // a first run with no sessions must still end the first run
+    this.baseline = false;
+    this.notify();
+  }
+
+  /** Applies a hook event; `pid` is the nearest `claude` process above the hook, used when session_id is unknown. */
+  hook(p: HookPayload, at: number, pid?: number): boolean {
+    let m = this.match(p.session_id, pid);
+    if (!m) {
+      // The session may have started since the last scan.
+      this.refresh();
+      m = this.match(p.session_id, pid);
+    }
+    if (!m) return false;
+    const { key, rec, bySession } = m;
+    if (p.hook_event_name === 'SessionEnd') {
+      // A pid match is only a guess; only an end matched by session_id removes the box (the scan drops dead ones).
+      if (!bySession) return false;
+      this.recs.delete(key);
+    } else {
+      if (typeof p.transcript_path === 'string' && p.transcript_path && p.transcript_path !== rec.path) {
+        rec.path = p.transcript_path; rec.cache = undefined;
+      }
+      rec.tracked = reduce(rec.tracked, { t: 'hook', at, p });
+    }
+    this.notify();
+    return true;
+  }
+
+  private match(sessionId: string, pid?: number): { key: string; rec: Rec; bySession: boolean } | undefined {
+    for (const [key, rec] of this.recs) if (rec.entry.sessionId === sessionId) return { key, rec, bySession: true };
+    const rec = pid === undefined ? undefined : this.recs.get(String(pid));
+    return rec ? { key: String(pid), rec, bySession: false } : undefined;
+  }
+
+  markSeen(key: string): void {
+    const rec = this.recs.get(key);
+    if (!rec) return;
+    const at = this.deps.now();
+    rec.tracked = reduce(rec.tracked, { t: 'seen', at });
+    this.deps.seen.set(rec.entry.sessionId, rec.tracked.lastTurnEndedAt ?? at);
+    this.notify();
+  }
+
+  views(): SessionView[] {
+    return [...this.recs].map(([key, r]) => this.view(key, r));
+  }
+
+  entry(key: string): (RegistryEntry & { transcriptPath?: string }) | undefined {
+    const rec = this.recs.get(key);
+    return rec ? { ...rec.entry, transcriptPath: this.pathOf(rec) } : undefined;
+  }
+
+  transcript(key: string): PanelItem[] {
+    const rec = this.recs.get(key);
+    return rec ? this.itemsOf(rec) : [];
+  }
+
+  onChange(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => { this.listeners.delete(fn); };
+  }
+
+  private registryEv(e: RegistryEntry, at: number): Ev {
+    return { t: 'registry', at, status: e.status, since: e.statusUpdatedAt, waitingFor: e.waitingFor };
+  }
+
+  private add(key: string, e: RegistryEntry, at: number): void {
+    const rec: Rec = { entry: e, tracked: initial(at) };
+    this.recs.set(key, rec);
+    const { seen } = this.deps;
+    if (e.status === 'idle') {
+      const last = lastAssistantText(this.itemsOf(rec));
+      rec.tracked.lastTurnEndedAt = last?.at;
+      rec.tracked.lastMessage = last?.text;
+    }
+    rec.tracked.seenAt = seen.get(e.sessionId);
+    if (this.baseline) {
+      rec.tracked.seenAt = rec.tracked.lastTurnEndedAt;
+      seen.set(e.sessionId, rec.tracked.lastTurnEndedAt ?? at);
+    }
+    rec.tracked = reduce(rec.tracked, this.registryEv(e, at));
+  }
+
+  private notify(): void {
+    const sig = JSON.stringify(this.views());
+    if (sig === this.signature) return;
+    this.signature = sig;
+    for (const fn of [...this.listeners]) fn();
+  }
+
+  private pathOf(rec: Rec): string | undefined {
+    return rec.path ??= transcriptPathFor(rec.entry);
+  }
+
+  private mtimeOf(path: string | undefined): number {
+    if (!path) return 0;
+    try { return statSync(path).mtimeMs; } catch { return 0; }
+  }
+
+  private itemsOf(rec: Rec): PanelItem[] {
+    const path = this.pathOf(rec);
+    if (!path) return [];
+    const mtime = this.mtimeOf(path);
+    if (mtime === 0) return this.tail(path);
+    if (rec.cache?.path === path && rec.cache.mtime === mtime) return rec.cache.items;
+    const items = this.tail(path);
+    rec.cache = { path, mtime, items };
+    return items;
+  }
+
+  private view(key: string, rec: Rec): SessionView {
+    const { entry: e, tracked: t } = rec;
+    const folder = basename(e.cwd);
+    let line = '';
+    let since = t.lastTurnEndedAt ?? 0;
+    if (t.state === 'working') {
+      line = t.hooked ? (t.activity ?? THINKING) : (lastToolSummary(this.itemsOf(rec)) ?? THINKING);
+      since = t.turnStartedAt ?? t.stateSince;
+    } else if (t.state === 'blocked') {
+      line = t.blocked?.text ?? '';
+      since = t.stateSince;
+    } else if (t.state === 'done-unseen') {
+      line = t.lastMessage ?? '';
+    }
+    return {
+      key, name: e.name || folder, cwd: e.cwd, folder, kind: e.kind,
+      state: t.state, column: columnOf(t.state), hooked: t.hooked,
+      line, blockedKind: t.state === 'blocked' ? t.blocked?.kind : undefined,
+      since, stateSince: t.stateSince, rev: this.mtimeOf(this.pathOf(rec)),
+    };
+  }
+}

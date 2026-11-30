@@ -1,0 +1,82 @@
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { procStartOf, scanRegistry, transcriptPathFor } from './registry.js';
+
+let dir: string;
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'reg-')); mkdirSync(join(dir, 'sessions')); });
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const put = (name: string, body: unknown) =>
+  writeFileSync(join(dir, 'sessions', name), typeof body === 'string' ? body : JSON.stringify(body));
+const valid = (over: Record<string, unknown> = {}) => ({
+  pid: 3, procStart: '77', sessionId: 's-3', cwd: '/w', name: 'n', kind: 'interactive',
+  status: 'busy', statusUpdatedAt: 5, ...over,
+});
+
+test('returns live entries with configDir set', () => {
+  put('3.json', valid());
+  const r = scanRegistry([dir], () => '77');
+  expect(r).toHaveLength(1);
+  expect(r[0]).toMatchObject({ pid: 3, sessionId: 's-3', name: 'n', cwd: '/w', status: 'busy', configDir: dir });
+});
+
+test('review focus 3: pid reuse is rejected', () => {
+  put('3.json', valid());
+  expect(scanRegistry([dir], () => '99')).toEqual([]);
+});
+
+test('dead process is rejected', () => {
+  put('3.json', valid());
+  expect(scanRegistry([dir], () => undefined)).toEqual([]);
+});
+
+test('review focus 2: truncated JSON and .key files are skipped', () => {
+  put('1.json', '{"pid":1,"sess');
+  put('2.abc.key', 'x');
+  put('3.json', valid());
+  const r = scanRegistry([dir], () => '77');
+  expect(r.map(e => e.pid)).toEqual([3]);
+});
+
+test('files lacking numeric pid or string sessionId are skipped', () => {
+  put('4.json', valid({ pid: '4' }));
+  put('5.json', valid({ sessionId: 5 }));
+  expect(scanRegistry([dir], () => '77')).toEqual([]);
+});
+
+test('reads several config dirs; missing dir is not an error', () => {
+  const other = mkdtempSync(join(tmpdir(), 'reg-'));
+  try {
+    mkdirSync(join(other, 'sessions'));
+    put('3.json', valid());
+    writeFileSync(join(other, 'sessions', '8.json'), JSON.stringify(valid({ pid: 8, sessionId: 's-8' })));
+    const r = scanRegistry([dir, join(dir, 'nope'), other], () => '77');
+    expect(r.map(e => e.pid).sort()).toEqual([3, 8]);
+    expect(r.find(e => e.pid === 8)!.configDir).toBe(other);
+  } finally { rmSync(other, { recursive: true, force: true }); }
+});
+
+test('procStartOf reads /proc', () => {
+  expect(procStartOf(process.pid)).toMatch(/^\d+$/);
+  expect(procStartOf(2 ** 22 + 12345)).toBeUndefined();
+});
+
+test('transcriptPathFor finds the transcript across project dirs', () => {
+  mkdirSync(join(dir, 'projects', 'p1'), { recursive: true });
+  writeFileSync(join(dir, 'projects', 'p1', 's-3.jsonl'), '');
+  put('3.json', valid());
+  const [e] = scanRegistry([dir], () => '77');
+  expect(transcriptPathFor(e)).toBe(join(dir, 'projects', 'p1', 's-3.jsonl'));
+  expect(transcriptPathFor({ ...e, sessionId: 'missing' })).toBeUndefined();
+});
+
+test('transcriptPathFor rejects session ids with path characters', () => {
+  mkdirSync(join(dir, 'projects', 'p1'), { recursive: true });
+  writeFileSync(join(dir, 'projects', 'p1', 's-3.jsonl'), '');
+  put('3.json', valid());
+  const [e] = scanRegistry([dir], () => '77');
+  expect(transcriptPathFor({ ...e, sessionId: '../p1/s-3' })).toBeUndefined();
+  expect(transcriptPathFor({ ...e, sessionId: '' })).toBeUndefined();
+});

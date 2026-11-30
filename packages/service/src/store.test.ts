@@ -1,0 +1,263 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { RegistryEntry } from './registry.js';
+import { SeenFile } from './seen.js';
+import { Store } from './store.js';
+
+let dir: string;
+let seenPath: string;
+let entries: RegistryEntry[];
+let clock: number;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'store-'));
+  seenPath = join(dir, 'state', 'seen.json');
+  entries = [];
+  clock = 100_000;
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const entry = (over: Partial<RegistryEntry> = {}): RegistryEntry => ({
+  pid: 11, sessionId: 's-11', cwd: '/w/proj', kind: 'interactive', status: 'idle',
+  statusUpdatedAt: 1000, configDir: dir, ...over,
+});
+const mk = () => new Store({ scan: () => entries, seen: new SeenFile(seenPath), now: () => clock });
+const transcript = (sessionId: string, atMs: number, text = 'done') => {
+  mkdirSync(join(dir, 'projects', 'p'), { recursive: true });
+  writeFileSync(join(dir, 'projects', 'p', `${sessionId}.jsonl`), JSON.stringify({
+    type: 'assistant', uuid: 'a1', timestamp: new Date(atMs).toISOString(),
+    message: { content: [{ type: 'text', text }] },
+  }) + '\n');
+};
+const hook = (name: string, extra: Record<string, unknown> = {}, sid = 's-11') =>
+  ({ session_id: sid, hook_event_name: name, ...extra }) as any;
+
+test('session appears from registry, disappears when entry goes away', () => {
+  const s = mk();
+  entries = [entry()];
+  s.refresh();
+  expect(s.views()).toHaveLength(1);
+  expect(s.views()[0]).toMatchObject({ key: '11', name: 'proj', folder: 'proj', state: 'idle', column: 'idle' });
+  entries = [];
+  s.refresh();
+  expect(s.views()).toEqual([]);
+});
+
+test('first run: already-finished sessions are idle, not done-unseen', () => {
+  transcript('s-11', 5000);
+  entries = [entry()];
+  const s = mk();
+  s.refresh();
+  expect(s.views()[0].state).toBe('idle');
+  expect(JSON.parse(readFileSync(seenPath, 'utf8'))).toHaveProperty('s-11');
+});
+
+test('second run: idle session finished after its seenAt is done-unseen', () => {
+  mkdirSync(join(dir, 'state'));
+  writeFileSync(seenPath, JSON.stringify({ 's-11': 4000 }));
+  transcript('s-11', 5000, 'all finished');
+  entries = [entry()];
+  const s = mk();
+  s.refresh();
+  expect(s.views()[0]).toMatchObject({ state: 'done-unseen', column: 'waiting', line: 'all finished', since: 5000 });
+});
+
+test('hook for unknown session returns false and adds nothing', () => {
+  const s = mk();
+  expect(s.hook(hook('UserPromptSubmit', {}, 'zzz'), clock)).toBe(false);
+  expect(s.hook(hook('UserPromptSubmit', {}, 'zzz'), clock, 999)).toBe(false);
+  expect(s.views()).toEqual([]);
+});
+
+test('hook falls back to a known pid', () => {
+  entries = [entry()];
+  const s = mk();
+  s.refresh();
+  expect(s.hook(hook('UserPromptSubmit', {}, 'other-id'), clock, 11)).toBe(true);
+  expect(s.views()[0]).toMatchObject({ state: 'working', hooked: true });
+});
+
+test('permission hook → view.column waiting, blockedKind permission, line is the tool description', () => {
+  entries = [entry({ status: 'busy' })];
+  const s = mk();
+  s.refresh();
+  s.hook(hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls -la' } }), clock);
+  const v = s.views()[0];
+  expect(v.column).toBe('waiting');
+  expect(v.blockedKind).toBe('permission');
+  expect(v.line).toContain('ls -la');
+});
+
+test('Stop then markSeen → idle, and persists across a new Store on the same seen file', () => {
+  entries = [entry({ status: 'busy', statusUpdatedAt: 2000 })];
+  const s = mk();
+  s.refresh();
+  clock += 10;
+  s.hook(hook('Stop', { last_assistant_message: 'finished it' }), clock);
+  expect(s.views()[0]).toMatchObject({ state: 'done-unseen', line: 'finished it' });
+  clock += 10;
+  s.markSeen('11');
+  expect(s.views()[0].state).toBe('idle');
+  entries = [entry({ status: 'idle', statusUpdatedAt: 2500 })];
+  const s2 = mk();
+  s2.refresh();
+  expect(s2.views()[0].state).toBe('idle');
+});
+
+test('B1: SessionEnd matched only by pid fallback does not remove the session', () => {
+  entries = [entry()];
+  const s = mk();
+  s.refresh();
+  expect(s.hook(hook('SessionEnd', {}, 'other-id'), clock, 11)).toBe(false);
+  expect(s.views()).toHaveLength(1);
+});
+
+test('B2: hook for a session not yet scanned triggers one refresh and is applied', () => {
+  const s = mk();
+  entries = [entry()];
+  expect(s.hook(hook('UserPromptSubmit'), clock)).toBe(true);
+  expect(s.views()[0]).toMatchObject({ state: 'working', hooked: true });
+});
+
+test('B5: a first run with zero sessions still creates seen.json (0600), so the next start is not a first run', () => {
+  const s = mk();
+  s.refresh();
+  expect(statSync(seenPath).mode & 0o777).toBe(0o600);
+  expect(new SeenFile(seenPath).firstRun).toBe(false);
+});
+
+test('B5: hooks with an unchanged transcript_path keep the transcript cache', () => {
+  const t = join(dir, 't.jsonl');
+  writeFileSync(t, '');
+  const tail = vi.fn(() => []);
+  entries = [entry()];
+  const s = new Store({ scan: () => entries, seen: new SeenFile(seenPath), now: () => clock, tail });
+  s.refresh();
+  s.hook(hook('UserPromptSubmit', { transcript_path: t }), clock);
+  s.transcript('11');
+  const n = tail.mock.calls.length;
+  s.hook(hook('PreToolUse', { transcript_path: t, tool_name: 'Read' }), clock);
+  s.transcript('11');
+  expect(tail.mock.calls.length).toBe(n);
+  const t2 = join(dir, 't2.jsonl');
+  writeFileSync(t2, '');
+  s.hook(hook('PreToolUse', { transcript_path: t2, tool_name: 'Read' }), clock);
+  s.transcript('11');
+  expect(tail.mock.calls.length).toBe(n + 1);
+});
+
+test('SessionEnd removes the session immediately', () => {
+  entries = [entry()];
+  const s = mk();
+  s.refresh();
+  expect(s.hook(hook('SessionEnd'), clock)).toBe(true);
+  expect(s.views()).toEqual([]);
+});
+
+test('killed session: entry gone on next refresh → removed', () => {
+  entries = [entry({ status: 'busy' })];
+  const s = mk();
+  s.refresh();
+  entries = [];
+  s.refresh();
+  expect(s.views()).toEqual([]);
+  expect(s.entry('11')).toBeUndefined();
+});
+
+test('service restart mid-turn: registry busy → working', () => {
+  entries = [entry({ status: 'busy', statusUpdatedAt: 7000 })];
+  const s = mk();
+  s.refresh();
+  expect(s.views()[0]).toMatchObject({ state: 'working', column: 'working', hooked: false, line: 'Thinking…', since: 7000 });
+});
+
+test('unhooked working session shows the last tool from the transcript', () => {
+  mkdirSync(join(dir, 'projects', 'p'), { recursive: true });
+  writeFileSync(join(dir, 'projects', 'p', 's-11.jsonl'), JSON.stringify({
+    type: 'assistant', uuid: 'a1', timestamp: new Date(1).toISOString(),
+    message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'make build' } }] },
+  }) + '\n');
+  entries = [entry({ status: 'busy' })];
+  const s = mk();
+  s.refresh();
+  expect(s.views()[0].line).toContain('make build');
+  expect(s.views()[0].rev).toBeGreaterThan(0);
+  expect(s.transcript('11')).toHaveLength(1);
+  expect(s.entry('11')?.transcriptPath).toBe(join(dir, 'projects', 'p', 's-11.jsonl'));
+});
+
+test('sessionId change keeps the box', () => {
+  entries = [entry({ status: 'busy' })];
+  const s = mk();
+  s.refresh();
+  s.hook(hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } }), clock);
+  const before = s.views()[0];
+  entries = [entry({ status: 'busy', sessionId: 's-new' })];
+  s.refresh();
+  expect(s.views()).toHaveLength(1);
+  expect(s.views()[0]).toMatchObject({ key: '11', state: 'working', hooked: true, stateSince: before.stateSince });
+  expect(s.entry('11')?.sessionId).toBe('s-new');
+});
+
+test('onChange fires once per effective change, not on no-op ticks', () => {
+  entries = [entry({ status: 'busy' })];
+  const s = mk();
+  const fn = vi.fn();
+  s.onChange(fn);
+  s.refresh();
+  expect(fn).toHaveBeenCalledTimes(1);
+  s.refresh(); s.refresh();
+  expect(fn).toHaveBeenCalledTimes(1);
+  s.hook(hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'x' } }), clock);
+  expect(fn).toHaveBeenCalledTimes(2);
+  const fn2 = vi.fn();
+  s.onChange(fn2)();
+  entries = [];
+  s.refresh();
+  expect(fn).toHaveBeenCalledTimes(3);
+  expect(fn2).not.toHaveBeenCalled();
+});
+
+test('review focus 5: name and cwd with spaces and quotes survive into the view unchanged', () => {
+  const cwd = `/w/my "odd" dir's`;
+  entries = [entry({ name: `na"me 'x'`, cwd })];
+  const s = mk();
+  s.refresh();
+  expect(s.views()[0]).toMatchObject({ name: `na"me 'x'`, cwd, folder: `my "odd" dir's` });
+});
+
+test('hook transcript_path overrides the globbed path', () => {
+  entries = [entry()];
+  const s = mk();
+  s.refresh();
+  s.hook(hook('UserPromptSubmit', { transcript_path: '/elsewhere/t.jsonl' }), clock);
+  expect(s.entry('11')?.transcriptPath).toBe('/elsewhere/t.jsonl');
+});
+
+test('first-run baseline applies only to the initial sweep: later finished session is done-unseen', () => {
+  transcript('s-11', 5000);
+  entries = [entry()];
+  const s = mk();
+  s.refresh();
+  expect(s.views()[0].state).toBe('idle');
+  transcript('s-22', 6000, 'late finish');
+  entries = [entry(), entry({ pid: 22, sessionId: 's-22' })];
+  s.refresh();
+  expect(s.views().find(v => v.key === '22')).toMatchObject({ state: 'done-unseen', line: 'late finish' });
+});
+
+test('refresh tolerates one session failing to be added', () => {
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const s = new Store({
+    scan: () => entries, seen: new SeenFile(seenPath), now: () => clock,
+    tail: p => { if (p.includes('s-bad')) throw new Error('boom'); return []; },
+  });
+  transcript('s-bad', 5000);
+  transcript('s-ok', 5000);
+  entries = [entry({ pid: 11, sessionId: 's-bad' }), entry({ pid: 12, sessionId: 's-ok' })];
+  s.refresh();
+  expect(s.views().map(v => v.key)).toEqual(['12']);
+  expect(err).toHaveBeenCalled();
+  err.mockRestore();
+});

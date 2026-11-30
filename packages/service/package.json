@@ -1,0 +1,27 @@
+{
+  "name": "@0v5rvi5w/service",
+  "version": "0.0.0",
+  "type": "module",
+  "bin": {
+    "0v5rvi5w": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "dependencies": {
+    "@0v5rvi5w/core": "*",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.0"
+  },
+  "exports": {
+    "./store": {
+      "types": "./dist/store.d.ts"
+    },
+    "./http": {
+      "types": "./dist/http.d.ts"
+    }
+  }
+}

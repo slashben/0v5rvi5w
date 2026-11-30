@@ -1,0 +1,38 @@
+{
+  "name": "0v5rvi5w",
+  "displayName": "0v5rvi5w",
+  "description": "Reports VS Code terminals to the local 0v5rvi5w dashboard and focuses them on request.",
+  "version": "0.0.1",
+  "publisher": "0v5rvi5w",
+  "private": true,
+  "license": "MIT",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./dist/extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "extensionKind": ["ui"],
+  "contributes": {
+    "configuration": {
+      "title": "0v5rvi5w",
+      "properties": {
+        "0v5rvi5w.port": {
+          "type": "number",
+          "default": 4777,
+          "description": "Port of the local 0v5rvi5w service."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node18 --external:vscode --outfile=dist/extension.js",
+    "package": "vsce package --no-dependencies --allow-missing-repository --skip-license",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": { "ws": "^8.18.0" },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.90.0",
+    "@types/ws": "^8.5.0",
+    "@vscode/vsce": "^3.0.0",
+    "esbuild": "^0.24.0"
+  }
+}

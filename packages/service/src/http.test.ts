@@ -1,0 +1,193 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import * as http from 'node:http';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import type { RegistryEntry } from './registry.js';
+import { SeenFile } from './seen.js';
+import { Store } from './store.js';
+import { createServer, MAX_HOOK_BODY, writeOrDrop } from './http.js';
+
+let dir: string;
+let server: http.Server;
+let port: number;
+let store: Store;
+let entries: RegistryEntry[];
+
+const entry = (over: Partial<RegistryEntry> = {}): RegistryEntry => ({
+  pid: 11, sessionId: 's-11', cwd: '/w/proj', kind: 'interactive', status: 'idle',
+  statusUpdatedAt: 1000, configDir: dir, ...over,
+});
+
+async function start(ancestors?: (pid: number) => number[], comm?: (pid: number) => string | undefined) {
+  entries = [entry()];
+  mkdirSync(join(dir, 'projects', 'p'), { recursive: true });
+  writeFileSync(join(dir, 'projects', 'p', 's-11.jsonl'), '');
+  store = new Store({
+    scan: () => entries, seen: new SeenFile(join(dir, 'seen.json')), now: () => 100_000,
+    tail: () => [{ kind: 'text', at: 1, text: 'hi' } as any],
+  });
+  store.refresh();
+  mkdirSync(join(dir, 'static'), { recursive: true });
+  writeFileSync(join(dir, 'static', 'index.html'), '<h1>idx</h1>');
+  server = createServer({
+    store, config: { configDirs: [], port: 0, stateDir: dir }, staticDir: join(dir, 'static'),
+    ancestors, comm,
+  });
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  port = (server.address() as AddressInfo).port;
+}
+
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'http-')); });
+afterEach(async () => {
+  server.closeAllConnections();
+  await new Promise(r => server.close(r));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function req(method: string, path: string, opts: { headers?: Record<string, string>; body?: string | Buffer } = {}) {
+  return new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const r = http.request({ host: '127.0.0.1', port, method, path, headers: opts.headers }, res => {
+      let b = ''; res.on('data', c => (b += c)); res.on('end', () => resolve({ status: res.statusCode!, body: b }));
+    });
+    r.on('error', reject);
+    r.end(opts.body);
+  });
+}
+const post = (body: unknown, q = '') => req('POST', `/hook${q}`, { body: JSON.stringify(body) });
+
+test('GET /api/events streams a snapshot, then another after a hook changes state', async () => {
+  await start();
+  const chunks: string[] = [];
+  const r = http.get({ host: '127.0.0.1', port, path: '/api/events' }, res => {
+    res.setEncoding('utf8'); res.on('data', c => chunks.push(c));
+  });
+  const until = async (n: number) => { for (let i = 0; i < 100 && chunks.join('').split('event: sessions').length - 1 < n; i++) await new Promise(r => setTimeout(r, 20)); };
+  await until(1);
+  expect(chunks.join('')).toContain('event: sessions');
+  expect(chunks.join('')).toContain('"state":"idle"');
+  await post({ session_id: 's-11', hook_event_name: 'UserPromptSubmit' });
+  await until(2);
+  expect(chunks.join('').split('event: sessions').length - 1).toBe(2);
+  expect(chunks.join('')).toContain('"state":"working"');
+  r.destroy();
+});
+
+test('POST /hook with a PermissionRequest for a known session → 204 and the view becomes waiting', async () => {
+  await start();
+  const res = await post({ session_id: 's-11', hook_event_name: 'PermissionRequest', tool_name: 'Bash' });
+  expect(res.status).toBe(204);
+  expect(store.views()[0]).toMatchObject({ state: 'blocked', blockedKind: 'permission' });
+});
+
+const comms = (map: Record<number, string>) => (pid: number) => map[pid] ?? 'sh';
+
+test('POST /hook resolves the session through ppid ancestry when session_id is unknown', async () => {
+  await start(pid => (pid === 999 ? [500, 11, 1] : []), comms({ 11: 'claude' }));
+  const res = await post({ session_id: 'other', hook_event_name: 'PermissionRequest', tool_name: 'Bash' }, '?ppid=999');
+  expect(res.status).toBe(204);
+  expect(store.views()[0].state).toBe('blocked');
+});
+
+test('B1: events from a nested unknown claude are dropped, not applied to the parent', async () => {
+  await start(pid => (pid === 999 ? [700, 500, 11, 1] : []), comms({ 700: 'claude', 11: 'claude' }));
+  await post({ session_id: 'nested', hook_event_name: 'PermissionRequest', tool_name: 'Bash' }, '?ppid=999');
+  expect(store.views()[0].state).toBe('idle');
+  await post({ session_id: 'nested', hook_event_name: 'SessionEnd' }, '?ppid=999');
+  expect(store.views()).toHaveLength(1);
+});
+
+test('B1: a direct child of the session claude with an unknown session_id is applied', async () => {
+  await start(pid => (pid === 999 ? [11, 1] : []), comms({ 11: 'claude' }));
+  await post({ session_id: 'other', hook_event_name: 'UserPromptSubmit' }, '?ppid=999');
+  expect(store.views()[0].state).toBe('working');
+});
+
+test('B1: SessionEnd matched only through the pid fallback keeps the session', async () => {
+  await start(pid => (pid === 999 ? [11, 1] : []), comms({ 11: 'claude' }));
+  await post({ session_id: 'other', hook_event_name: 'SessionEnd' }, '?ppid=999');
+  expect(store.views()).toHaveLength(1);
+});
+
+test('POST /hook with bad JSON → 204, no crash; body over the limit → 413', async () => {
+  await start();
+  expect(MAX_HOOK_BODY).toBe(16 * 1024 * 1024);
+  expect((await req('POST', '/hook', { body: '{nope' })).status).toBe(204);
+  expect((await req('POST', '/hook', { body: Buffer.alloc(MAX_HOOK_BODY + 1, 97) })).status).toBe(413);
+  expect((await req('GET', '/api/sessions/11/transcript')).status).toBe(200);
+});
+
+test('Host / Origin guard', async () => {
+  await start();
+  expect((await req('GET', '/', { headers: { Host: 'evil.example' } })).status).toBe(403);
+  expect((await req('GET', '/', { headers: { Host: 'localhost:4777', Origin: 'https://evil.example' } })).status).toBe(403);
+  expect((await req('GET', '/', { headers: { Host: '127.0.0.1:4777' } })).status).toBe(200);
+  expect((await req('GET', '/', { headers: { Host: '[::1]:4777', Origin: 'http://localhost:4777' } })).status).toBe(200);
+});
+
+test('transcript route returns items; unknown key → 404', async () => {
+  await start();
+  const ok = await req('GET', '/api/sessions/11/transcript');
+  expect(ok.status).toBe(200);
+  expect(JSON.parse(ok.body).items).toHaveLength(1);
+  expect((await req('GET', '/api/sessions/99/transcript')).status).toBe(404);
+});
+
+test('seen → 204, jump without handler → not available', async () => {
+  await start();
+  expect((await req('POST', '/api/sessions/11/seen')).status).toBe(204);
+  const j = await req('POST', '/api/sessions/11/jump');
+  expect(JSON.parse(j.body)).toEqual({ ok: false, reason: 'jump not available' });
+});
+
+test('static files, index fallback and path traversal', async () => {
+  await start();
+  expect((await req('GET', '/')).body).toContain('idx');
+  expect((await req('GET', '/some/route')).body).toContain('idx');
+  expect((await req('GET', '/../../etc/passwd')).status).toBe(404);
+  expect((await req('GET', '/%2e%2e/%2e%2e/etc/passwd')).status).toBe(404);
+});
+
+test('POST /hook still answers 204 and logs once when store.hook throws', async () => {
+  await start();
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const hook = vi.spyOn(store, 'hook').mockImplementation(() => { throw new Error('boom'); });
+  try {
+    const res = await post({ session_id: 's-11', hook_event_name: 'Stop' });
+    expect(res.status).toBe(204);
+    expect(err).toHaveBeenCalledTimes(1);
+  } finally { hook.mockRestore(); err.mockRestore(); }
+});
+
+test('B3: a 2 MB hook payload (large Write) is accepted and applied', async () => {
+  await start();
+  const res = await post({ session_id: 's-11', hook_event_name: 'PreToolUse', tool_name: 'Write',
+    tool_input: { file_path: '/a', content: 'x'.repeat(2 * 1024 * 1024) } });
+  expect(res.status).toBe(204);
+  expect(store.views()[0].state).toBe('working');
+});
+
+test('B5: SSE client that stops reading is destroyed once its buffer passes 1 MB', () => {
+  const destroy = vi.fn();
+  const res: any = { write: () => false, destroy, socket: { writableLength: 512 * 1024 } };
+  expect(writeOrDrop(res, 'x')).toBe(true);
+  expect(destroy).not.toHaveBeenCalled();
+  res.socket.writableLength = 1024 * 1024 + 1;
+  expect(writeOrDrop(res, 'x')).toBe(false);
+  expect(destroy).toHaveBeenCalledTimes(1);
+  expect(writeOrDrop({ write: () => true, destroy, socket: { writableLength: 5e6 } } as any, 'x')).toBe(true);
+});
+
+test('B5: SSE client unsubscribes from the store when it disconnects', async () => {
+  await start();
+  const offs: Array<ReturnType<typeof vi.fn>> = [];
+  const orig = store.onChange.bind(store);
+  vi.spyOn(store, 'onChange').mockImplementation(fn => { const off = vi.fn(orig(fn)); offs.push(off); return off; });
+  const r = http.get({ host: '127.0.0.1', port, path: '/api/events' }, res => res.resume());
+  for (let i = 0; i < 100 && offs.length === 0; i++) await new Promise(res => setTimeout(res, 10));
+  expect(offs).toHaveLength(1);
+  r.destroy();
+  for (let i = 0; i < 100 && offs[0].mock.calls.length === 0; i++) await new Promise(res => setTimeout(res, 10));
+  expect(offs[0]).toHaveBeenCalled();
+});

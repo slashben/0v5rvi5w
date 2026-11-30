@@ -1,0 +1,32 @@
+import type { SessionView } from '@0v5rvi5w/service/store';
+import { markSeen } from './api';
+import { colorIndex } from './color';
+import { boxLine } from './format';
+import { useJump } from './useJump';
+
+export function Box({ view, now, selected, onOpen }: { view: SessionView; now: number; selected: boolean; onOpen: (key: string) => void }) {
+  const { failure, run } = useJump(view.key);
+
+  const open = () => { onOpen(view.key); void markSeen(view.key); };
+  const doJump = (e: Event) => { e.stopPropagation(); void run(); };
+
+  return (
+    <div
+      class={`box state-${view.state}${selected ? ' selected' : ''}`}
+      style={{ '--stripe': `var(--ws-${colorIndex(view.cwd)})` }}
+      role="button"
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={e => { if (e.key === 'Enter' && e.target === e.currentTarget) open(); }}
+    >
+      <div class="box-top">
+        <span class="name">{view.name}</span>
+        {!view.hooked && <span class="limited" title="limited: restart session for full tracking">◌</span>}
+        <button class="jump" aria-label="Jump to terminal" onClick={doJump}>↗</button>
+      </div>
+      <div class="folder">{view.folder}</div>
+      <div class="line">{boxLine(view, now)}</div>
+      {failure && <div class="failure">{failure}</div>}
+    </div>
+  );
+}

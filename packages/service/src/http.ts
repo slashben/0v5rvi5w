@@ -1,0 +1,184 @@
+import * as http from 'node:http';
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize, sep } from 'node:path';
+import type { HookPayload } from '@0v5rvi5w/core';
+import type { Config } from './config.js';
+import { ancestors as realAncestors, comm as realComm } from './proctree.js';
+import { logEvent } from './spool.js';
+import type { Store } from './store.js';
+
+export interface JumpResult { ok: boolean; reason?: string }
+export interface ServerDeps {
+  store: Store; config: Config; staticDir?: string;
+  jump?: (key: string) => Promise<JumpResult>;
+  onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
+  ancestors?: (pid: number) => number[];
+  comm?: (pid: number) => string | undefined;
+}
+
+/** Largest accepted /hook body; a big Write payload must still get through. */
+export const MAX_HOOK_BODY = 16 * 1024 * 1024;
+/** An SSE client whose unsent buffer grows past this is dropped. */
+const MAX_SSE_BUFFER = 1024 * 1024;
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.map': 'application/json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+};
+
+function hostnameOf(hostHeader: string): string | undefined {
+  try { return new URL(`http://${hostHeader}`).hostname; } catch { return undefined; }
+}
+function originHostname(origin: string): string | undefined {
+  try { return new URL(origin).hostname; } catch { return undefined; }
+}
+function allowed(req: IncomingMessage): boolean {
+  const host = hostnameOf(req.headers.host ?? '');
+  if (host === undefined || !LOCAL_HOSTS.has(host)) return false;
+  const origin = req.headers.origin;
+  if (origin !== undefined) {
+    const oh = originHostname(origin);
+    if (oh === undefined || !LOCAL_HOSTS.has(oh)) return false;
+  }
+  return true;
+}
+
+/**
+ * Applies a hook event to the store and the event log. `ppid` enables the process-ancestry fallback:
+ * only the nearest `claude` process above the hook is a candidate, so events of a nested `claude -p`
+ * (unknown session) are dropped instead of landing on the session that started it.
+ */
+export function applyHook(
+  deps: Pick<ServerDeps, 'store' | 'config' | 'ancestors' | 'comm'>, p: HookPayload, at: number, ppid?: number,
+): void {
+  let pid: number | undefined;
+  if (ppid !== undefined) {
+    const find = deps.ancestors ?? realAncestors;
+    const commOf = deps.comm ?? realComm;
+    pid = [ppid, ...find(ppid)].find(n => commOf(n) === 'claude');
+  }
+  deps.store.hook(p, at, pid);
+  logEvent(join(deps.config.stateDir, 'events.jsonl'), p, at);
+}
+
+function readBody(req: IncomingMessage): Promise<Buffer | 'too-large'> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let over = false;
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size > MAX_HOOK_BODY) { over = true; chunks.length = 0; } else if (!over) chunks.push(c);
+    });
+    req.on('end', () => resolve(over ? 'too-large' : Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
+async function serveStatic(deps: ServerDeps, rawPath: string, res: http.ServerResponse): Promise<void> {
+  const root = deps.staticDir;
+  if (!root) { res.writeHead(404).end(); return; }
+  let path: string;
+  try { path = decodeURIComponent(rawPath); } catch { res.writeHead(404).end(); return; }
+  if (path.includes('\0') || path.split(/[\\/]/).includes('..')) { res.writeHead(404).end(); return; }
+  const target = normalize(join(root, path));
+  if (target !== root && !target.startsWith(root + sep)) { res.writeHead(404).end(); return; }
+  for (const file of [target, join(root, 'index.html')]) {
+    try {
+      const data = await readFile(file);
+      res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
+      res.end(data);
+      return;
+    } catch { /* try fallback */ }
+  }
+  res.writeHead(404).end();
+}
+
+/** Writes to an SSE client; a client that stops reading is destroyed once its buffer passes 1 MB. */
+export function writeOrDrop(res: Pick<http.ServerResponse, 'write' | 'destroy' | 'socket'>, chunk: string): boolean {
+  if (res.write(chunk) || (res.socket?.writableLength ?? 0) <= MAX_SSE_BUFFER) return true;
+  res.destroy();
+  return false;
+}
+
+function sse(deps: ServerDeps, req: IncomingMessage, res: http.ServerResponse): void {
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+  const send = () => { writeOrDrop(res, `event: sessions\ndata: ${JSON.stringify(deps.store.views())}\n\n`); };
+  const off = deps.store.onChange(send);
+  const ping = setInterval(() => writeOrDrop(res, ': ping\n\n'), 20_000);
+  const cleanup = () => { off(); clearInterval(ping); };
+  req.on('close', cleanup);
+  res.on('close', cleanup);
+  res.on('error', cleanup);
+  send();
+}
+
+async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const method = req.method ?? 'GET';
+  const rawUrl = req.url ?? '/';
+  const q = rawUrl.indexOf('?');
+  const rawPath = q < 0 ? rawUrl : rawUrl.slice(0, q);
+  const query = new URLSearchParams(q < 0 ? '' : rawUrl.slice(q + 1));
+
+  if (method === 'GET' && rawPath === '/api/events') return sse(deps, req, res);
+
+  if (method === 'POST' && rawPath === '/hook') {
+    const body = await readBody(req);
+    if (body === 'too-large') { res.writeHead(413).end(); return; }
+    let p: any;
+    try { p = JSON.parse(body.toString('utf8')); } catch { p = undefined; /* bad JSON: dropped */ }
+    if (p && typeof p === 'object' && typeof p.session_id === 'string' && typeof p.hook_event_name === 'string') {
+      const n = Number(query.get('ppid'));
+      try {
+        applyHook(deps, p as HookPayload, Date.now(), Number.isInteger(n) && n > 0 ? n : undefined);
+      } catch (err) { console.error('hook handling failed:', err); }
+    }
+    res.writeHead(204).end();
+    return;
+  }
+
+  const m = /^\/api\/sessions\/([^/]+)\/(transcript|seen|jump)$/.exec(rawPath);
+  if (m) {
+    let key: string;
+    try { key = decodeURIComponent(m[1]); } catch { res.writeHead(404).end(); return; }
+    if (m[2] === 'transcript' && method === 'GET') {
+      if (!deps.store.entry(key)) { res.writeHead(404).end(); return; }
+      return sendJson(res, 200, { items: deps.store.transcript(key) });
+    }
+    if (m[2] === 'seen' && method === 'POST') { deps.store.markSeen(key); res.writeHead(204).end(); return; }
+    if (m[2] === 'jump' && method === 'POST') {
+      const r: JumpResult = deps.jump ? await deps.jump(key) : { ok: false, reason: 'jump not available' };
+      return sendJson(res, 200, r);
+    }
+  }
+  if (rawPath.startsWith('/api/')) { res.writeHead(404).end(); return; }
+
+  if (method === 'GET' || method === 'HEAD') return serveStatic(deps, rawPath, res);
+  res.writeHead(404).end();
+}
+
+export function createServer(deps: ServerDeps): http.Server {
+  const server = http.createServer((req, res) => {
+    if (!allowed(req)) { res.writeHead(403).end(); return; }
+    route(deps, req, res).catch(err => {
+      console.error('request failed:', err);
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+  });
+  if (deps.onUpgrade) {
+    server.on('upgrade', (req, socket, head) => {
+      if (!allowed(req)) { socket.destroy(); return; }
+      deps.onUpgrade!(req, socket, head);
+    });
+  }
+  return server;
+}

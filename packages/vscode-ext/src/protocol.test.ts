@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { buildState, latestOnly, parseShow, reconnectDelay, shownReply } from './protocol.js';
+
+describe('protocol', () => {
+  it('buildState skips undefined pids and maps a missing active terminal to null', () => {
+    expect(buildState(undefined, [1, undefined, 3], undefined, false)).toEqual({
+      type: 'state', workspaceName: '', terminalPids: [1, 3], activePid: null, focused: false,
+    });
+    expect(buildState('w', [5], 5, true)).toMatchObject({ workspaceName: 'w', activePid: 5, focused: true });
+  });
+  it('parseShow accepts only well-formed show frames', () => {
+    expect(parseShow('{"type":"show","id":"a","pid":7}')).toEqual({ id: 'a', pid: 7 });
+    expect(parseShow('{"type":"show","id":"a"}')).toBeUndefined();
+    expect(parseShow('nope')).toBeUndefined();
+  });
+  it('shownReply serialises the reply', () => {
+    expect(JSON.parse(shownReply('a', true))).toEqual({ type: 'shown', id: 'a', ok: true });
+  });
+  it('reconnectDelay is 5 s unless disposed', () => {
+    expect(reconnectDelay(false)).toBe(5000);
+    expect(reconnectDelay(true)).toBeUndefined();
+  });
+  it('latestOnly lets only the newest call send', async () => {
+    const begin = latestOnly();
+    const sent: string[] = [];
+    const run = async (name: string, delay: number): Promise<void> => {
+      const isLatest = begin();
+      await new Promise(r => setTimeout(r, delay));
+      if (isLatest()) sent.push(name);
+    };
+    await Promise.all([run('older', 20), run('newer', 1)]);
+    expect(sent).toEqual(['newer']);
+  });
+});

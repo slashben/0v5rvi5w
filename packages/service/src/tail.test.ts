@@ -1,0 +1,62 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MAX_TAIL_BYTES, tailItems } from './tail.js';
+
+let dir: string;
+let file: string;
+beforeEach(() => { dir = fs.mkdtempSync(join(tmpdir(), 'tail-')); file = join(dir, 't.jsonl'); });
+afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+const msg = (i: number, text = `m${i}`) => JSON.stringify({
+  type: i % 2 ? 'assistant' : 'user', uuid: `u${i}`, timestamp: new Date(1000 * i).toISOString(),
+  message: { content: [{ type: 'text', text }] },
+}) + '\n';
+
+test('returns last 30 conversation items of a 200-message file', () => {
+  let s = '';
+  for (let i = 0; i < 200; i++) s += msg(i);
+  fs.writeFileSync(file, s);
+  const items = tailItems(file);
+  expect(items).toHaveLength(30);
+  expect(items[0].text).toBe('m170');
+  expect(items[29].text).toBe('m199');
+});
+
+test('review focus 4: 50 MB file reads at most MAX_TAIL_BYTES', () => {
+  const fd = fs.openSync(file, 'w');
+  fs.ftruncateSync(fd, 50 * 1024 * 1024);
+  fs.closeSync(fd);
+  let s = '\n';
+  for (let i = 0; i < 10; i++) s += msg(i);
+  fs.appendFileSync(file, s);
+  const real = fs.readSync;
+  let total = 0;
+  vi.spyOn(fs, 'readSync').mockImplementation(((...a: any[]) => {
+    const n = (real as any)(...a);
+    total += n;
+    return n;
+  }) as any);
+  const items = tailItems(file);
+  expect(items).toHaveLength(10);
+  expect(total).toBeGreaterThan(0);
+  expect(total).toBeLessThanOrEqual(MAX_TAIL_BYTES);
+});
+
+test('review focus 2: half-written last line is ignored', () => {
+  fs.writeFileSync(file, msg(0) + msg(1) + '{"type":"assistant","uuid":"x","mess');
+  const items = tailItems(file);
+  expect(items.map(i => i.text)).toEqual(['m0', 'm1']);
+});
+
+test('single line longer than the first chunk is still found', () => {
+  const big = 'x'.repeat(600 * 1024);
+  fs.writeFileSync(file, msg(0) + msg(1, big) + msg(2));
+  const items = tailItems(file);
+  expect(items.map(i => i.text?.length)).toEqual([2, 600 * 1024, 2]);
+});
+
+test('missing file → []', () => {
+  expect(tailItems(join(dir, 'nope.jsonl'))).toEqual([]);
+});

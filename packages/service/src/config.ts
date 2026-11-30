@@ -1,0 +1,26 @@
+import { readFileSync } from 'node:fs';
+import * as os from 'node:os';
+import { join } from 'node:path';
+
+export interface Config { configDirs: string[]; port: number; stateDir: string }
+
+const expand = (p: string, home: string) =>
+  p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : p;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): Config {
+  let file: { port?: unknown; configDirs?: unknown } = {};
+  try {
+    const raw = JSON.parse(readFileSync(join(env.XDG_CONFIG_HOME || join(home, '.config'), '0v5rvi5w', 'config.json'), 'utf8'));
+    if (raw && typeof raw === 'object') file = raw;
+  } catch { /* missing or corrupt: use defaults */ }
+
+  const dirs = Array.isArray(file.configDirs) && file.configDirs.every(d => typeof d === 'string')
+    ? (file.configDirs as string[])
+    : ['~/.claude', '~/.claude-personal'];
+  const port = typeof file.port === 'number' && Number.isInteger(file.port) && file.port >= 1 && file.port <= 65535 ? file.port : 4777;
+  return {
+    configDirs: dirs.map(d => expand(d, home)),
+    port,
+    stateDir: join(env.XDG_STATE_HOME || join(home, '.local', 'state'), '0v5rvi5w'),
+  };
+}

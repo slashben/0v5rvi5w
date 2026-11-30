@@ -1,0 +1,190 @@
+import { execFile } from 'node:child_process';
+import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import * as os from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Config } from '../config.js';
+import { addHooks, removeHooks } from './settings.js';
+
+export type Exec = (cmd: string, args: string[]) => Promise<{ stdout: string }>;
+export interface InstallOpts {
+  dryRun?: boolean;
+  /** Base for every path outside the config dirs. Defaults to the real home directory. */
+  home?: string;
+  /** Runs `code`, `systemctl` and `gnome-extensions`. Defaults to the real thing. */
+  exec?: Exec;
+  /** Override for the .vsix to install (default: the one under packages/vscode-ext). */
+  vsixPath?: string;
+  /** Directory searched for a .vsix when `vsixPath` is not given (default: packages/vscode-ext). */
+  vsixDir?: string;
+  /** `node` for the systemd unit (default: the first `node` on PATH, symlinks kept; see findNode). */
+  nodePath?: string;
+  /** Called with each action line as it happens. */
+  onAction?: (line: string) => void;
+}
+
+const HERE = dirname(fileURLToPath(import.meta.url)); // src/install or dist/install
+const HOOK_ASSET = resolve(HERE, '../../assets/hook.sh');
+const VSIX_DIR = resolve(HERE, '../../../vscode-ext');
+const CLI_JS = resolve(HERE, '../../dist/cli.js');
+const WINDOW_CALLS = 'window-calls@domandoman.xyz';
+const BAK = '.0v5rvi5w-bak';
+
+const realExec: Exec = (cmd, args) => new Promise((res, rej) =>
+  execFile(cmd, args, (err, stdout) => (err ? rej(err) : res({ stdout }))));
+
+function findVsix(dir: string): string {
+  let found: string | undefined;
+  try { found = readdirSync(dir).filter(f => f.endsWith('.vsix')).sort().at(-1); } catch { /* none */ }
+  if (!found) throw new Error('No .vsix found in packages/vscode-ext. Run `npm run package -w packages/vscode-ext` first.');
+  return join(dir, found);
+}
+
+/**
+ * First executable `node` on PATH, as found (symlinks are NOT resolved, so a package manager's stable
+ * link survives upgrades); falls back to process.execPath.
+ */
+export function findNode(pathEnv: string | undefined = process.env.PATH): string {
+  for (const dir of (pathEnv ?? '').split(':')) {
+    if (!dir) continue;
+    const candidate = join(dir, 'node');
+    try {
+      if (statSync(candidate).isFile()) { accessSync(candidate, constants.X_OK); return candidate; }
+    } catch { /* not here */ }
+  }
+  return process.execPath;
+}
+
+const HOOK_STUB = '#!/bin/sh\nexit 0\n';
+
+function writeAtomic(path: string, data: string, mode?: number): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, data, mode === undefined ? undefined : { mode });
+  if (mode !== undefined) chmodSync(tmp, mode); // writeFileSync's mode is subject to the umask
+  renameSync(tmp, path);
+}
+
+type SettingsPlan = { dir: string; file: string; settings: any; exists: boolean; mode: number } | { dir: string; skip: string };
+
+/** Reads every configured dir's settings without writing anything. */
+function planSettings(config: Config): SettingsPlan[] {
+  const plans: SettingsPlan[] = [];
+  for (const dir of config.configDirs) {
+    const file = join(dir, 'settings.json');
+    if (existsSync(file)) {
+      try {
+        const settings = JSON.parse(readFileSync(file, 'utf8'));
+        if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('not a JSON object');
+        plans.push({ dir, file, settings, exists: true, mode: statSync(file).mode & 0o777 });
+      } catch (err) {
+        plans.push({ dir, skip: `${file} is not valid JSON (${(err as Error).message})` });
+      }
+    } else if (existsSync(dir)) {
+      plans.push({ dir, file, settings: {}, exists: false, mode: 0o600 });
+    }
+  }
+  return plans;
+}
+
+const paths = (home: string) => ({
+  hook: join(home, '.local/share/0v5rvi5w/hook.sh'),
+  unit: join(home, '.config/systemd/user/0v5rvi5w.service'),
+});
+
+export async function install(config: Config, opts: InstallOpts = {}): Promise<string[]> {
+  const home = opts.home ?? os.homedir();
+  const exec = opts.exec ?? realExec;
+  const p = paths(home);
+  const actions: string[] = [];
+  const emit = (line: string): void => { actions.push(line); opts.onAction?.(line); };
+
+  // Everything that can fail without side effects comes first.
+  const vsix = opts.vsixPath ?? findVsix(opts.vsixDir ?? VSIX_DIR);
+  if (!existsSync(vsix)) throw new Error(`Extension package not found at ${vsix}. Run \`npm run package -w packages/vscode-ext\` first.`);
+  const hookSrc = readFileSync(HOOK_ASSET, 'utf8');
+  const dry = !!opts.dryRun;
+  const would = dry ? 'would ' : '';
+  const planned = planSettings(config).map(plan => {
+    if ('skip' in plan) return { plan, next: undefined as string | undefined };
+    try { return { plan, next: JSON.stringify(addHooks(plan.settings, p.hook), null, 2) + '\n' }; }
+    catch (err) { return { plan: { dir: plan.dir, skip: `${plan.file} was left untouched (${(err as Error).message})` }, next: undefined }; }
+  });
+  const step = async (label: string, cmd: string, args: string[]): Promise<void> => {
+    if (dry) return;
+    try { await exec(cmd, args); } catch (err) {
+      emit(`warning: ${label} failed (${cmd} ${args.join(' ')}): ${(err as Error).message.split('\n')[0]}`);
+    }
+  };
+
+  emit(`${would}write ${p.hook} (port ${config.port})`);
+  if (!dry) writeAtomic(p.hook, hookSrc.replace('__PORT__', String(config.port)), 0o755);
+
+  for (const { plan, next } of planned) {
+    if ('skip' in plan) { emit(`skipped ${plan.dir}: ${plan.skip}`); continue; }
+    emit(`${would}add hooks to ${plan.file}${plan.exists ? ` (backup at settings.json${BAK} if none yet)` : ' (new file)'}`);
+    if (dry) continue;
+    const bak = plan.file + BAK;
+    if (plan.exists && !existsSync(bak)) { copyFileSync(plan.file, bak); chmodSync(bak, plan.mode); }
+    writeAtomic(plan.file, next!, plan.mode);
+  }
+
+  emit(`${would}run code --install-extension ${vsix}`);
+  await step('extension install', 'code', ['--install-extension', vsix]);
+
+  emit(`${would}write ${p.unit}, then systemctl --user daemon-reload, enable and restart 0v5rvi5w`);
+  if (!dry) {
+    writeAtomic(p.unit, [
+      '[Unit]', 'Description=0v5rvi5w Claude Code session dashboard', '',
+      '[Service]', `ExecStart="${opts.nodePath ?? findNode()}" "${CLI_JS}" serve`, 'Restart=on-failure', '',
+      '[Install]', 'WantedBy=default.target', '',
+    ].join('\n'));
+    await step('daemon-reload', 'systemctl', ['--user', 'daemon-reload']);
+    await step('enable', 'systemctl', ['--user', 'enable', '0v5rvi5w']);
+    await step('restart', 'systemctl', ['--user', 'restart', '0v5rvi5w']);
+  }
+
+  if (dry) emit(`would check that GNOME extension ${WINDOW_CALLS} is ACTIVE`);
+  else {
+    let active = false;
+    try { active = /^\s*State:\s*ACTIVE\s*$/m.test((await exec('gnome-extensions', ['info', WINDOW_CALLS])).stdout); } catch { /* not installed */ }
+    emit(active ? `GNOME extension ${WINDOW_CALLS} is active`
+      : `warning: GNOME extension ${WINDOW_CALLS} is not active; jumping to terminal windows will not work until it is enabled`);
+  }
+  return actions;
+}
+
+export async function uninstall(config: Config, opts: InstallOpts = {}): Promise<string[]> {
+  const home = opts.home ?? os.homedir();
+  const exec = opts.exec ?? realExec;
+  const p = paths(home);
+  const dry = !!opts.dryRun;
+  const would = dry ? 'would ' : '';
+  const actions: string[] = [];
+  const emit = (line: string): void => { actions.push(line); opts.onAction?.(line); };
+  const attempt = async (label: string, cmd: string, args: string[]) => {
+    emit(`${would}run ${cmd} ${args.join(' ')}`);
+    if (dry) return;
+    try { await exec(cmd, args); } catch (err) { emit(`warning: ${label} failed: ${(err as Error).message.split('\n')[0]}`); }
+  };
+
+  await attempt('disable service', 'systemctl', ['--user', 'disable', '--now', '0v5rvi5w']);
+  emit(`${would}remove ${p.unit}`);
+  if (!dry) rmSync(p.unit, { force: true });
+  await attempt('daemon-reload', 'systemctl', ['--user', 'daemon-reload']);
+  await attempt('extension uninstall', 'code', ['--uninstall-extension', '0v5rvi5w.0v5rvi5w']);
+
+  for (const plan of planSettings(config)) {
+    if ('skip' in plan) { emit(`skipped ${plan.dir}: ${plan.skip}`); continue; }
+    if (!plan.exists) continue;
+    emit(`${would}remove hooks from ${plan.file} (backup kept)`);
+    if (!dry) writeAtomic(plan.file, JSON.stringify(removeHooks(plan.settings), null, 2) + '\n', plan.mode);
+  }
+
+  // Running sessions may still have the hook loaded; a no-op stub keeps them from erroring.
+  if (existsSync(p.hook)) {
+    emit(`${would}replace ${p.hook} with a no-op stub (running sessions may still call it)`);
+    if (!dry) writeAtomic(p.hook, HOOK_STUB, 0o755);
+  }
+  return actions;
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@0v5rvi5w/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p . --noEmit && vite build"
+  },
+  "dependencies": {
+    "preact": "^10.24.0"
+  },
+  "devDependencies": {
+    "@0v5rvi5w/core": "*",
+    "@0v5rvi5w/service": "*",
+    "@preact/preset-vite": "^2.9.0",
+    "@testing-library/preact": "^3.2.4",
+    "jsdom": "^25.0.0",
+    "vite": "^5.4.0"
+  }
+}

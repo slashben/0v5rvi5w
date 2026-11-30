@@ -1,0 +1,58 @@
+import * as vscode from 'vscode';
+import WebSocket from 'ws';
+import { buildState, latestOnly, parseShow, reconnectDelay, shownReply } from './protocol';
+
+export function activate(context: vscode.ExtensionContext): void {
+  let ws: WebSocket | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  let disposed = false;
+
+  const beginState = latestOnly();
+  const sendState = async (): Promise<void> => {
+    const sock = ws;
+    if (!sock || sock.readyState !== WebSocket.OPEN) return;
+    const isLatest = beginState();
+    const pids = await Promise.all(vscode.window.terminals.map(t => t.processId));
+    const active = await vscode.window.activeTerminal?.processId;
+    const msg = buildState(vscode.workspace.name, pids, active, vscode.window.state.focused);
+    if (isLatest() && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(msg));
+  };
+
+  const connect = (): void => {
+    const port = vscode.workspace.getConfiguration('0v5rvi5w').get<number>('port', 4777);
+    const sock = new WebSocket(`ws://127.0.0.1:${port}/ext`);
+    ws = sock;
+    sock.on('open', () => { void sendState(); });
+    sock.on('message', data => {
+      const req = parseShow(String(data));
+      if (!req) return;
+      void (async () => {
+        let ok = false;
+        for (const t of vscode.window.terminals) {
+          if ((await t.processId) === req.pid) { t.show(false); ok = true; break; }
+        }
+        if (sock.readyState === WebSocket.OPEN) sock.send(shownReply(req.id, ok));
+      })();
+    });
+    let retried = false;
+    const retry = (): void => {
+      if (retried) return;
+      retried = true;
+      const delay = reconnectDelay(disposed);
+      if (delay !== undefined) timer = setTimeout(connect, delay);
+    };
+    sock.on('close', retry);
+    sock.on('error', retry);
+  };
+
+  context.subscriptions.push(
+    vscode.window.onDidOpenTerminal(() => void sendState()),
+    vscode.window.onDidCloseTerminal(() => void sendState()),
+    vscode.window.onDidChangeActiveTerminal(() => void sendState()),
+    vscode.window.onDidChangeWindowState(() => void sendState()),
+    { dispose: () => { disposed = true; if (timer) clearTimeout(timer); ws?.terminate(); } },
+  );
+  connect();
+}
+
+export function deactivate(): void {}

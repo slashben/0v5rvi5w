@@ -1,0 +1,195 @@
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Config } from '../config.js';
+import { findNode, install, uninstall, type Exec } from './install.js';
+
+let root: string, home: string, cfgA: string, cfgB: string, vsix: string, config: Config;
+let calls: string[];
+const exec: Exec = async (cmd, args) => {
+  calls.push([cmd, ...args].join(' '));
+  if (cmd === 'gnome-extensions') return { stdout: '  State: ACTIVE\n' };
+  return { stdout: '' };
+};
+const tree = (d: string): string[] =>
+  readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? tree(join(d, e.name)) : [join(d, e.name)]));
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'inst-'));
+  home = join(root, 'home'); cfgA = join(root, 'a'); cfgB = join(root, 'b');
+  mkdirSync(home); mkdirSync(cfgA); mkdirSync(cfgB);
+  vsix = join(root, 'x.vsix'); writeFileSync(vsix, 'v');
+  config = { configDirs: [cfgA, cfgB, join(root, 'missing')], port: 4999, stateDir: join(home, '.local/state/0v5rvi5w') };
+  calls = [];
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe('install', () => {
+  it('dryRun returns the five actions and writes nothing', async () => {
+    const one = { ...config, configDirs: [cfgA] };
+    const before = tree(root);
+    const actions = await install(one, { dryRun: true, home, exec, vsixPath: vsix });
+    expect(actions).toHaveLength(5);
+    expect(tree(root)).toEqual(before);
+    expect(calls).toEqual([]);
+  });
+
+  it('writes everything under the temp home and config dirs only', async () => {
+    writeFileSync(join(cfgA, 'settings.json'), JSON.stringify({ model: 'x' }));
+    writeFileSync(join(cfgB, 'settings.json'), '{ not json');
+    const before = new Set(tree(root));
+    const actions = await install(config, { home, exec, vsixPath: vsix });
+    const added = tree(root).filter(f => !before.has(f));
+    expect(added.sort()).toEqual([
+      join(cfgA, 'settings.json.0v5rvi5w-bak'),
+      join(home, '.config/systemd/user/0v5rvi5w.service'),
+      join(home, '.local/share/0v5rvi5w/hook.sh'),
+    ].sort());
+    const hook = join(home, '.local/share/0v5rvi5w/hook.sh');
+    expect(statSync(hook).mode & 0o777).toBe(0o755);
+    expect(readFileSync(hook, 'utf8')).toContain(':4999/hook');
+    expect(readFileSync(hook, 'utf8')).not.toContain('__PORT__');
+    const s = JSON.parse(readFileSync(join(cfgA, 'settings.json'), 'utf8'));
+    expect(s.model).toBe('x');
+    expect(s.hooks.Stop[0].hooks[0].command).toBe(hook);
+    expect(readFileSync(join(cfgB, 'settings.json'), 'utf8')).toBe('{ not json');
+    expect(actions.some(a => /skip/i.test(a) && a.includes(cfgB))).toBe(true);
+    expect(calls).toEqual([
+      `code --install-extension ${vsix}`,
+      'systemctl --user daemon-reload',
+      'systemctl --user enable 0v5rvi5w',
+      'systemctl --user restart 0v5rvi5w',
+      'gnome-extensions info window-calls@domandoman.xyz',
+    ]);
+    const unit = readFileSync(join(home, '.config/systemd/user/0v5rvi5w.service'), 'utf8');
+    expect(unit).toContain(`ExecStart="${findNode()}" "`);
+    expect(unit).toMatch(/dist\/cli\.js" serve/);
+    expect(unit).toContain('Restart=on-failure');
+    expect(unit).toContain('WantedBy=default.target');
+  });
+
+  it('creates settings.json when the dir exists without one; keeps first backup', async () => {
+    await install(config, { home, exec, vsixPath: vsix });
+    expect(existsSync(join(cfgA, 'settings.json'))).toBe(true);
+    expect(existsSync(join(cfgA, 'settings.json.0v5rvi5w-bak'))).toBe(false);
+    expect(existsSync(join(root, 'missing'))).toBe(false);
+    writeFileSync(join(cfgA, 'settings.json.0v5rvi5w-bak'), 'orig');
+    await install(config, { home, exec, vsixPath: vsix });
+    expect(readFileSync(join(cfgA, 'settings.json.0v5rvi5w-bak'), 'utf8')).toBe('orig');
+  });
+
+  it('fails before changing anything when the vsix is missing', async () => {
+    await expect(install(config, { home, exec, vsixPath: join(root, 'nope.vsix') })).rejects.toThrow(/npm run package -w packages\/vscode-ext/);
+    expect(tree(home)).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it('warns but succeeds when Window Calls is not active', async () => {
+    const e: Exec = async (cmd, args) => { if (cmd === 'gnome-extensions') throw new Error('x'); return exec(cmd, args); };
+    const actions = await install(config, { home, exec: e, vsixPath: vsix });
+    expect(actions.at(-1)).toMatch(/warning/i);
+  });
+});
+
+describe('install fixes', () => {
+  it('warns when Window Calls is INACTIVE', async () => {
+    const e: Exec = async (cmd, args) => (cmd === 'gnome-extensions' ? { stdout: '  State: INACTIVE\n' } : exec(cmd, args));
+    const actions = await install(config, { home, exec: e, vsixPath: vsix });
+    expect(actions.at(-1)).toMatch(/warning/i);
+  });
+
+  it('keeps 0600 on an existing settings.json and its backup; new settings.json is 0600', async () => {
+    const f = join(cfgA, 'settings.json');
+    writeFileSync(f, '{"env":{"T":"s"}}'); chmodSync(f, 0o600);
+    await install(config, { home, exec, vsixPath: vsix });
+    expect(statSync(f).mode & 0o777).toBe(0o600);
+    expect(statSync(f + '.0v5rvi5w-bak').mode & 0o777).toBe(0o600);
+    expect(statSync(join(cfgB, 'settings.json')).mode & 0o777).toBe(0o600);
+    await uninstall(config, { home, exec });
+    expect(statSync(f).mode & 0o777).toBe(0o600);
+  });
+
+  it('a failing code step is a warning, install continues, onAction sees every line in order', async () => {
+    writeFileSync(join(cfgA, 'settings.json'), '{}');
+    const e: Exec = async (cmd, args) => { if (cmd === 'code') throw new Error('no code'); return exec(cmd, args); };
+    const seen: string[] = [];
+    const actions = await install(config, { home, exec: e, vsixPath: vsix, onAction: l => seen.push(l) });
+    expect(seen).toEqual(actions);
+    expect(actions.some(a => a.includes(`add hooks to ${join(cfgA, 'settings.json')}`))).toBe(true);
+    expect(actions.some(a => /warning/i.test(a) && a.includes('code --install-extension'))).toBe(true);
+    expect(calls).toContain('systemctl --user restart 0v5rvi5w');
+  });
+
+  it('empty vsixDir rejects with the package hint and writes nothing', async () => {
+    const dir = join(root, 'vs'); mkdirSync(dir);
+    await expect(install(config, { home, exec, vsixDir: dir })).rejects.toThrow(/npm run package -w packages\/vscode-ext/);
+    expect(tree(home)).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it('uses the .vsix found in vsixDir', async () => {
+    const dir = join(root, 'vs'); mkdirSync(dir);
+    writeFileSync(join(dir, 'a-1.vsix'), 'v');
+    await install(config, { home, exec, vsixDir: dir });
+    expect(calls[0]).toBe(`code --install-extension ${join(dir, 'a-1.vsix')}`);
+  });
+
+  it('skips a file whose hooks have an unexpected shape, untouched', async () => {
+    const f = join(cfgA, 'settings.json');
+    writeFileSync(f, '{"hooks":[]}');
+    const actions = await install(config, { home, exec, vsixPath: vsix });
+    expect(readFileSync(f, 'utf8')).toBe('{"hooks":[]}');
+    expect(existsSync(f + '.0v5rvi5w-bak')).toBe(false);
+    expect(actions.some(a => /skipped/i.test(a) && /unexpected hooks shape/.test(a) && a.includes(cfgA))).toBe(true);
+  });
+});
+
+describe('node path for the unit', () => {
+  it('findNode returns the first node on PATH without resolving symlinks', () => {
+    const real = join(root, 'cellar', 'node'); mkdirSync(join(root, 'cellar'));
+    writeFileSync(real, '#!/bin/sh\n'); chmodSync(real, 0o755);
+    const bin = join(root, 'bin'); mkdirSync(bin); symlinkSync(real, join(bin, 'node'));
+    const noexec = join(root, 'noexec'); mkdirSync(noexec); writeFileSync(join(noexec, 'node'), ''); chmodSync(join(noexec, 'node'), 0o644);
+    expect(findNode([join(root, 'empty'), noexec, bin].join(':'))).toBe(join(bin, 'node'));
+    expect(findNode(join(root, 'empty'))).toBe(process.execPath);
+  });
+
+  it('the unit file uses the given node path', async () => {
+    await install(config, { home, exec, vsixPath: vsix, nodePath: '/home/x/.linuxbrew/bin/node' });
+    expect(readFileSync(join(home, '.config/systemd/user/0v5rvi5w.service'), 'utf8')).toContain('ExecStart="/home/x/.linuxbrew/bin/node" ');
+  });
+});
+
+describe('uninstall', () => {
+  it('reverses install, keeps the backup, and leaves foreign settings', async () => {
+    writeFileSync(join(cfgA, 'settings.json'), JSON.stringify({ model: 'x' }));
+    await install(config, { home, exec, vsixPath: vsix });
+    calls = [];
+    await uninstall(config, { home, exec });
+    expect(JSON.parse(readFileSync(join(cfgA, 'settings.json'), 'utf8'))).toEqual({ model: 'x' });
+    expect(existsSync(join(cfgA, 'settings.json.0v5rvi5w-bak'))).toBe(true);
+    expect(existsSync(join(home, '.config/systemd/user/0v5rvi5w.service'))).toBe(false);
+    expect(calls).toContain('code --uninstall-extension 0v5rvi5w.0v5rvi5w');
+    expect(calls).toContain('systemctl --user disable --now 0v5rvi5w');
+  });
+
+  it('replaces hook.sh with a no-op stub (mode 755) instead of deleting it', async () => {
+    await install(config, { home, exec, vsixPath: vsix });
+    const actions = await uninstall(config, { home, exec });
+    const hook = join(home, '.local/share/0v5rvi5w/hook.sh');
+    expect(readFileSync(hook, 'utf8')).toBe('#!/bin/sh\nexit 0\n');
+    expect(statSync(hook).mode & 0o777).toBe(0o755);
+    expect(actions.some(a => a.includes(hook) && /stub/.test(a))).toBe(true);
+  });
+
+  it('dryRun changes nothing', async () => {
+    await install(config, { home, exec, vsixPath: vsix });
+    const before = tree(root).map(f => [f, readFileSync(f, 'utf8')]);
+    calls = [];
+    const actions = await uninstall(config, { dryRun: true, home, exec });
+    expect(actions.length).toBeGreaterThanOrEqual(4);
+    expect(tree(root).map(f => [f, readFileSync(f, 'utf8')])).toEqual(before);
+    expect(calls).toEqual([]);
+  });
+});
