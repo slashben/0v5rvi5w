@@ -246,3 +246,19 @@ Manual acceptance, run by Ben after install:
 - How the tool input is rendered in the panel beyond the three cases named.
 - The exact tmux commands for the bracketed paste.
 - Whether `asks` lives in the store or beside it, as long as phase 1 state logic is not forked.
+
+## Findings 2026-11-30 (after approval, before the plan)
+
+The four "to verify during the build" items in section 1 were tested with the same harness
+(Claude Code 2.1.332). They are now settled as follows and the plan builds on them:
+
+- **Questions in other permission modes.** `PermissionRequest` fires for `AskUserQuestion` in
+  default and auto mode. Bypass mode was not tested (starting it needs a consent dialog). No
+  `PreToolUse` fallback is built: when no request arrives, the panel shows no buttons and the
+  jump remains.
+- **Multi-select answers.** The selected labels joined with `", "` as one string work.
+- **Plan approval (`ExitPlanMode`).** A plain allow does not close the terminal dialog. So the
+  service does not hold these requests and the panel shows no buttons for them; jump.
+- **Terminal answers first.** Claude Code does not stop the waiting hook or close its
+  connection. The hold ends only through the release rules in section 1, so the phase 1 case
+  "box stays in Waiting after a terminal deny" is unchanged.
