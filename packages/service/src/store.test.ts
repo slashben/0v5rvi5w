@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RegistryEntry } from './registry.js';
 import { SeenFile } from './seen.js';
+import type { AskView } from '@0v5rvi5w/core';
 import { Store } from './store.js';
 
 let dir: string;
@@ -260,4 +261,38 @@ test('refresh tolerates one session failing to be added', () => {
   expect(s.views().map(v => v.key)).toEqual(['12']);
   expect(err).toHaveBeenCalled();
   err.mockRestore();
+});
+
+test('publishes control and asks from deps, and touch() notifies when they change', () => {
+  let asks: AskView[] = [];
+  entries = [entry()];
+  const s = new Store({ scan: () => entries, seen: new SeenFile(seenPath), now: () => clock, asks: () => asks, control: () => 'tmux' as const });
+  s.refresh();
+  expect(s.views()[0]).toMatchObject({ control: 'tmux', asks: [] });
+  const fn = vi.fn(); s.onChange(fn);
+  asks = [{ id: 'a1', kind: 'permission', tool: 'Bash', summary: 'ls', input: {}, suggestions: [], at: 1 }];
+  s.touch(); s.touch();
+  expect(fn).toHaveBeenCalledTimes(1);
+  expect(s.views()[0].asks).toEqual(asks);
+});
+
+test('defaults to control none and no asks', () => {
+  entries = [entry()];
+  const s = mk(); s.refresh();
+  expect(s.views()[0]).toMatchObject({ control: 'none', asks: [] });
+});
+
+test('resolveKey finds by session id, falls back to pid, and is undefined otherwise', () => {
+  entries = [entry()];
+  const s = mk(); s.refresh();
+  expect(s.resolveKey('s-11')).toBe('11');
+  expect(s.resolveKey('nope', 11)).toBe('11');
+  expect(s.resolveKey('nope')).toBeUndefined();
+  expect(s.keys()).toEqual(new Set(['11']));
+});
+
+test('resolveKey refreshes to find a session that started since the last scan', () => {
+  const s = mk(); s.refresh();
+  entries = [entry({ pid: 12, sessionId: 's-12' })];
+  expect(s.resolveKey('s-12')).toBe('12');
 });

@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import { basename } from 'node:path';
 import {
   columnOf, initial, lastAssistantText, lastToolSummary, reduce,
-  type Column, type Ev, type HookPayload, type PanelItem, type State, type Tracked,
+  type AskView, type Column, type ControlRoute, type Ev, type HookPayload, type PanelItem, type State, type Tracked,
 } from '@0v5rvi5w/core';
 import { transcriptPathFor, type RegistryEntry } from './registry.js';
 import type { SeenFile } from './seen.js';
@@ -17,8 +17,11 @@ export interface SessionView {
   since: number;
   stateSince: number;
   rev: number;
+  control: ControlRoute;
+  asks: AskView[];
 }
-export interface StoreDeps { scan(): RegistryEntry[]; seen: SeenFile; now(): number; tail?: typeof tailItems }
+export interface StoreDeps { scan(): RegistryEntry[]; seen: SeenFile; now(): number; tail?: typeof tailItems;
+  asks?: (key: string) => AskView[]; control?: (entry: RegistryEntry) => ControlRoute }
 
 interface Rec {
   entry: RegistryEntry;
@@ -68,12 +71,7 @@ export class Store {
 
   /** Applies a hook event; `pid` is the nearest `claude` process above the hook, used when session_id is unknown. */
   hook(p: HookPayload, at: number, pid?: number): boolean {
-    let m = this.match(p.session_id, pid);
-    if (!m) {
-      // The session may have started since the last scan.
-      this.refresh();
-      m = this.match(p.session_id, pid);
-    }
+    const m = this.find(p.session_id, pid);
     if (!m) return false;
     const { key, rec, bySession } = m;
     if (p.hook_event_name === 'SessionEnd') {
@@ -88,6 +86,31 @@ export class Store {
     }
     this.notify();
     return true;
+  }
+
+  /** Key of the session a hook belongs to, with the same refresh-and-retry and pid fallback as hook(). */
+  resolveKey(sessionId: string, pid?: number): string | undefined {
+    return this.find(sessionId, pid)?.key;
+  }
+
+  /** Keys of live sessions. */
+  keys(): Set<string> {
+    return new Set(this.recs.keys());
+  }
+
+  /** Re-publishes views if they changed (called when asks or routes change). */
+  touch(): void {
+    this.notify();
+  }
+
+  private find(sessionId: string, pid?: number): { key: string; rec: Rec; bySession: boolean } | undefined {
+    let m = this.match(sessionId, pid);
+    if (!m) {
+      // The session may have started since the last scan.
+      this.refresh();
+      m = this.match(sessionId, pid);
+    }
+    return m;
   }
 
   private match(sessionId: string, pid?: number): { key: string; rec: Rec; bySession: boolean } | undefined {
@@ -191,6 +214,7 @@ export class Store {
       state: t.state, column: columnOf(t.state), hooked: t.hooked,
       line, blockedKind: t.state === 'blocked' ? t.blocked?.kind : undefined,
       since, stateSince: t.stateSince, rev: this.mtimeOf(this.pathOf(rec)),
+      control: this.deps.control?.(e) ?? 'none', asks: this.deps.asks?.(key) ?? [],
     };
   }
 }
