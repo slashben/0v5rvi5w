@@ -76,6 +76,9 @@ Besides watching, you can act on a session from its panel:
 - **Send a prompt**: type into the panel's prompt box (also slash commands such as `/status`).
 - **Interrupt**: sends Esc, like pressing it in the terminal.
 
+Prompts wait until the session is no longer waiting on a request, including while a command you
+approved from the panel is still starting; Interrupt is available once you have answered from the panel.
+
 Prompts and interrupts are typed into the session's terminal, so they need a route to it:
 
 | Route | When | Needs |

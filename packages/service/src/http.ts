@@ -3,14 +3,14 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
-import { holdable, type Answer, type HookPayload } from '@0v5rvi5w/core';
+import { DIALOG_NOTIFICATIONS, holdable, type Answer, type HookPayload } from '@0v5rvi5w/core';
 import type { Asks } from './asks.js';
 import type { Config } from './config.js';
 import type { Control } from './control.js';
 import { ancestors as realAncestors, comm as realComm } from './proctree.js';
 import { logEvent } from './spool.js';
 import { cleanPrompt, MAX_PROMPT } from './tmux.js';
-import type { Store } from './store.js';
+import type { SessionView, Store } from './store.js';
 
 export interface JumpResult { ok: boolean; reason?: string }
 export interface ServerDeps {
@@ -64,10 +64,11 @@ function isAnswer(v: any): v is Answer {
   return !!v && typeof v === 'object' && typeof v.askId === 'string' && (v.behavior === 'allow' || v.behavior === 'deny');
 }
 
-/** Events that open a dialog in the terminal: any permission request, and AskUserQuestion. */
+/** Events that open a dialog in the terminal: any permission request, AskUserQuestion, and dialog notifications. */
 function blocking(p: HookPayload): boolean {
   return p.hook_event_name === 'PermissionRequest'
-    || (p.hook_event_name === 'PreToolUse' && p.tool_name === 'AskUserQuestion');
+    || (p.hook_event_name === 'PreToolUse' && p.tool_name === 'AskUserQuestion')
+    || (p.hook_event_name === 'Notification' && DIALOG_NOTIFICATIONS.has(p.notification_type ?? ''));
 }
 
 /**
@@ -125,9 +126,12 @@ async function typeInto(deps: ServerDeps, key: string, what: 'prompt' | 'interru
     if (text.length > MAX_PROMPT) return { ok: false, reason: 'prompt too long' };
   }
   const viewOf = () => deps.store.views().find(v => v.key === key);
+  // A prompt's Enter would land in whatever dialog is open, so prompts wait until the session is not
+  // blocked at all, whatever the panel answered (a dialog can open with no hook the service could track).
+  const clear = (v: SessionView | undefined) => !!v && v.state !== 'blocked' && v.asks.length === 0;
   const view = viewOf();
   if (!view) return { ok: false, reason: 'session not found' };
-  if (what === 'prompt' && view.awaitingAnswer) return { ok: false, reason: 'answer the pending request first' };
+  if (what === 'prompt' && !clear(view)) return { ok: false, reason: 'answer the pending request first' };
   const typist = deps.control?.typistFor(key);
   if (!typist) return { ok: false, reason: 'no control route for this session' };
   // After a panel answer the session stays blocked until the tool finishes; it can be interrupted then.
@@ -135,7 +139,7 @@ async function typeInto(deps: ServerDeps, key: string, what: 'prompt' | 'interru
     return { ok: false, reason: 'session is not working' };
   }
   // Re-checked right before Enter: a dialog that opened during the paste would take Enter as "Yes".
-  const stillClear = () => { const v = viewOf(); return !!v && !v.awaitingAnswer; };
+  const stillClear = () => clear(viewOf());
   const r = what === 'prompt' ? await typist.prompt(text, stillClear) : await typist.interrupt();
   if (r.ok) deps.store.markSeen(key);
   return r;

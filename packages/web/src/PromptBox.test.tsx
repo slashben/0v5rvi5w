@@ -65,15 +65,23 @@ describe('PromptBox', () => {
     expect(box().disabled).toBe(true);
     expect(screen.getByText('Answer the request above first.')).toBeTruthy();
   });
-  it('F4: after a panel answer (still blocked, not awaiting) the box and Interrupt are enabled', async () => {
+  it('R1: after a panel answer (still blocked, not awaiting) the box is disabled and Interrupt is enabled', async () => {
     render(<PromptBox view={{ ...view, state: 'blocked', awaitingAnswer: false }} />);
-    expect(box().disabled).toBe(false);
-    expect(screen.queryByText('Answer the request above first.')).toBeNull();
+    expect(box().disabled).toBe(true);
+    expect((screen.getByText('Send') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Answer the request above first.')).toBeTruthy();
     const stop = screen.getByLabelText('Interrupt') as HTMLButtonElement;
     expect(stop.disabled).toBe(false);
-    type('next');
-    fireEvent.click(screen.getByText('Send'));
-    await waitFor(() => expect(api.sendPrompt).toHaveBeenCalledWith('k', 'next'));
+    fireEvent.click(stop);
+    await waitFor(() => expect(api.interrupt).toHaveBeenCalledWith('k'));
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(api.sendPrompt).not.toHaveBeenCalled();
+  });
+  it('R1: held asks disable the box even when awaitingAnswer is false', () => {
+    render(<PromptBox view={{ ...view, state: 'working', awaitingAnswer: false,
+      asks: [{ id: 'a', kind: 'permission', tool: 'Bash', summary: '', input: {}, suggestions: [], at: 1 }] }} />);
+    expect(box().disabled).toBe(true);
+    expect(screen.getByText('Answer the request above first.')).toBeTruthy();
   });
   it('F4: Interrupt is disabled while blocked and awaiting an answer', () => {
     render(<PromptBox view={{ ...view, state: 'blocked', awaitingAnswer: true }} />);

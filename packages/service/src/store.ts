@@ -19,7 +19,7 @@ export interface SessionView {
   rev: number;
   control: ControlRoute;
   asks: AskView[];
-  /** A pending request waits for an answer: held asks, or blocked with no panel answer since the block. */
+  /** A pending request waits for an answer: held asks, or blocked with no panel answer since the block. Gates interrupt only; prompts wait for any block. */
   awaitingAnswer: boolean;
 }
 export interface StoreDeps { scan(): RegistryEntry[]; seen: SeenFile; now(): number; tail?: typeof tailItems;

@@ -150,12 +150,13 @@ A small `Typist` interface with two implementations hides the route:
 
 **Rules in the panel.**
 
-- The prompt box is disabled while the session has a pending permission or question, because
-  typed text would land in that dialog. The hint says to answer first.
+- The prompt box is disabled while the session is blocked or has held requests, because typed
+  text would land in a dialog. This holds even after a panel answer, while the approved command is
+  still starting: a dialog can open with no hook the service could track. The hint says to answer first.
 - Sending to a working session is allowed; Claude Code queues it.
 - Interrupt is enabled only while the session is working.
 - After a panel answer the session stays blocked until the tool finishes; until a new request
-  arrives it is not waiting for an answer, so the prompt box and Interrupt are enabled then too.
+  or dialog arrives it is not waiting for an answer, so Interrupt is enabled then (prompts still wait).
 - The pending-request check is repeated right before the submitting Enter; if a dialog opened
   during the paste, Enter is not sent and the prompt fails with a reason.
 - Route `none`: the prompt box is replaced by the existing jump button and a one-line reason.

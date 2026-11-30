@@ -16,7 +16,8 @@ export function PromptBox({ view }: { view: SessionView }) {
     );
   }
 
-  const gated = view.awaitingAnswer;
+  // Same rule as the service: a prompt's Enter would land in an open dialog, so prompts wait for any block.
+  const gated = view.state === 'blocked' || view.asks.length > 0;
   // Same rule as the service: after a panel answer the session stays blocked while the tool runs.
   const canInterrupt = view.state === 'working' || (view.state === 'blocked' && !view.awaitingAnswer);
   const submit = async () => {

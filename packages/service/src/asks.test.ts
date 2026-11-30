@@ -153,7 +153,9 @@ it('T9: a newer held request (subagent) blocks the mark for the older one; answe
   a.answer('1', { askId: sub.id, behavior: 'allow' });
   expect(a.answeredAt('1')).toBe(700);
 });
-it('T9: releaseSession and prune forget the blocking record', () => {
+// The blocking record matters only for asks held before it, and releaseSession/prune release those asks;
+// deleting the record there is memory hygiene with no behaviour to observe. This pins the behaviour only.
+it('T9: after releaseSession or prune, a new ask answered from the panel sets the mark', () => {
   const a = new Asks(() => 700);
   const h = a.hold('1', pr()); a.noteBlocking('1');
   a.releaseSession('1');

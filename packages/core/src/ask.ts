@@ -17,6 +17,9 @@ export const MAX_VIEW_STRING = 2000;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** false for ExitPlanMode (never held); true otherwise. */
+/** Notification types that announce a dialog in the terminal by themselves (not `permission_prompt`, which follows a PermissionRequest). */
+export const DIALOG_NOTIFICATIONS: ReadonlySet<string> = new Set(['elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);
+
 export function holdable(p: HookPayload): boolean {
   return p.tool_name !== 'ExitPlanMode';
 }

@@ -388,7 +388,7 @@ test('F1: static, API, error and SSE responses forbid framing', async () => {
 });
 
 // --- F4: after a panel answer the session stays blocked until PostToolUse ---
-test('F4: after a panel Allow, prompt and interrupt are allowed while still blocked', async () => {
+test('F4: after a panel Allow, interrupt is allowed while still blocked; a prompt is refused', async () => {
   const t = typist();
   await startControl(t);
   const pending = ask(permPayload);
@@ -398,8 +398,8 @@ test('F4: after a panel Allow, prompt and interrupt are allowed while still bloc
   await pending;
   expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: false });
   expect(await reason(act('interrupt', {}))).toEqual({ ok: true });
-  expect(await reason(act('prompt', { text: 'next' }))).toEqual({ ok: true });
-  expect(t.prompt).toHaveBeenCalled();
+  expect(await reason(act('prompt', { text: 'next' }))).toEqual({ ok: false, reason: 'answer the pending request first' });
+  expect(t.prompt).not.toHaveBeenCalled();
 });
 
 test('F4: blocked without a panel answer refuses prompt and interrupt', async () => {
@@ -479,10 +479,51 @@ test.each([
   expect(t.prompt).not.toHaveBeenCalled();
 });
 
-test('T9: one held ask, answered from the panel: no longer awaiting an answer', async () => {
+test('T9: one held ask, answered from the panel: still blocked, prompt refused, interrupt accepted', async () => {
   const t = typist();
   await panelAllowed(t);
-  expect(await reason(act('prompt', { text: 'next' }))).toEqual({ ok: true });
+  expect(await reason(act('prompt', { text: 'next' }))).toEqual({ ok: false, reason: 'answer the pending request first' });
+  expect(t.prompt).not.toHaveBeenCalled();
+  expect(await reason(act('interrupt', {}))).toEqual({ ok: true });
+  expect(t.interrupt).toHaveBeenCalled();
+});
+
+test.each(['elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input'])(
+  'R1: panel Allow, subagent PreToolUse, then a %s Notification: interrupt refused', async type => {
+    const t = typist();
+    await panelAllowed(t);
+    await post({ session_id: 's-11', hook_event_name: 'PreToolUse', tool_name: 'Bash', agent_id: 'sub-1', tool_input: { command: 'pwd' } });
+    expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: false });
+    await post({ session_id: 's-11', hook_event_name: 'Notification', notification_type: type, message: 'input needed' });
+    expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: true });
+    expect(await reason(act('interrupt', {}))).toEqual({ ok: false, reason: 'session is not working' });
+    expect(t.interrupt).not.toHaveBeenCalled();
+  });
+
+test('R1: a permission_prompt Notification does not clear the panel-answer mark', async () => {
+  const t = typist();
+  await panelAllowed(t);
+  await post({ session_id: 's-11', hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'needs permission' });
+  expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: false });
+});
+
+test('R1: stillClear is false while the session is blocked, even after a panel answer', async () => {
+  const seen: boolean[] = [];
+  const t = typist();
+  t.prompt.mockImplementation(async (_text, clear) => {
+    seen.push(clear());
+    const pending = ask(permPayload);
+    await waitHeld();
+    seen.push(clear());
+    await answer(KEY, { askId: asks.views(KEY)[0].id, behavior: 'allow' });
+    await pending;
+    expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: false });
+    seen.push(clear());
+    return { ok: true };
+  });
+  await startControl(t);
+  await reason(act('prompt', { text: 'a' }));
+  expect(seen).toEqual([true, false, false]);
 });
 
 test('T9: two held asks (main and subagent): answering one leaves the session awaiting the other', async () => {
