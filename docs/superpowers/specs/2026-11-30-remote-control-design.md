@@ -128,6 +128,10 @@ session: `tmux`, `vscode` or `none`.
   ancestors (the phase 1 jump match).
 - `none`: everything else, and background sessions.
 
+Phase 1's jump and seen-on-focus walk up from the session process, which inside tmux leads to the
+tmux server; for a tmux session they follow the terminals of the attached tmux clients instead
+(`list-clients`), and jump to a detached tmux session fails with an `attach` hint.
+
 A small `Typist` interface with two implementations hides the route:
 
 | Action | tmux | VS Code |

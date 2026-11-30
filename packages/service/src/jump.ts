@@ -4,8 +4,9 @@ import type { JumpResult } from './http.js';
 import type { ancestors as Ancestors, comm as Comm } from './proctree.js';
 import { matchTerminal, matchVsCode, type Win, type WindowRaiser } from './raiser.js';
 import type { Store } from './store.js';
+import { terminalChains, tmuxSessionOf, type TerminalDeps } from './terminal.js';
 
-export interface JumpDeps {
+export interface JumpDeps extends TerminalDeps {
   store: Store; hub: ExtHub; raiser: WindowRaiser; ancestors: typeof Ancestors; comm: typeof Comm;
 }
 
@@ -18,24 +19,32 @@ export function makeJump(deps: JumpDeps): (key: string) => Promise<JumpResult> {
     if (!e) return fail('session not found');
     if (e.kind === 'bg') return fail(`background session, use \`claude attach ${e.name ?? e.sessionId}\``);
 
-    const chain = [e.pid, ...deps.ancestors(e.pid)];
-    const comms = chain.map(p => deps.comm(p) ?? '');
-    let match: (wins: Win[]) => Win | 'none' | 'ambiguous';
-    if (hub.windowForPid(chain)) {
-      let shown: Awaited<ReturnType<typeof hub.show>>;
-      try { shown = await hub.show(chain); } catch { return fail('VS Code did not respond'); }
-      if (!shown.ok) return fail('VS Code did not respond');
-      const ws = shown.workspaceName ?? '';
-      if (ws === '') return fail('window not found');
-      match = wins => matchVsCode(wins, ws);
-    } else if (comms.some(c => c.startsWith('gnome-terminal'))) {
-      const folder = basename(e.cwd);
-      if (folder === '') return fail('window not found');
-      match = wins => matchTerminal(wins, folder);
-    } else if (comms.includes('code')) {
-      return fail('VS Code extension not connected');
-    } else {
-      return fail('terminal not recognized');
+    const tmux = tmuxSessionOf(e.pid, deps);
+    if (tmux && tmux.clients.length === 0) return fail(`tmux session is detached; attach with \`tmux attach -t ${tmux.name}\``);
+
+    // Each chain leads to one terminal showing the session; the first one recognized is raised.
+    const chains = terminalChains(e.pid, deps);
+    const isGnome = (chain: number[]) => chain.some(p => (deps.comm(p) ?? '').startsWith('gnome-terminal'));
+    let match: ((wins: Win[]) => Win | 'none' | 'ambiguous') | undefined;
+    for (const chain of chains) {
+      if (hub.windowForPid(chain)) {
+        let shown: Awaited<ReturnType<typeof hub.show>>;
+        try { shown = await hub.show(chain); } catch { return fail('VS Code did not respond'); }
+        if (!shown.ok) return fail('VS Code did not respond');
+        const ws = shown.workspaceName ?? '';
+        if (ws === '') return fail('window not found');
+        match = wins => matchVsCode(wins, ws);
+        break;
+      }
+      if (isGnome(chain)) {
+        const folder = basename(e.cwd);
+        if (folder === '') return fail('window not found');
+        match = wins => matchTerminal(wins, folder);
+        break;
+      }
+    }
+    if (!match) {
+      return fail(chains.some(c => c.some(p => deps.comm(p) === 'code')) ? 'VS Code extension not connected' : 'terminal not recognized');
     }
 
     try {

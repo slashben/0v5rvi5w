@@ -17,6 +17,7 @@ import { scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
 import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
+import { sessionFocused } from './terminal.js';
 import { TmuxPanes } from './tmux.js';
 import { findOnPath, planWrap, shouldWrap } from './wrap.js';
 
@@ -53,7 +54,7 @@ async function serve(): Promise<void> {
     for (const v of store.views()) {
       if (v.state !== 'done-unseen') continue;
       const pid = Number(v.key);
-      if (!Number.isInteger(pid) || ![pid, ...ancestors(pid)].includes(f.pid)) continue;
+      if (!Number.isInteger(pid) || !sessionFocused(pid, f.pid, { ancestors, ttyOf, panes })) continue;
       if (focusSeenDue(f.since, v.stateSince, now)) store.markSeen(v.key);
     }
   };
@@ -70,7 +71,7 @@ async function serve(): Promise<void> {
   const staticDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
   const server = createServer({
     store, config, staticDir, asks, control,
-    jump: makeJump({ store, hub, raiser: new WindowCallsRaiser(), ancestors, comm }),
+    jump: makeJump({ store, hub, raiser: new WindowCallsRaiser(), ancestors, comm, ttyOf, panes }),
     onUpgrade: (req, socket, head) => hub.handleUpgrade(req, socket, head),
   });
   server.on('error', (err: NodeJS.ErrnoException) => {

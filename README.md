@@ -84,6 +84,9 @@ Prompts and interrupts are typed into the session's terminal, so they need a rou
 | VS Code | the session runs in a VS Code integrated terminal | the 0v5rvi5w extension (reinstall it after upgrading) |
 | none | anything else, and background sessions | the panel shows no prompt box; use jump |
 
+For a session inside tmux, jump and seen-on-focus follow the terminal of the attached tmux client;
+a detached tmux session cannot be jumped to (attach it first).
+
 The wrapper starts Claude Code in its own tmux session and attaches to it, so the session always
 has a tmux route:
 
