@@ -5,6 +5,7 @@ export interface HookPayload {
   agent_id?: string; tool_name?: string; tool_input?: Record<string, unknown>;
   notification_type?: string; message?: string; last_assistant_message?: string;
   is_interrupt?: boolean; prompt?: string; reason?: string;
+  permission_suggestions?: unknown[];
 }
 export interface Blocked {
   kind: 'permission' | 'question'; text: string; tool?: string;
