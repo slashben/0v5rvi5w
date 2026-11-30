@@ -8,6 +8,9 @@ vi.mock('./api', () => ({
   fetchTranscript: vi.fn(),
   markSeen: vi.fn(async () => {}),
   jump: vi.fn(async () => ({ ok: true })),
+  answerAsk: vi.fn(async () => ({ ok: true })),
+  sendPrompt: vi.fn(async () => ({ ok: true })),
+  interrupt: vi.fn(async () => ({ ok: true })),
 }));
 import * as api from './api';
 import { Panel } from './Panel';
@@ -15,6 +18,7 @@ import { Panel } from './Panel';
 const view: SessionView = {
   key: '1', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'idle', column: 'idle',
   hooked: true, line: '', since: 0, stateSince: 0, rev: 1,
+  control: 'none', asks: [],
 };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.mocked(api.markSeen).mockClear(); vi.mocked(api.jump).mockClear(); });
 
@@ -79,5 +83,16 @@ describe('Panel', () => {
     render(<Panel view={view} now={Date.now()} onClose={() => {}} />);
     fireEvent.click(screen.getByText('Jump to terminal'));
     await waitFor(() => expect(api.markSeen).toHaveBeenCalledWith('1'));
+  });
+
+  it('renders an AskCard per ask and the prompt box', async () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([]);
+    const mk = (id: string, tool: string) => ({ id, kind: 'permission' as const, tool, summary: 's', input: {}, suggestions: [], at: 1 });
+    const v = { ...view, state: 'blocked' as const, control: 'tmux' as const, asks: [mk('a1', 'Bash'), mk('a2', 'Edit')] };
+    render(<Panel view={v} now={Date.now()} onClose={() => {}} />);
+    expect(screen.getByText('Permission: Bash')).toBeTruthy();
+    expect(screen.getByText('Permission: Edit')).toBeTruthy();
+    expect(screen.getByRole('textbox')).toBeTruthy();
+    expect(screen.getByText('control: tmux')).toBeTruthy();
   });
 });

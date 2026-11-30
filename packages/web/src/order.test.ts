@@ -5,7 +5,7 @@ import { grouped, ordered } from './order';
 
 const v = (key: string, o: Partial<SessionView>): SessionView => ({
   key, name: key, cwd: '/w/' + key, folder: key, kind: 'interactive', state: 'working', column: 'working',
-  hooked: true, line: '', since: 0, stateSince: 0, rev: 0, ...o,
+  hooked: true, line: '', since: 0, stateSince: 0, rev: 0, control: 'none', asks: [], ...o,
 });
 const keys = (l: SessionView[]) => l.map(x => x.key);
 

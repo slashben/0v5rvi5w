@@ -3,6 +3,8 @@ import type { PanelItem } from '@0v5rvi5w/core';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { fetchTranscript, markSeen } from './api';
 import { boxLine } from './format';
+import { AskCard } from './AskCard';
+import { PromptBox } from './PromptBox';
 import { useJump } from './useJump';
 
 function ToolLine({ item }: { item: PanelItem }) {
@@ -89,7 +91,11 @@ export function Panel({ view, now, onClose }: { view: SessionView; now: number; 
             ? <ToolLine key={i.id} item={i} />
             : <div key={i.id} class={`item ${i.kind}`}><span class="who">{i.kind === 'user' ? 'you' : 'claude'}</span><div class="text">{i.text}</div></div>,
         )}
-        {view.state === 'blocked' && <div class="item waiting-line">{boxLine(view, now)}</div>}
+        {view.state === 'blocked' && view.asks.length === 0 && <div class="item waiting-line">{boxLine(view, now)}</div>}
+      </div>
+      <div class="panel-foot">
+        {view.asks.map(a => <AskCard key={a.id} sessionKey={view.key} ask={a} />)}
+        <PromptBox view={view} />
       </div>
     </aside>
   );

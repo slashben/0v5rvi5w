@@ -1,4 +1,4 @@
-import type { PanelItem } from '@0v5rvi5w/core';
+import type { Answer, PanelItem } from '@0v5rvi5w/core';
 import type { JumpResult } from '@0v5rvi5w/service/http';
 import type { SessionView } from '@0v5rvi5w/service/store';
 
@@ -32,3 +32,24 @@ export async function jump(key: string): Promise<JumpResult> {
     return { ok: false, reason: 'service unreachable' };
   }
 }
+
+async function control(key: string, route: string, body: unknown): Promise<JumpResult> {
+  let r: Response;
+  try {
+    r = await fetch(`${base(key)}/${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-0v5rvi5w': '1' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return { ok: false, reason: 'service unreachable' };
+  }
+  try {
+    if (r.status === 200) return (await r.json()) as JumpResult;
+  } catch { /* fall through */ }
+  return { ok: false, reason: 'request refused' };
+}
+
+export const answerAsk = (key: string, a: Answer): Promise<JumpResult> => control(key, 'answer', a);
+export const sendPrompt = (key: string, text: string): Promise<JumpResult> => control(key, 'prompt', { text });
+export const interrupt = (key: string): Promise<JumpResult> => control(key, 'interrupt', {});

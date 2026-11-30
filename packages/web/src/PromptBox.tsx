@@ -1,0 +1,55 @@
+import { useState } from 'preact/hooks';
+import type { SessionView } from '@0v5rvi5w/service/store';
+import { interrupt, sendPrompt } from './api';
+import { useFailure } from './useFailure';
+
+export function PromptBox({ view }: { view: SessionView }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { failure, show, clear } = useFailure();
+
+  if (view.control === 'none') {
+    return (
+      <div class="promptbox">
+        <div class="dim">No remote input for this terminal. Start the session with "0v5rvi5w claude" or in a VS Code terminal.</div>
+      </div>
+    );
+  }
+
+  const gated = view.asks.length > 0 || view.state === 'blocked';
+  const submit = async () => {
+    if (gated || busy || !text.trim()) return;
+    setBusy(true);
+    clear();
+    const r = await sendPrompt(view.key, text);
+    setBusy(false);
+    if (r.ok) setText(''); else show(r.reason ?? 'send failed');
+  };
+  const stop = async () => {
+    clear();
+    const r = await interrupt(view.key);
+    if (!r.ok) show(r.reason ?? 'interrupt failed');
+  };
+
+  return (
+    <div class="promptbox">
+      <div class="prompt-row">
+        <textarea
+          rows={2}
+          placeholder="type a prompt…"
+          value={text}
+          disabled={gated}
+          onInput={e => setText((e.currentTarget as HTMLTextAreaElement).value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
+          }}
+        />
+        <button class="primary" disabled={gated || busy} onClick={() => void submit()}>Send</button>
+        <button class="deny" aria-label="Interrupt" title="Interrupt" disabled={view.state !== 'working'} onClick={() => void stop()}>■</button>
+      </div>
+      {gated && <div class="dim">Answer the request above first.</div>}
+      {failure && <div class="failure">{failure}</div>}
+      <div class="dim prompt-foot">{`control: ${view.control}`}</div>
+    </div>
+  );
+}

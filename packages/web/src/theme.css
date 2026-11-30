@@ -70,3 +70,25 @@ h1 { font-size: 20px; }
   .board { grid-template-columns: 1fr; }
   .panel { position: fixed; inset: 0; width: auto; max-height: none; z-index: 10; border-left: none; }
 }
+
+/* remote control: answer cards and prompt box */
+.panel-foot { border-top: 1px solid var(--border); padding: 8px 16px 12px; max-height: 60%; overflow-y: auto; }
+.ask-card { border-left: 3px solid var(--alert); background: var(--alert-bg); padding: 8px 10px; margin-bottom: 8px; }
+.ask-title { color: var(--alert); font-weight: 700; }
+.ask-summary { overflow-wrap: anywhere; margin: 2px 0; }
+.ask-header { color: var(--dim); font-size: 12px; text-transform: uppercase; }
+.ask-qtext { margin: 2px 0 4px; overflow-wrap: anywhere; }
+.ask-question { margin-top: 8px; }
+.ask-actions, .ask-deny { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ask-option { display: block; width: 100%; text-align: left; margin-bottom: 4px; }
+.ask-option.active { background: var(--fg); color: var(--bg); }
+.ask-desc { display: block; color: var(--dim); font-size: 12px; }
+.ask-option.active .ask-desc { color: var(--bg); }
+.ask-other, .ask-deny input { flex: 1; width: 100%; box-sizing: border-box; background: var(--bg); color: var(--fg); border: 1px solid var(--border); font: inherit; padding: 4px 6px; }
+.ask-deny input { width: auto; }
+.promptbox textarea { flex: 1; background: var(--bg); color: var(--fg); border: 1px solid var(--border); font: inherit; padding: 4px 6px; resize: vertical; min-width: 0; }
+.prompt-row { display: flex; gap: 6px; align-items: stretch; }
+.prompt-foot { font-size: 12px; margin-top: 4px; }
+button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 700; }
+button.deny { color: var(--alert); border-color: var(--alert); }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
