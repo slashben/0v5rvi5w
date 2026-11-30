@@ -5,32 +5,45 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
 import { install, uninstall } from './install/install.js';
+import { Asks } from './asks.js';
+import { Control } from './control.js';
 import { ExtHub, focusSeenDue } from './exthub.js';
 import { applyHook, createServer } from './http.js';
 import { makeJump } from './jump.js';
-import { ancestors, comm } from './proctree.js';
+import { ancestors, comm, ttyOf } from './proctree.js';
 import { WindowCallsRaiser } from './raiser.js';
 import { scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
 import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
+import { TmuxPanes } from './tmux.js';
 import { findOnPath, planWrap, shouldWrap } from './wrap.js';
 
-function serve(): void {
+async function serve(): Promise<void> {
   const config = loadConfig();
   mkdirSync(config.stateDir, { recursive: true });
+  const tmuxPath = process.env.OVERVIEW_TMUX ?? findOnPath('tmux') ?? 'tmux';
+  const hub = new ExtHub();
+  const asks = new Asks();
+  const panes = new TmuxPanes(tmuxPath);
+  // Control needs the store and the store needs Control's routes: bind late.
+  let control: Control | undefined;
   const store = new Store({
     scan: () => scanRegistry(config.configDirs),
     seen: new SeenFile(join(config.stateDir, 'seen.json')),
     now: Date.now,
+    asks: k => asks.views(k),
+    control: e => control?.routeOf(e) ?? 'none',
   });
+  control = new Control({ store, panes, tmuxPath, hub, ancestors, ttyOf });
+  asks.onChange(() => store.touch());
+  await panes.refresh();
   store.refresh();
   const drainSpool = (): void => {
-    drainSpoolIfPending(join(config.stateDir, 'spool.jsonl'), (p, at) => applyHook({ store, config }, p, at));
+    drainSpoolIfPending(join(config.stateDir, 'spool.jsonl'), (p, at) => applyHook({ store, config, asks }, p, at));
   };
   drainSpool();
 
-  const hub = new ExtHub();
   const markFocusedSeen = (): void => {
     const f = hub.focusedPidSince();
     if (!f) return;
@@ -43,13 +56,18 @@ function serve(): void {
     }
   };
 
+  let tick = 0;
   setInterval(() => {
-    try { store.refresh(); drainSpool(); markFocusedSeen(); } catch (err) { console.error('refresh failed:', err); }
+    try {
+      store.refresh(); drainSpool(); markFocusedSeen();
+      asks.prune(store.keys());
+      if (++tick % 2 === 0) void panes.refresh().then(() => store.touch());
+    } catch (err) { console.error('refresh failed:', err); }
   }, 1000);
 
   const staticDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
   const server = createServer({
-    store, config, staticDir,
+    store, config, staticDir, asks, control,
     jump: makeJump({ store, hub, raiser: new WindowCallsRaiser(), ancestors, comm }),
     onUpgrade: (req, socket, head) => hub.handleUpgrade(req, socket, head),
   });
@@ -62,6 +80,13 @@ function serve(): void {
   server.listen(config.port, '127.0.0.1', () => {
     console.log(`0v5rvi5w listening on http://127.0.0.1:${config.port}`);
   });
+  const shutdown = (): void => {
+    asks.releaseAll();
+    server.close();
+    process.exit(0);
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 async function manage(fn: typeof install): Promise<void> {
@@ -97,7 +122,7 @@ function wrapClaude(): void {
 }
 
 const cmd = process.argv[2];
-if (cmd === 'serve') serve();
+if (cmd === 'serve') await serve();
 else if (cmd === 'claude') wrapClaude();
 else if (cmd === 'install') await manage(install);
 else if (cmd === 'uninstall') await manage(uninstall);

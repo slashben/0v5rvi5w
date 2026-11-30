@@ -25,14 +25,16 @@ node packages/service/dist/cli.js install
 
 Install changes, on this machine:
 
-- Writes the hook script `~/.local/share/0v5rvi5w/hook.sh` (with the port filled in).
+- Writes the hook scripts `~/.local/share/0v5rvi5w/hook.sh` and `ask.sh` (with the port filled in).
 - Adds a hook entry for 10 events (SessionStart, SessionEnd, UserPromptSubmit, PreToolUse,
   PostToolUse, PostToolUseFailure, PermissionRequest, Notification, Stop, StopFailure) to
-  `settings.json` in each configured Claude config dir. The first time, it saves
+  `settings.json` in each configured Claude config dir (`PermissionRequest` uses `ask.sh`, which
+  waits for your answer; the other nine use `hook.sh`). The first time, it saves
   `settings.json.0v5rvi5w-bak` next to it. Other hooks are left alone. Safe to run twice.
 - Installs the VS Code extension `0v5rvi5w.0v5rvi5w` from the `.vsix` (`code --install-extension`).
 - Writes the systemd user unit `~/.config/systemd/user/0v5rvi5w.service`, then enables and
   restarts it. The unit runs `node packages/service/dist/cli.js serve`, so keep the repo in place.
+- Records the path of `tmux` in the unit (`OVERVIEW_TMUX`) and says whether it was found.
 - Warns if the Window Calls extension is not active.
 
 Uninstall: `node packages/service/dist/cli.js uninstall` (also takes `--dry-run`). It stops and
@@ -65,6 +67,42 @@ per column. Each workspace folder always has its own stripe color. The tab title
 Jump selects the terminal tab in VS Code and raises its window. For GNOME Terminal it raises the
 window only, not the tab. Background sessions have no terminal; use `claude attach <name>`.
 
+## Control from the panel
+
+Besides watching, you can act on a session from its panel:
+
+- **Answer** a blocked session: Allow / Deny for a permission request, or pick the option(s) for a
+  question. The dashboard only answers what you click; nothing is approved automatically.
+- **Send a prompt**: type into the panel's prompt box (also slash commands such as `/status`).
+- **Interrupt**: sends Esc, like pressing it in the terminal.
+
+Prompts and interrupts are typed into the session's terminal, so they need a route to it:
+
+| Route | When | Needs |
+|---|---|---|
+| tmux | the session runs in a tmux pane | `tmux` on the machine |
+| VS Code | the session runs in a VS Code integrated terminal | the 0v5rvi5w extension (reinstall it after upgrading) |
+| none | anything else, and background sessions | the panel shows no prompt box; use jump |
+
+`0v5rvi5w claude [args]` starts Claude Code in its own tmux session and attaches to it, so the
+session always has a tmux route. It runs `claude` directly, without tmux, when stdin or stdout is not
+a terminal, when the arguments contain `-p`/`--print`, `-v`/`--version`, `-h`/`--help` or
+`--bg`/`--background`, or when the first argument is a Claude Code subcommand (`mcp`, `agents`,
+`doctor`, …). The session gets your shell's full environment and working directory (so the right
+`CLAUDE_CONFIG_DIR`). Its options (mouse on, status bar off, 50 000 lines of history) apply to that tmux
+session only. If you want plain `claude` to do this, add an alias yourself; it is your choice and
+the installer never creates it:
+
+```
+alias claude='0v5rvi5w claude'
+```
+
+Limits: plan approval (`ExitPlanMode`) is answered in the terminal, and so are questions in bypass
+mode (untested); the panel shows no buttons for them, only jump. If you deny in the terminal, the
+box can stay in Waiting until the next prompt or stop.
+
+To upgrade, rebuild, repackage the extension and re-run `install`.
+
 ## Configuration
 
 Optional file `~/.config/0v5rvi5w/config.json` (honors `XDG_CONFIG_HOME`):
@@ -86,7 +124,9 @@ embeds it), and set the VS Code setting `0v5rvi5w.port` to match.
 ## How it works
 
 Claude Code hooks call `hook.sh`, which posts the event to the service and exits at once; if the
-service is down, it appends to the spool. The service turns events into per-session state with a
+service is down, it appends to the spool. `PermissionRequest` calls `ask.sh` instead, which posts
+the request and waits until you answer in the panel or the terminal; it always exits 0 and prints
+a decision only when you answered in the panel. The service turns events into per-session state with a
 pure function (`packages/core/src/state.ts`) and streams the board to the page (server-sent events).
 
 Each running session also writes `<config dir>/sessions/<pid>.json`. That registry says which
@@ -99,7 +139,7 @@ terminals and selects one on request, then Window Calls raises the window over D
 ## Development
 
 - `packages/core`: pure state logic, tool descriptions, transcript parsing
-- `packages/service`: the server, CLI, installer, registry, jump, `assets/hook.sh`
+- `packages/service`: the server, CLI, installer, registry, jump, tmux and VS Code typing, `assets/hook.sh` and `assets/ask.sh`
 - `packages/web`: the board page (Preact, built with Vite)
 - `packages/vscode-ext`: the VS Code extension (connects to the service over WebSocket)
 

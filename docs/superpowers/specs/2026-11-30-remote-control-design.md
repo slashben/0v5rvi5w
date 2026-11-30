@@ -1,6 +1,6 @@
 # 0v5rvi5w phase 2: control sessions from the side panel
 
-Status: approved 2026-11-30
+Status: implemented
 Date: 2026-11-30
 Builds on: `2026-11-30-0v5rvi5w-design.md` (phase 1, implemented)
 
@@ -177,8 +177,13 @@ Matrix styling as in phase 1. Enter sends, Shift+Enter makes a new line.
 `0v5rvi5w claude [claude arguments…]` starts Claude Code inside its own new tmux session and
 attaches to it. Every argument after `claude` is passed to Claude Code unchanged. It is a convenience; any tmux pane running `claude` is detected the same way.
 
+- The session gets the calling shell's full environment and working directory (so the right
+  `CLAUDE_CONFIG_DIR`), even when a tmux server is already running under other settings.
 - Session options set for that tmux session only, never the user's global tmux config: mouse on,
   50 000 lines of history, status bar off.
+- It runs `claude` directly, without tmux, when stdin or stdout is not a terminal, when the
+  arguments contain `-p`/`--print`, `-v`/`--version`, `-h`/`--help` or `--bg`/`--background`, or
+  when the first argument is a Claude Code subcommand (`mcp`, `agents`, `doctor`, …).
 - If already inside tmux, it just runs `claude` with the arguments.
 - If tmux is not installed, it says so and runs `claude` directly.
 - The tmux session ends when Claude exits.

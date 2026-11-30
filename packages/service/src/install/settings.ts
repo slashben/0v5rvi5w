@@ -1,12 +1,12 @@
 export const HOOK_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
   'PostToolUseFailure', 'PermissionRequest', 'Notification', 'Stop', 'StopFailure'] as const;
-export const MARKER = '0v5rvi5w/hook.sh';
+export const MARKERS = ['0v5rvi5w/hook.sh', '0v5rvi5w/ask.sh'];
 
 const isOurs = (group: any): boolean =>
-  Array.isArray(group?.hooks) && group.hooks.some((h: any) => typeof h?.command === 'string' && h.command.includes(MARKER));
+  Array.isArray(group?.hooks) && group.hooks.some((h: any) => typeof h?.command === 'string' && MARKERS.some(m => h.command.includes(m)));
 
 /** Returns a new settings object with one 0v5rvi5w group per event; existing groups of ours are replaced. */
-export function addHooks(settings: any, command: string): any {
+export function addHooks(settings: any, command: string, askCommand: string): any {
   const out = structuredClone(settings ?? {});
   if (out.hooks !== undefined && (out.hooks === null || typeof out.hooks !== 'object' || Array.isArray(out.hooks))) {
     throw new Error('unexpected hooks shape: `hooks` is not an object');
@@ -15,7 +15,10 @@ export function addHooks(settings: any, command: string): any {
   for (const ev of HOOK_EVENTS) {
     if (hooks[ev] !== undefined && !Array.isArray(hooks[ev])) throw new Error(`unexpected hooks shape: \`hooks.${ev}\` is not an array`);
     const kept = (hooks[ev] ?? []).filter((g: any) => !isOurs(g));
-    hooks[ev] = [...kept, { hooks: [{ type: 'command', command, async: true, timeout: 5 }] }];
+    // PermissionRequest blocks until the dashboard answers (or the terminal does), so it is not async and waits up to a day.
+    hooks[ev] = [...kept, ev === 'PermissionRequest'
+      ? { hooks: [{ type: 'command', command: askCommand, timeout: 86400 }] }
+      : { hooks: [{ type: 'command', command, async: true, timeout: 5 }] }];
   }
   out.hooks = hooks;
   return out;

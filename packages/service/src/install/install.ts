@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Config } from '../config.js';
+import { findOnPath } from '../wrap.js';
 import { addHooks, removeHooks } from './settings.js';
 
 export type Exec = (cmd: string, args: string[]) => Promise<{ stdout: string }>;
@@ -19,12 +20,15 @@ export interface InstallOpts {
   vsixDir?: string;
   /** `node` for the systemd unit (default: the first `node` on PATH, symlinks kept; see findNode). */
   nodePath?: string;
+  /** `tmux` for the service (default: the first `tmux` on PATH). `null` means not found. */
+  tmuxPath?: string | null;
   /** Called with each action line as it happens. */
   onAction?: (line: string) => void;
 }
 
 const HERE = dirname(fileURLToPath(import.meta.url)); // src/install or dist/install
 const HOOK_ASSET = resolve(HERE, '../../assets/hook.sh');
+const ASK_ASSET = resolve(HERE, '../../assets/ask.sh');
 const VSIX_DIR = resolve(HERE, '../../../vscode-ext');
 const CLI_JS = resolve(HERE, '../../dist/cli.js');
 const WINDOW_CALLS = 'window-calls@domandoman.xyz';
@@ -89,6 +93,7 @@ function planSettings(config: Config): SettingsPlan[] {
 
 const paths = (home: string) => ({
   hook: join(home, '.local/share/0v5rvi5w/hook.sh'),
+  ask: join(home, '.local/share/0v5rvi5w/ask.sh'),
   unit: join(home, '.config/systemd/user/0v5rvi5w.service'),
 });
 
@@ -103,11 +108,13 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
   const vsix = opts.vsixPath ?? findVsix(opts.vsixDir ?? VSIX_DIR);
   if (!existsSync(vsix)) throw new Error(`Extension package not found at ${vsix}. Run \`npm run package -w packages/vscode-ext\` first.`);
   const hookSrc = readFileSync(HOOK_ASSET, 'utf8');
+  const askSrc = readFileSync(ASK_ASSET, 'utf8');
+  const tmux = opts.tmuxPath === undefined ? findOnPath('tmux') : opts.tmuxPath;
   const dry = !!opts.dryRun;
   const would = dry ? 'would ' : '';
   const planned = planSettings(config).map(plan => {
     if ('skip' in plan) return { plan, next: undefined as string | undefined };
-    try { return { plan, next: JSON.stringify(addHooks(plan.settings, p.hook), null, 2) + '\n' }; }
+    try { return { plan, next: JSON.stringify(addHooks(plan.settings, p.hook, p.ask), null, 2) + '\n' }; }
     catch (err) { return { plan: { dir: plan.dir, skip: `${plan.file} was left untouched (${(err as Error).message})` }, next: undefined }; }
   });
   const step = async (label: string, cmd: string, args: string[]): Promise<void> => {
@@ -119,6 +126,9 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
 
   emit(`${would}write ${p.hook} (port ${config.port})`);
   if (!dry) writeAtomic(p.hook, hookSrc.replace('__PORT__', String(config.port)), 0o755);
+
+  emit(`${would}write ${p.ask} (port ${config.port})`);
+  if (!dry) writeAtomic(p.ask, askSrc.replace('__PORT__', String(config.port)), 0o755);
 
   for (const { plan, next } of planned) {
     if ('skip' in plan) { emit(`skipped ${plan.dir}: ${plan.skip}`); continue; }
@@ -136,13 +146,16 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
   if (!dry) {
     writeAtomic(p.unit, [
       '[Unit]', 'Description=0v5rvi5w Claude Code session dashboard', '',
-      '[Service]', `ExecStart="${opts.nodePath ?? findNode()}" "${CLI_JS}" serve`, 'Restart=on-failure', '',
+      '[Service]', `ExecStart="${opts.nodePath ?? findNode()}" "${CLI_JS}" serve`,
+      ...(tmux ? [`Environment="OVERVIEW_TMUX=${tmux}"`] : []), 'Restart=on-failure', '',
       '[Install]', 'WantedBy=default.target', '',
     ].join('\n'));
     await step('daemon-reload', 'systemctl', ['--user', 'daemon-reload']);
     await step('enable', 'systemctl', ['--user', 'enable', '0v5rvi5w']);
     await step('restart', 'systemctl', ['--user', 'restart', '0v5rvi5w']);
   }
+
+  emit(tmux ? `tmux found at ${tmux}` : 'tmux not found: prompts will work only in VS Code terminals');
 
   if (dry) emit(`would check that GNOME extension ${WINDOW_CALLS} is ACTIVE`);
   else {
@@ -181,10 +194,11 @@ export async function uninstall(config: Config, opts: InstallOpts = {}): Promise
     if (!dry) writeAtomic(plan.file, JSON.stringify(removeHooks(plan.settings), null, 2) + '\n', plan.mode);
   }
 
-  // Running sessions may still have the hook loaded; a no-op stub keeps them from erroring.
-  if (existsSync(p.hook)) {
-    emit(`${would}replace ${p.hook} with a no-op stub (running sessions may still call it)`);
-    if (!dry) writeAtomic(p.hook, HOOK_STUB, 0o755);
+  // Running sessions may still have the hooks loaded; no-op stubs keep them from erroring.
+  for (const script of [p.hook, p.ask]) {
+    if (!existsSync(script)) continue;
+    emit(`${would}replace ${script} with a no-op stub (running sessions may still call it)`);
+    if (!dry) writeAtomic(script, HOOK_STUB, 0o755);
   }
   return actions;
 }
