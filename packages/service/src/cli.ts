@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
 import { install, uninstall } from './install/install.js';
 import { Asks } from './asks.js';
+import { reconcileAsks } from './asktick.js';
 import { Control } from './control.js';
 import { ExtHub, focusSeenDue } from './exthub.js';
 import { applyHook, createServer } from './http.js';
@@ -33,6 +34,7 @@ async function serve(): Promise<void> {
     seen: new SeenFile(join(config.stateDir, 'seen.json')),
     now: Date.now,
     asks: k => asks.views(k),
+    answeredAt: k => asks.answeredAt(k),
     control: e => control?.routeOf(e) ?? 'none',
   });
   control = new Control({ store, panes, tmuxPath, hub, ancestors, ttyOf });
@@ -60,7 +62,7 @@ async function serve(): Promise<void> {
   setInterval(() => {
     try {
       store.refresh(); drainSpool(); markFocusedSeen();
-      asks.prune(store.keys());
+      reconcileAsks(asks, store);
       if (++tick % 2 === 0) void panes.refresh().then(() => store.touch());
     } catch (err) { console.error('refresh failed:', err); }
   }, 1000);

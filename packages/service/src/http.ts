@@ -116,15 +116,19 @@ async function typeInto(deps: ServerDeps, key: string, what: 'prompt' | 'interru
     if (text === '') return { ok: false, reason: 'empty prompt' };
     if (text.length > MAX_PROMPT) return { ok: false, reason: 'prompt too long' };
   }
-  const view = deps.store.views().find(v => v.key === key);
+  const viewOf = () => deps.store.views().find(v => v.key === key);
+  const view = viewOf();
   if (!view) return { ok: false, reason: 'session not found' };
-  if (what === 'prompt' && (view.asks.length > 0 || view.state === 'blocked')) {
-    return { ok: false, reason: 'answer the pending request first' };
-  }
+  if (what === 'prompt' && view.awaitingAnswer) return { ok: false, reason: 'answer the pending request first' };
   const typist = deps.control?.typistFor(key);
   if (!typist) return { ok: false, reason: 'no control route for this session' };
-  if (what === 'interrupt' && view.state !== 'working') return { ok: false, reason: 'session is not working' };
-  const r = what === 'prompt' ? await typist.prompt(text) : await typist.interrupt();
+  // After a panel answer the session stays blocked until the tool finishes; it can be interrupted then.
+  if (what === 'interrupt' && !(view.state === 'working' || (view.state === 'blocked' && !view.awaitingAnswer))) {
+    return { ok: false, reason: 'session is not working' };
+  }
+  // Re-checked right before Enter: a dialog that opened during the paste would take Enter as "Yes".
+  const stillClear = () => { const v = viewOf(); return !!v && !v.awaitingAnswer; };
+  const r = what === 'prompt' ? await typist.prompt(text, stillClear) : await typist.interrupt();
   if (r.ok) deps.store.markSeen(key);
   return r;
 }
@@ -176,7 +180,10 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
 
   if (method === 'GET' && rawPath === '/api/events') return sse(deps, req, res);
 
+  // Scripts and the extension send no Origin; a request with one comes from a web page.
+  const fromPage = req.headers.origin !== undefined;
   if (method === 'POST' && rawPath === '/hook') {
+    if (fromPage) { res.writeHead(403).end(); return; }
     const body = await readBody(req);
     if (body === 'too-large') { res.writeHead(413).end(); return; }
     let p: any;
@@ -192,6 +199,7 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
   }
 
   if (method === 'POST' && rawPath === '/ask') {
+    if (fromPage) { res.writeHead(403).end(); return; }
     const body = await readBody(req);
     if (body === 'too-large') { res.writeHead(413).end(); return; }
     let p: any;
@@ -207,7 +215,7 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
     } catch (err) { console.error('hook handling failed:', err); }
     if (key === undefined || !deps.asks || !holdable(p as HookPayload)) { res.writeHead(204).end(); return; }
     const asks = deps.asks;
-    const { id, done } = asks.hold(key, p as HookPayload);
+    const { id, done } = asks.hold(key, p as HookPayload, deps.store.entry(key)?.sessionId);
     res.on('close', () => { if (!res.writableEnded) asks.release(id); });
     const o = await done;
     if (res.destroyed || res.writableEnded) return;
@@ -251,6 +259,8 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
 
 export function createServer(deps: ServerDeps): http.Server {
   const server = http.createServer((req, res) => {
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
     if (!allowed(req)) { res.writeHead(403).end(); return; }
     route(deps, req, res).catch(err => {
       console.error('request failed:', err);
@@ -260,7 +270,8 @@ export function createServer(deps: ServerDeps): http.Server {
   });
   if (deps.onUpgrade) {
     server.on('upgrade', (req, socket, head) => {
-      if (!allowed(req)) { socket.destroy(); return; }
+      // The extension sends no Origin; an upgrade with one comes from a web page.
+      if (!allowed(req) || req.headers.origin !== undefined) { socket.destroy(); return; }
       deps.onUpgrade!(req, socket, head);
     });
   }

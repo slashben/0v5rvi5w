@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { Control, vscodeTypist } from './control.js';
 import type { RegistryEntry } from './registry.js';
 
+const clear = () => true;
 const entry = (over: Partial<RegistryEntry> = {}): RegistryEntry => ({
   pid: 11, sessionId: 's-11', cwd: '/w/alpha', kind: 'interactive', status: 'idle',
   statusUpdatedAt: 1, configDir: '/c', ...over,
@@ -52,10 +53,23 @@ function fakeHub(result = true) {
 test('vscode prompt sends a bracketed paste, then carriage return', async () => {
   const { sent, hub } = fakeHub();
   const waits: number[] = [];
-  const r = await vscodeTypist(hub, [5, 2], async ms => { waits.push(ms); }).prompt('h\x1b[201~i\n');
+  const r = await vscodeTypist(hub, [5, 2], async ms => { waits.push(ms); }).prompt('h\x1b[201~i\n', clear);
   expect(r).toEqual({ ok: true });
   expect(sent).toEqual([[[5, 2], '\x1b[200~h[201~i\x1b[201~'], [[5, 2], '\r']]);
   expect(waits).toEqual([150]);
+});
+
+test('F5: vscode prompt does not send carriage return when the session started waiting', async () => {
+  const { sent, hub } = fakeHub();
+  const order: string[] = [];
+  const r = await vscodeTypist(hub, [5], async () => { order.push('sleep'); })
+    .prompt('hi', () => { order.push(`check after ${sent.length}`); return false; });
+  expect(r).toEqual({ ok: false, reason: 'session started waiting; prompt not submitted' });
+  expect(sent).toEqual([[[5], '\x1b[200~hi\x1b[201~']]);
+  expect(order).toEqual(['sleep', 'check after 1']);
+  const ok = fakeHub();
+  expect(await vscodeTypist(ok.hub, [5], async () => {}).prompt('hi', () => true)).toEqual({ ok: true });
+  expect(ok.sent.at(-1)).toEqual([[5], '\r']);
 });
 
 test('vscode interrupt sends ESC', async () => {
@@ -67,7 +81,7 @@ test('vscode interrupt sends ESC', async () => {
 test('a false from the hub gives "VS Code did not respond"', async () => {
   const { sent, hub } = fakeHub(false);
   const t = vscodeTypist(hub, [5], async () => {});
-  expect(await t.prompt('x')).toEqual({ ok: false, reason: 'VS Code did not respond' });
+  expect(await t.prompt('x', clear)).toEqual({ ok: false, reason: 'VS Code did not respond' });
   expect(sent).toHaveLength(1);
   expect(await t.interrupt()).toEqual({ ok: false, reason: 'VS Code did not respond' });
 });

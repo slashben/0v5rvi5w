@@ -4,9 +4,10 @@ import type { JumpResult } from './http.js';
 import type { ancestors as Ancestors, ttyOf as TtyOf } from './proctree.js';
 import type { RegistryEntry } from './registry.js';
 import type { Store } from './store.js';
-import { cleanPrompt, SUBMIT_DELAY_MS, tmuxTypist, type Run, type TmuxPanes } from './tmux.js';
+import { cleanPrompt, NOT_SUBMITTED, SUBMIT_DELAY_MS, tmuxTypist, type Run, type TmuxPanes } from './tmux.js';
 
-export interface Typist { prompt(text: string): Promise<JumpResult>; interrupt(): Promise<JumpResult> }
+/** `stillClear` is called right before the submitting Enter; false means a dialog may have opened, so Enter is not sent. */
+export interface Typist { prompt(text: string, stillClear: () => boolean): Promise<JumpResult>; interrupt(): Promise<JumpResult> }
 export interface ControlDeps {
   store: Store; panes: TmuxPanes; tmuxPath: string; hub: ExtHub;
   ancestors: typeof Ancestors; ttyOf: typeof TtyOf; run?: Run;
@@ -19,9 +20,10 @@ export function vscodeTypist(
   hub: ExtHub, pids: number[], sleep: (ms: number) => Promise<void> = ms => new Promise(r => setTimeout(r, ms)),
 ): Typist {
   return {
-    async prompt(text) {
+    async prompt(text, stillClear) {
       if (!(await hub.type(pids, '\x1b[200~' + cleanPrompt(text) + '\x1b[201~'))) return NO_VSCODE;
       await sleep(SUBMIT_DELAY_MS);
+      if (!stillClear()) return NOT_SUBMITTED;
       return (await hub.type(pids, '\r')) ? { ok: true } : NO_VSCODE;
     },
     async interrupt() {

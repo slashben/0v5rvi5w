@@ -82,3 +82,56 @@ it('notifies on hold, answer and release', () => {
   const h2 = a.hold('1', pr()); a.answer('1', { askId: h2.id, behavior: 'allow' });
   expect(fn).toHaveBeenCalledTimes(4);
 });
+it('F2: a PostToolUse for AskUserQuestion releases on tool and agent alone (the input carries the answers)', async () => {
+  const a = new Asks();
+  const q = pr({ tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which?', options: [] }] } });
+  const h = a.hold('1', q);
+  a.onHook('1', { ...q, agent_id: 'sub', hook_event_name: 'PostToolUse' });
+  expect(a.views('1')).toHaveLength(1);
+  a.onHook('1', { ...q, tool_input: { ...q.tool_input, answers: { 'Which?': 'x' } }, hook_event_name: 'PostToolUse' });
+  expect(await h.done).toEqual({ status: 204 });
+});
+it('F2: releaseSession releases every held ask of that session only', async () => {
+  const a = new Asks(); const fn = vi.fn(); a.onChange(fn);
+  const h1 = a.hold('1', pr()); const h2 = a.hold('1', pr({ agent_id: 'sub' })); a.hold('2', pr());
+  fn.mockClear();
+  a.releaseSession('1');
+  expect([await h1.done, await h2.done]).toEqual([{ status: 204 }, { status: 204 }]);
+  expect(a.views('2')).toHaveLength(1);
+  expect(fn).toHaveBeenCalledTimes(1);
+  a.releaseSession('1');
+  expect(fn).toHaveBeenCalledTimes(1);
+});
+it('F4: answeredAt records the last successful answer per session; cleared by releaseSession and prune', () => {
+  let t = 500;
+  const a = new Asks(() => t);
+  expect(a.answeredAt('1')).toBeUndefined();
+  const h = a.hold('1', pr());
+  a.answer('1', { askId: h.id, behavior: 'allow', suggestion: 9 });
+  expect(a.answeredAt('1')).toBeUndefined();
+  t = 700; a.answer('1', { askId: h.id, behavior: 'deny' });
+  expect(a.answeredAt('1')).toBe(700);
+  a.releaseSession('1');
+  expect(a.answeredAt('1')).toBeUndefined();
+  const g = a.hold('2', pr()); a.answer('2', { askId: g.id, behavior: 'allow' });
+  a.prune(new Set(['2']));
+  expect(a.answeredAt('2')).toBe(700);
+  a.prune(new Set());
+  expect(a.answeredAt('2')).toBeUndefined();
+});
+it('F4: the answer time is visible to change listeners', () => {
+  const a = new Asks(() => 42); const h = a.hold('1', pr());
+  const seen: (number | undefined)[] = [];
+  a.onChange(() => seen.push(a.answeredAt('1')));
+  a.answer('1', { askId: h.id, behavior: 'allow' });
+  expect(seen).toEqual([42]);
+});
+it('M3: releaseOtherSessions releases asks held for a previous session id of the key', async () => {
+  const a = new Asks();
+  const old = a.hold('1', pr(), 's-old'); const cur = a.hold('1', pr({ agent_id: 'sub' }), 's-new');
+  const g = a.hold('2', pr(), 's-old');
+  a.releaseOtherSessions('1', 's-new');
+  expect(await old.done).toEqual({ status: 204 });
+  expect(a.views('1').map(v => v.id)).toEqual([cur.id]);
+  expect(a.views('2').map(v => v.id)).toEqual([g.id]);
+});

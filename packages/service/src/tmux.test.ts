@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanPrompt, execRun, TmuxPanes, tmuxTypist, type Run } from './tmux.js';
 
+const clear = () => true;
 let calls: [string, string[], string | undefined][];
 let fail: boolean;
 let display: string;
@@ -21,7 +22,7 @@ test('cleanPrompt strips ESC and the paste-end marker', () => {
 });
 
 test('prompt pastes bracketed then presses Enter, with a per-call buffer', async () => {
-  const r = await tmuxTypist('/bin/tmux', '%3', run, async () => {}, '/dev/pts/7').prompt('hi\nthere');
+  const r = await tmuxTypist('/bin/tmux', '%3', run, async () => {}, '/dev/pts/7').prompt('hi\nthere', clear);
   expect(r).toEqual({ ok: true });
   const buf = (calls[1][1] as string[])[2];
   expect(buf).toMatch(/^0v5rvi5w-[0-9a-f]+$/);
@@ -31,6 +32,22 @@ test('prompt pastes bracketed then presses Enter, with a per-call buffer', async
     ['/bin/tmux', ['paste-buffer', '-p', '-d', '-b', buf, '-t', '%3'], undefined],
     ['/bin/tmux', ['send-keys', '-t', '%3', 'Enter'], undefined],
   ]);
+});
+
+test('F5: Enter is not sent when the session started waiting during the paste', async () => {
+  const order: string[] = [];
+  const r: Run = async (c, args, input) => { order.push(args[0]); return run(c, args, input); };
+  const stillClear = () => { order.push('check'); return false; };
+  const res = await tmuxTypist('/bin/tmux', '%3', r, async () => { order.push('sleep'); }, '/dev/pts/7').prompt('hi', stillClear);
+  expect(res).toEqual({ ok: false, reason: 'session started waiting; prompt not submitted' });
+  expect(order).toEqual(['display-message', 'load-buffer', 'paste-buffer', 'sleep', 'check']);
+  expect(calls.some(c => c[1][0] === 'send-keys')).toBe(false);
+});
+
+test('F5: Enter is sent when the session is still clear', async () => {
+  const res = await tmuxTypist('/bin/tmux', '%3', run, async () => {}, '/dev/pts/7').prompt('hi', () => true);
+  expect(res).toEqual({ ok: true });
+  expect(calls.at(-1)).toEqual(['/bin/tmux', ['send-keys', '-t', '%3', 'Enter'], undefined]);
 });
 
 test('concurrent prompts to two panes each paste their own buffer', async () => {
@@ -44,8 +61,8 @@ test('concurrent prompts to two panes each paste their own buffer', async () => 
     return { stdout: args[0] === 'display-message' ? '/dev/pts/7 0' : '' };
   };
   await Promise.all([
-    tmuxTypist('t', '%1', r, async () => {}).prompt('for one'),
-    tmuxTypist('t', '%2', r, async () => {}).prompt('for two'),
+    tmuxTypist('t', '%1', r, async () => {}).prompt('for one', clear),
+    tmuxTypist('t', '%2', r, async () => {}).prompt('for two', clear),
   ]);
   expect(pasted.sort()).toEqual([['%1', 'for one'], ['%2', 'for two']]);
 });
@@ -54,7 +71,7 @@ test('a changed pane tty refuses to type; a matching one proceeds', async () => 
   display = '/dev/pts/9 0';
   const t = tmuxTypist('/bin/tmux', '%3', run, async () => {}, '/dev/pts/7');
   const changed = { ok: false, reason: 'tmux pane changed, try again' };
-  expect(await t.prompt('x')).toEqual(changed);
+  expect(await t.prompt('x', clear)).toEqual(changed);
   expect(await t.interrupt()).toEqual(changed);
   expect(calls.every(c => c[1][0] === 'display-message')).toBe(true);
   display = '/dev/pts/7 0';
@@ -70,7 +87,7 @@ test('a pane in copy mode is taken out of it first', async () => {
     ['/bin/tmux', ['send-keys', '-t', '%3', 'Escape'], undefined],
   ]);
   calls = [];
-  await tmuxTypist('/bin/tmux', '%3', run, async () => {}).prompt('x');
+  await tmuxTypist('/bin/tmux', '%3', run, async () => {}).prompt('x', clear);
   expect(calls[1][1][0]).toBe('copy-mode');
   expect(calls[2][1][0]).toBe('load-buffer');
 });
@@ -83,7 +100,7 @@ test('interrupt sends Escape', async () => {
 test('a failing tmux command gives a reason', async () => {
   fail = true;
   const t = tmuxTypist('/bin/tmux', '%3', run, async () => {});
-  expect(await t.prompt('x')).toEqual({ ok: false, reason: 'tmux command failed' });
+  expect(await t.prompt('x', clear)).toEqual({ ok: false, reason: 'tmux command failed' });
   expect(await t.interrupt()).toEqual({ ok: false, reason: 'tmux command failed' });
 });
 
@@ -114,7 +131,7 @@ test.skipIf(!hasTmux)('real tmux: typed text reaches the pane', async () => {
   const bound: Run = (cmd, args, input) => execRun(cmd, ['-L', sock, ...args], input);
   const pane = execFileSync('tmux', ['-L', sock, 'list-panes', '-a', '-F', '#{pane_id}']).toString().trim();
   const typist = tmuxTypist('tmux', pane, bound);
-  expect(await typist.prompt('hello\nworld')).toEqual({ ok: true });
+  expect(await typist.prompt('hello\nworld', clear)).toEqual({ ok: true });
   await new Promise(r => setTimeout(r, 400));
   expect(readFileSync(out, 'utf8')).toBe('hello\nworld\n');
 });
@@ -126,9 +143,9 @@ test.skipIf(!hasTmux)('real tmux: a pane in copy mode still receives the prompt;
   const bound: Run = (cmd, args, input) => execRun(cmd, ['-L', sock, ...args], input);
   const [pane, tty] = execFileSync('tmux', ['-L', sock, 'list-panes', '-a', '-F', '#{pane_id} #{pane_tty}']).toString().trim().split(' ');
   execFileSync('tmux', ['-L', sock, 'copy-mode', '-t', pane]);
-  expect(await tmuxTypist('tmux', pane, bound, undefined, '/dev/pts/99999').prompt('nope'))
+  expect(await tmuxTypist('tmux', pane, bound, undefined, '/dev/pts/99999').prompt('nope', clear))
     .toEqual({ ok: false, reason: 'tmux pane changed, try again' });
-  expect(await tmuxTypist('tmux', pane, bound, undefined, tty).prompt('copy')).toEqual({ ok: true });
+  expect(await tmuxTypist('tmux', pane, bound, undefined, tty).prompt('copy', clear)).toEqual({ ok: true });
   await new Promise(r => setTimeout(r, 400));
   expect(readFileSync(out, 'utf8')).toBe('copy\n');
 });

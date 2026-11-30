@@ -5,7 +5,7 @@ export const ASK_HOLD_MS = 24 * 60 * 60 * 1000;
 export type AskOutcome = { status: 200; body: object } | { status: 204 };
 
 interface Held {
-  id: string; sessionKey: string; p: HookPayload; view: AskView;
+  id: string; sessionKey: string; sessionId?: string; p: HookPayload; view: AskView;
   resolve: (o: AskOutcome) => void; timer: NodeJS.Timeout;
 }
 
@@ -15,10 +15,12 @@ const END_EVENTS = new Set(['UserPromptSubmit', 'Stop', 'StopFailure', 'SessionE
 export class Asks {
   private held = new Map<string, Held>(); // insertion order = arrival order
   private listeners = new Set<() => void>();
+  private answered = new Map<string, number>(); // session key → time of the last successful panel answer
 
   constructor(private now: () => number = Date.now) {}
 
-  hold(sessionKey: string, p: HookPayload): { id: string; done: Promise<AskOutcome> } {
+  /** `sessionId` is the session id the key had when the request arrived (see releaseOtherSessions). */
+  hold(sessionKey: string, p: HookPayload, sessionId?: string): { id: string; done: Promise<AskOutcome> } {
     for (const h of [...this.held.values()]) {
       if (h.sessionKey === sessionKey && h.p.agent_id === p.agent_id) this.finish(h, { status: 204 }, false);
     }
@@ -27,7 +29,7 @@ export class Asks {
     const done = new Promise<AskOutcome>(r => { resolve = r; });
     const timer = setTimeout(() => { const h = this.held.get(id); if (h) this.finish(h, { status: 204 }); }, ASK_HOLD_MS);
     timer.unref();
-    this.held.set(id, { id, sessionKey, p, view: toAskView(id, p, this.now()), resolve, timer });
+    this.held.set(id, { id, sessionKey, sessionId, p, view: toAskView(id, p, this.now()), resolve, timer });
     this.emit();
     return { id, done };
   }
@@ -37,6 +39,7 @@ export class Asks {
     if (!h || h.sessionKey !== sessionKey) return { ok: false, reason: 'request no longer pending' };
     const d = buildDecision(h.p, a);
     if (!d.ok) return d;
+    this.answered.set(sessionKey, this.now());
     this.finish(h, { status: 200, body: d.body });
     return { ok: true };
   }
@@ -50,16 +53,38 @@ export class Asks {
     const ev = p.hook_event_name;
     const mine = [...this.held.values()].filter(h => h.sessionKey === sessionKey);
     if (ev === 'PostToolUse' || ev === 'PostToolUseFailure') {
+      // AskUserQuestion's input comes back with the answers added, so it matches on tool and agent alone.
       const key = inputKey(p.tool_input);
       this.releaseMany(mine.filter(h =>
-        h.p.agent_id === p.agent_id && h.p.tool_name === p.tool_name && inputKey(h.p.tool_input) === key));
+        h.p.agent_id === p.agent_id && h.p.tool_name === p.tool_name
+        && (p.tool_name === 'AskUserQuestion' || inputKey(h.p.tool_input) === key)));
     } else if (END_EVENTS.has(ev)) {
       this.releaseMany(mine);
     }
   }
 
   prune(liveKeys: Set<string>): void {
+    for (const k of [...this.answered.keys()]) if (!liveKeys.has(k)) this.answered.delete(k);
     this.releaseMany([...this.held.values()].filter(h => !liveKeys.has(h.sessionKey)));
+  }
+
+  /** Releases every held ask of a session (it went idle without a hook saying so) and forgets its answer time. */
+  releaseSession(sessionKey: string): void {
+    this.answered.delete(sessionKey);
+    this.releaseMany([...this.held.values()].filter(h => h.sessionKey === sessionKey));
+  }
+
+  /** Releases asks of `sessionKey` held for a session id other than `sessionId` (/clear, pid reuse). */
+  releaseOtherSessions(sessionKey: string, sessionId: string): void {
+    const stale = [...this.held.values()].filter(h =>
+      h.sessionKey === sessionKey && h.sessionId !== undefined && h.sessionId !== sessionId);
+    if (stale.length) this.answered.delete(sessionKey);
+    this.releaseMany(stale);
+  }
+
+  /** Time of the last successful panel answer for a session, if any. */
+  answeredAt(sessionKey: string): number | undefined {
+    return this.answered.get(sessionKey);
   }
 
   releaseAll(): void {

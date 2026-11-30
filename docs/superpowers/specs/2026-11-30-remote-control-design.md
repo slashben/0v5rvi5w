@@ -150,6 +150,10 @@ A small `Typist` interface with two implementations hides the route:
   typed text would land in that dialog. The hint says to answer first.
 - Sending to a working session is allowed; Claude Code queues it.
 - Interrupt is enabled only while the session is working.
+- After a panel answer the session stays blocked until the tool finishes; until a new request
+  arrives it is not waiting for an answer, so the prompt box and Interrupt are enabled then too.
+- The pending-request check is repeated right before the submitting Enter; if a dialog opened
+  during the paste, Enter is not sent and the prompt fails with a reason.
 - Route `none`: the prompt box is replaced by the existing jump button and a one-line reason.
 - A successful answer, prompt or interrupt marks the session seen.
 - Failures show inline in the panel with the reason, like jump failures today. Nothing retries
@@ -211,7 +215,7 @@ That was enough for a read-only board. For `answer`, `prompt` and `interrupt`:
 - A custom header (`X-0v5rvi5w: 1`) is required, so a cross-site form post cannot reach them.
 - Body must be JSON with the JSON content type.
 
-`/ask` and `/hook` are called by scripts, carry no `Origin`, and stay as they are.
+`/ask` and `/hook` are called by scripts, carry no `Origin`, and stay as they are, except that they and the `/ext` WebSocket upgrade refuse any request carrying an `Origin` header, since only a web page sends one.
 
 My call, changed from what I first told Ben: no secret token. The page is served by the same
 service without login, so a token would be readable by anything that can already reach the

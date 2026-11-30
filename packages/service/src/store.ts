@@ -19,9 +19,13 @@ export interface SessionView {
   rev: number;
   control: ControlRoute;
   asks: AskView[];
+  /** A pending request waits for an answer: held asks, or blocked with no panel answer since the block. */
+  awaitingAnswer: boolean;
 }
 export interface StoreDeps { scan(): RegistryEntry[]; seen: SeenFile; now(): number; tail?: typeof tailItems;
-  asks?: (key: string) => AskView[]; control?: (entry: RegistryEntry) => ControlRoute }
+  asks?: (key: string) => AskView[]; control?: (entry: RegistryEntry) => ControlRoute;
+  /** Time of the last successful panel answer for a session. */
+  answeredAt?: (key: string) => number | undefined }
 
 interface Rec {
   entry: RegistryEntry;
@@ -198,6 +202,8 @@ export class Store {
   private view(key: string, rec: Rec): SessionView {
     const { entry: e, tracked: t } = rec;
     const folder = basename(e.cwd);
+    const asks = this.deps.asks?.(key) ?? [];
+    const answered = this.deps.answeredAt?.(key);
     let line = '';
     let since = t.lastTurnEndedAt ?? 0;
     if (t.state === 'working') {
@@ -214,7 +220,8 @@ export class Store {
       state: t.state, column: columnOf(t.state), hooked: t.hooked,
       line, blockedKind: t.state === 'blocked' ? t.blocked?.kind : undefined,
       since, stateSince: t.stateSince, rev: this.mtimeOf(this.pathOf(rec)),
-      control: this.deps.control?.(e) ?? 'none', asks: this.deps.asks?.(key) ?? [],
+      control: this.deps.control?.(e) ?? 'none', asks,
+      awaitingAnswer: asks.length > 0 || (t.state === 'blocked' && !(answered !== undefined && answered >= t.stateSince)),
     };
   }
 }

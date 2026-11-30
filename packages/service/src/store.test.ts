@@ -296,3 +296,31 @@ test('resolveKey refreshes to find a session that started since the last scan', 
   entries = [entry({ pid: 12, sessionId: 's-12' })];
   expect(s.resolveKey('s-12')).toBe('12');
 });
+
+test('F4: awaitingAnswer is true with asks, or when blocked with no panel answer since the block', () => {
+  let asks: AskView[] = [];
+  let answered: number | undefined;
+  entries = [entry()];
+  const s = new Store({ scan: () => entries, seen: new SeenFile(seenPath), now: () => clock,
+    asks: () => asks, answeredAt: () => answered });
+  s.refresh();
+  expect(s.views()[0].awaitingAnswer).toBe(false);
+  asks = [{ id: 'a1', kind: 'permission', tool: 'Bash', summary: 'ls', input: {}, suggestions: [], at: 1 }];
+  expect(s.views()[0].awaitingAnswer).toBe(true);
+  asks = [];
+  s.hook(hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls' } }), 200_000);
+  expect(s.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: true });
+  answered = 199_999;
+  expect(s.views()[0].awaitingAnswer).toBe(true);
+  answered = 200_000;
+  expect(s.views()[0].awaitingAnswer).toBe(false);
+  asks = [{ id: 'a2', kind: 'permission', tool: 'Bash', summary: 'ls', input: {}, suggestions: [], at: 1 }];
+  expect(s.views()[0].awaitingAnswer).toBe(true);
+});
+
+test('F4: without an answeredAt dep a blocked session is awaiting an answer', () => {
+  entries = [entry()];
+  const s = mk(); s.refresh();
+  s.hook(hook('PermissionRequest', { tool_name: 'Bash' }), 200_000);
+  expect(s.views()[0].awaitingAnswer).toBe(true);
+});

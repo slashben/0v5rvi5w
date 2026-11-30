@@ -42,6 +42,7 @@ export class TmuxPanes {
 }
 
 const FAILED: JumpResult = { ok: false, reason: 'tmux command failed' };
+export const NOT_SUBMITTED: JumpResult = { ok: false, reason: 'session started waiting; prompt not submitted' };
 const CHANGED: JumpResult = { ok: false, reason: 'tmux pane changed, try again' };
 
 /**
@@ -63,7 +64,7 @@ export function tmuxTypist(
     return undefined;
   }
   return {
-    async prompt(text) {
+    async prompt(text, stillClear) {
       const buf = `${BUFFER}-${randomBytes(6).toString('hex')}`;
       try {
         const bad = await ready();
@@ -76,6 +77,7 @@ export function tmuxTypist(
           throw e;
         }
         await sleep(SUBMIT_DELAY_MS);
+        if (!stillClear()) return NOT_SUBMITTED;
         await run(tmuxPath, ['send-keys', '-t', pane, 'Enter']);
         return { ok: true };
       } catch { return FAILED; }

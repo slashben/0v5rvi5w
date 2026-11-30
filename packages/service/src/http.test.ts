@@ -9,6 +9,7 @@ import { SeenFile } from './seen.js';
 import { Store } from './store.js';
 import { createServer, MAX_HOOK_BODY, writeOrDrop } from './http.js';
 import { Asks } from './asks.js';
+import { reconcileAsks } from './asktick.js';
 
 let dir: string;
 let server: http.Server;
@@ -26,12 +27,13 @@ async function start(ancestors?: (pid: number) => number[], comm?: (pid: number)
   entries = [entry()];
   mkdirSync(join(dir, 'projects', 'p'), { recursive: true });
   writeFileSync(join(dir, 'projects', 'p', 's-11.jsonl'), '');
+  asks = new Asks();
   store = new Store({
     scan: () => entries, seen: new SeenFile(join(dir, 'seen.json')), now: () => 100_000,
     tail: () => [{ kind: 'text', at: 1, text: 'hi' } as any],
+    asks: k => asks.views(k), answeredAt: k => asks.answeredAt(k),
   });
   store.refresh();
-  asks = new Asks();
   mkdirSync(join(dir, 'static'), { recursive: true });
   writeFileSync(join(dir, 'static', 'index.html'), '<h1>idx</h1>');
   server = createServer({
@@ -294,7 +296,7 @@ test('answer marks the session seen', async () => {
 });
 
 // --- prompt and interrupt ---
-const typist = () => ({ prompt: vi.fn(async (_t: string) => ({ ok: true })), interrupt: vi.fn(async () => ({ ok: true })) });
+const typist = () => ({ prompt: vi.fn(async (_t: string, _clear: () => boolean) => ({ ok: true })), interrupt: vi.fn(async () => ({ ok: true })) });
 async function startControl(t: ReturnType<typeof typist> | undefined) {
   await start();
   await new Promise(r => server.close(r));
@@ -345,7 +347,7 @@ test('prompt success types the cleaned text and marks seen', async () => {
   await startControl(t);
   const spy = vi.spyOn(store, 'markSeen');
   expect(await reason(act('prompt', { text: 'a\x1b[201~b\r\n\n' }))).toEqual({ ok: true });
-  expect(t.prompt).toHaveBeenCalledWith('a[201~b');
+  expect(t.prompt).toHaveBeenCalledWith('a[201~b', expect.any(Function));
   expect(spy).toHaveBeenCalledWith(KEY);
 });
 
@@ -366,4 +368,124 @@ test.each(['prompt', 'interrupt'] as const)('%s is refused with 403 without cont
   expect((await act(what, { text: 'a' }, { 'content-type': 'application/json' })).status).toBe(403);
   expect(t.prompt).not.toHaveBeenCalled();
   expect(t.interrupt).not.toHaveBeenCalled();
+});
+
+// --- F1: framing protection ---
+test('F1: static, API, error and SSE responses forbid framing', async () => {
+  await start();
+  const heads = (path: string, headers: Record<string, string> = {}) => new Promise<http.IncomingHttpHeaders & { status?: number }>((resolve, reject) => {
+    const r = http.request({ host: '127.0.0.1', port, path, headers }, res => { resolve({ ...res.headers, status: res.statusCode }); res.destroy(); });
+    r.on('error', reject); r.end();
+  });
+  for (const [path, headers, status] of [
+    ['/', {}, 200], ['/api/sessions/11/transcript', {}, 200], ['/', { Host: 'evil.example' }, 403], ['/api/nope', {}, 404], ['/api/events', {}, 200],
+  ] as [string, Record<string, string>, number][]) {
+    const h = await heads(path, headers);
+    expect(h.status).toBe(status);
+    expect(h['x-frame-options']).toBe('DENY');
+    expect(h['content-security-policy']).toBe("frame-ancestors 'none'");
+  }
+});
+
+// --- F4: after a panel answer the session stays blocked until PostToolUse ---
+test('F4: after a panel Allow, prompt and interrupt are allowed while still blocked', async () => {
+  const t = typist();
+  await startControl(t);
+  const pending = ask(permPayload);
+  await waitHeld();
+  expect(store.views()[0].awaitingAnswer).toBe(true);
+  await answer(KEY, { askId: asks.views(KEY)[0].id, behavior: 'allow' });
+  await pending;
+  expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: false });
+  expect(await reason(act('interrupt', {}))).toEqual({ ok: true });
+  expect(await reason(act('prompt', { text: 'next' }))).toEqual({ ok: true });
+  expect(t.prompt).toHaveBeenCalled();
+});
+
+test('F4: blocked without a panel answer refuses prompt and interrupt', async () => {
+  const t = typist();
+  await startControl(t);
+  await post(permPayload);
+  expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: true });
+  expect(await reason(act('prompt', { text: 'a' }))).toEqual({ ok: false, reason: 'answer the pending request first' });
+  expect(await reason(act('interrupt', {}))).toEqual({ ok: false, reason: 'session is not working' });
+  expect(t.prompt).not.toHaveBeenCalled();
+  expect(t.interrupt).not.toHaveBeenCalled();
+});
+
+// --- F5: the route re-checks right before Enter ---
+test('F5: the stillClear callback turns false once the session starts waiting', async () => {
+  const seen: boolean[] = [];
+  const t = typist();
+  t.prompt.mockImplementation(async (_text, clear) => {
+    seen.push(clear());
+    await post(permPayload);
+    seen.push(clear());
+    return { ok: true };
+  });
+  await startControl(t);
+  await reason(act('prompt', { text: 'a' }));
+  expect(seen).toEqual([true, false]);
+});
+
+test('F5: the stillClear callback is false once the session is gone', async () => {
+  const seen: boolean[] = [];
+  const t = typist();
+  t.prompt.mockImplementation(async (_text, clear) => {
+    entries = []; store.refresh();
+    seen.push(clear());
+    return { ok: true };
+  });
+  await startControl(t);
+  await reason(act('prompt', { text: 'a' }));
+  expect(seen).toEqual([false]);
+});
+
+// --- M2: script endpoints refuse browser requests ---
+test('M2: /hook and /ask refuse any request with an Origin header', async () => {
+  await start();
+  const local = { origin: `http://127.0.0.1:${port}` };
+  expect((await req('POST', '/hook', { headers: local, body: JSON.stringify(permPayload) })).status).toBe(403);
+  expect(store.views()[0].state).toBe('idle');
+  expect((await req('POST', '/ask', { headers: { origin: 'http://localhost:5173' }, body: JSON.stringify(permPayload) })).status).toBe(403);
+  expect(asks.views(KEY)).toHaveLength(0);
+  expect(store.views()[0].state).toBe('idle');
+  expect((await req('POST', '/hook', { body: JSON.stringify(permPayload) })).status).toBe(204);
+  expect(store.views()[0].state).toBe('blocked');
+});
+
+test('M2: the /ext upgrade is refused with an Origin header and passed on without one', async () => {
+  await start();
+  await new Promise(r => server.close(r));
+  const upgrades: string[] = [];
+  server = createServer({
+    store, config: { configDirs: [], port: 0, stateDir: dir }, asks,
+    onUpgrade: (r, socket) => { upgrades.push(r.url ?? ''); socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); },
+  });
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  port = (server.address() as AddressInfo).port;
+  const upgrade = (headers: Record<string, string>) => new Promise<string>(resolve => {
+    const r = http.request({ host: '127.0.0.1', port, path: '/ext', headers: { connection: 'Upgrade', upgrade: 'websocket', ...headers } });
+    r.on('response', res => { res.resume(); resolve(`status ${res.statusCode}`); });
+    r.on('upgrade', () => resolve('upgraded'));
+    r.on('error', () => resolve('destroyed'));
+    r.end();
+  });
+  expect(await upgrade({ origin: `http://127.0.0.1:${port}` })).toBe('destroyed');
+  expect(upgrades).toEqual([]);
+  expect(await upgrade({})).toBe('status 400');
+  expect(upgrades).toEqual(['/ext']);
+});
+
+// --- M3: asks follow the session id ---
+test('M3: a held ask is released when its key gets another session id', async () => {
+  await start();
+  const pending = ask(permPayload);
+  await waitHeld();
+  reconcileAsks(asks, store);
+  expect(asks.views(KEY)).toHaveLength(1);
+  entries = [entry({ sessionId: 's-new' })];
+  store.refresh();
+  reconcileAsks(asks, store);
+  expect((await pending).status).toBe(204);
 });
