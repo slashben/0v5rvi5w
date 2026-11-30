@@ -8,12 +8,14 @@ import type { RegistryEntry } from './registry.js';
 import { SeenFile } from './seen.js';
 import { Store } from './store.js';
 import { createServer, MAX_HOOK_BODY, writeOrDrop } from './http.js';
+import { Asks } from './asks.js';
 
 let dir: string;
 let server: http.Server;
 let port: number;
 let store: Store;
 let entries: RegistryEntry[];
+let asks: Asks;
 
 const entry = (over: Partial<RegistryEntry> = {}): RegistryEntry => ({
   pid: 11, sessionId: 's-11', cwd: '/w/proj', kind: 'interactive', status: 'idle',
@@ -29,11 +31,12 @@ async function start(ancestors?: (pid: number) => number[], comm?: (pid: number)
     tail: () => [{ kind: 'text', at: 1, text: 'hi' } as any],
   });
   store.refresh();
+  asks = new Asks();
   mkdirSync(join(dir, 'static'), { recursive: true });
   writeFileSync(join(dir, 'static', 'index.html'), '<h1>idx</h1>');
   server = createServer({
     store, config: { configDirs: [], port: 0, stateDir: dir }, staticDir: join(dir, 'static'),
-    ancestors, comm,
+    ancestors, comm, asks,
   });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   port = (server.address() as AddressInfo).port;
@@ -190,4 +193,102 @@ test('B5: SSE client unsubscribes from the store when it disconnects', async () 
   r.destroy();
   for (let i = 0; i < 100 && offs[0].mock.calls.length === 0; i++) await new Promise(res => setTimeout(res, 10));
   expect(offs[0]).toHaveBeenCalled();
+});
+
+// --- /ask and answer ---
+const KEY = '11';
+const permPayload = { session_id: 's-11', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'ls' } };
+const ctl = () => ({ origin: `http://127.0.0.1:${port}`, 'x-0v5rvi5w': '1', 'content-type': 'application/json' });
+const answer = (key: string, body: unknown, headers: Record<string, string> = ctl()) =>
+  req('POST', `/api/sessions/${key}/answer`, { headers, body: JSON.stringify(body) });
+const ask = (body: unknown, q = '') => fetch(`http://127.0.0.1:${port}/ask${q}`, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) });
+const waitHeld = () => vi.waitFor(() => expect(asks.views(KEY)).toHaveLength(1));
+
+test('/ask holds until answered and returns the decision', async () => {
+  await start();
+  const pending = ask(permPayload);
+  await waitHeld();
+  const r = await answer(KEY, { askId: asks.views(KEY)[0].id, behavior: 'allow' });
+  expect(JSON.parse(r.body)).toEqual({ ok: true });
+  const res = await pending;
+  expect(res.status).toBe(200);
+  expect((await res.json() as any).hookSpecificOutput.decision.behavior).toBe('allow');
+});
+
+test('/ask returns 204 when the tool then runs', async () => {
+  await start();
+  const pending = ask(permPayload);
+  await waitHeld();
+  await post({ ...permPayload, hook_event_name: 'PostToolUse' });
+  expect((await pending).status).toBe(204);
+  expect(asks.views(KEY)).toHaveLength(0);
+});
+
+test('/ask returns 204 at once for ExitPlanMode, an unknown session, and bad JSON', async () => {
+  await start();
+  expect((await ask({ ...permPayload, tool_name: 'ExitPlanMode' })).status).toBe(204);
+  expect((await ask({ ...permPayload, session_id: 'nope' })).status).toBe(204);
+  expect((await ask('{nope')).status).toBe(204);
+  expect(asks.views(KEY)).toHaveLength(0);
+});
+
+test('/ask still records the PermissionRequest in the store', async () => {
+  await start();
+  const pending = ask(permPayload);
+  await waitHeld();
+  expect(store.views()[0].state).toBe('blocked');
+  asks.releaseAll();
+  await pending;
+});
+
+test('releases the ask when the hook client disconnects', async () => {
+  await start();
+  const pending = ask(permPayload).catch(() => undefined);
+  await waitHeld();
+  server.closeAllConnections();
+  await vi.waitFor(() => expect(asks.views(KEY)).toHaveLength(0));
+  await pending;
+});
+
+test('a second answer reports the request is gone', async () => {
+  await start();
+  const pending = ask(permPayload);
+  await waitHeld();
+  const a = { askId: asks.views(KEY)[0].id, behavior: 'allow' };
+  expect(JSON.parse((await answer(KEY, a)).body)).toEqual({ ok: true });
+  await pending;
+  expect(JSON.parse((await answer(KEY, a)).body)).toEqual({ ok: false, reason: 'request no longer pending' });
+});
+
+test.each([
+  ['no origin', () => ({ 'x-0v5rvi5w': '1', 'content-type': 'application/json' })],
+  ['other local origin', () => ({ origin: 'http://127.0.0.1:9', 'x-0v5rvi5w': '1', 'content-type': 'application/json' })],
+  ['missing header', () => ({ origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' })],
+  ['form content type', () => ({ origin: `http://127.0.0.1:${port}`, 'x-0v5rvi5w': '1', 'content-type': 'application/x-www-form-urlencoded' })],
+])('answer is refused with 403: %s', async (_n, headers) => {
+  await start();
+  const pending = ask(permPayload);
+  await waitHeld();
+  const r = await answer(KEY, { askId: asks.views(KEY)[0].id, behavior: 'allow' }, headers());
+  expect(r.status).toBe(403);
+  expect(asks.views(KEY)).toHaveLength(1);
+  asks.releaseAll();
+  await pending;
+});
+
+test('answer with a localhost origin is accepted; bad body is a bad request', async () => {
+  await start();
+  const h = { ...ctl(), origin: `http://localhost:${port}` };
+  expect(JSON.parse((await answer(KEY, { nope: 1 }, h)).body)).toEqual({ ok: false, reason: 'bad request' });
+  expect(JSON.parse((await req('POST', `/api/sessions/${KEY}/answer`, { headers: h, body: '{x' })).body)).toEqual({ ok: false, reason: 'bad request' });
+});
+
+test('answer marks the session seen', async () => {
+  await start();
+  const spy = vi.spyOn(store, 'markSeen');
+  const pending = ask(permPayload);
+  await waitHeld();
+  await answer(KEY, { askId: asks.views(KEY)[0].id, behavior: 'allow' });
+  await pending;
+  expect(spy).toHaveBeenCalledWith(KEY);
 });

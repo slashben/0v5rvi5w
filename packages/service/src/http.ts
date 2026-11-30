@@ -3,7 +3,8 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
-import type { HookPayload } from '@0v5rvi5w/core';
+import { holdable, type Answer, type HookPayload } from '@0v5rvi5w/core';
+import type { Asks } from './asks.js';
 import type { Config } from './config.js';
 import { ancestors as realAncestors, comm as realComm } from './proctree.js';
 import { logEvent } from './spool.js';
@@ -13,6 +14,7 @@ export interface JumpResult { ok: boolean; reason?: string }
 export interface ServerDeps {
   store: Store; config: Config; staticDir?: string;
   jump?: (key: string) => Promise<JumpResult>;
+  asks?: Asks;
   onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
   ancestors?: (pid: number) => number[];
   comm?: (pid: number) => string | undefined;
@@ -46,22 +48,39 @@ function allowed(req: IncomingMessage): boolean {
   return true;
 }
 
+/** Control routes: same-origin only, custom header, JSON content type. `port` is the service's own port. */
+export function controlAllowed(req: IncomingMessage, port: number): boolean {
+  const origin = req.headers.origin;
+  if (origin !== `http://127.0.0.1:${port}` && origin !== `http://localhost:${port}`) return false;
+  if (req.headers['x-0v5rvi5w'] !== '1') return false;
+  const ct = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+  return ct === 'application/json';
+}
+
+function isAnswer(v: any): v is Answer {
+  return !!v && typeof v === 'object' && typeof v.askId === 'string' && (v.behavior === 'allow' || v.behavior === 'deny');
+}
+
 /**
  * Applies a hook event to the store and the event log. `ppid` enables the process-ancestry fallback:
  * only the nearest `claude` process above the hook is a candidate, so events of a nested `claude -p`
  * (unknown session) are dropped instead of landing on the session that started it.
  */
 export function applyHook(
-  deps: Pick<ServerDeps, 'store' | 'config' | 'ancestors' | 'comm'>, p: HookPayload, at: number, ppid?: number,
-): void {
+  deps: Pick<ServerDeps, 'store' | 'config' | 'ancestors' | 'comm' | 'asks'>, p: HookPayload, at: number, ppid?: number,
+): string | undefined {
   let pid: number | undefined;
   if (ppid !== undefined) {
     const find = deps.ancestors ?? realAncestors;
     const commOf = deps.comm ?? realComm;
     pid = [ppid, ...find(ppid)].find(n => commOf(n) === 'claude');
   }
+  // Resolve before the store applies the event: a SessionEnd removes the session.
+  const key = deps.store.resolveKey(p.session_id, pid);
   deps.store.hook(p, at, pid);
   logEvent(join(deps.config.stateDir, 'events.jsonl'), p, at);
+  if (key !== undefined) deps.asks?.onHook(key, p);
+  return key;
 }
 
 function readBody(req: IncomingMessage): Promise<Buffer | 'too-large'> {
@@ -145,7 +164,31 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
     return;
   }
 
-  const m = /^\/api\/sessions\/([^/]+)\/(transcript|seen|jump)$/.exec(rawPath);
+  if (method === 'POST' && rawPath === '/ask') {
+    const body = await readBody(req);
+    if (body === 'too-large') { res.writeHead(413).end(); return; }
+    let p: any;
+    try { p = JSON.parse(body.toString('utf8')); } catch { p = undefined; }
+    if (!(p && typeof p === 'object' && typeof p.session_id === 'string' && typeof p.hook_event_name === 'string')) {
+      res.writeHead(204).end();
+      return;
+    }
+    const n = Number(query.get('ppid'));
+    let key: string | undefined;
+    try {
+      key = applyHook(deps, p as HookPayload, Date.now(), Number.isInteger(n) && n > 0 ? n : undefined);
+    } catch (err) { console.error('hook handling failed:', err); }
+    if (key === undefined || !deps.asks || !holdable(p as HookPayload)) { res.writeHead(204).end(); return; }
+    const asks = deps.asks;
+    const { id, done } = asks.hold(key, p as HookPayload);
+    res.on('close', () => { if (!res.writableEnded) asks.release(id); });
+    const o = await done;
+    if (res.destroyed || res.writableEnded) return;
+    if (o.status === 200) sendJson(res, 200, o.body); else res.writeHead(204).end();
+    return;
+  }
+
+  const m = /^\/api\/sessions\/([^/]+)\/(transcript|seen|jump|answer)$/.exec(rawPath);
   if (m) {
     let key: string;
     try { key = decodeURIComponent(m[1]); } catch { res.writeHead(404).end(); return; }
@@ -154,6 +197,16 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
       return sendJson(res, 200, { items: deps.store.transcript(key) });
     }
     if (m[2] === 'seen' && method === 'POST') { deps.store.markSeen(key); res.writeHead(204).end(); return; }
+    if (m[2] === 'answer' && method === 'POST') {
+      if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
+      const body = await readBody(req);
+      let a: unknown;
+      if (body !== 'too-large') { try { a = JSON.parse(body.toString('utf8')); } catch { a = undefined; } }
+      if (!isAnswer(a) || !deps.asks) return sendJson(res, 200, { ok: false, reason: 'bad request' });
+      const r = deps.asks.answer(key, a);
+      if (r.ok) deps.store.markSeen(key);
+      return sendJson(res, 200, r);
+    }
     if (m[2] === 'jump' && method === 'POST') {
       const r: JumpResult = deps.jump ? await deps.jump(key) : { ok: false, reason: 'jump not available' };
       return sendJson(res, 200, r);
