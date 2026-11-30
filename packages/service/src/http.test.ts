@@ -413,6 +413,50 @@ test('F4: blocked without a panel answer refuses prompt and interrupt', async ()
   expect(t.interrupt).not.toHaveBeenCalled();
 });
 
+// --- T9: every blocking hook event invalidates the panel-answer mark ---
+async function panelAllowed(t: ReturnType<typeof typist>) {
+  await startControl(t);
+  const pending = ask(permPayload);
+  await waitHeld();
+  await answer(KEY, { askId: asks.views(KEY)[0].id, behavior: 'allow' });
+  await pending;
+  expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: false });
+}
+
+test('T9: after a panel Allow, an ExitPlanMode request (not held) makes the session await an answer again', async () => {
+  const t = typist();
+  await panelAllowed(t);
+  expect((await ask({ ...permPayload, tool_name: 'ExitPlanMode', tool_input: { plan: 'p' } })).status).toBe(204);
+  expect(asks.views(KEY)).toHaveLength(0);
+  expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: true });
+  expect(await reason(act('prompt', { text: 'a' }))).toEqual({ ok: false, reason: 'answer the pending request first' });
+  expect(await reason(act('interrupt', {}))).toEqual({ ok: false, reason: 'session is not working' });
+  expect(t.prompt).not.toHaveBeenCalled();
+  expect(t.interrupt).not.toHaveBeenCalled();
+});
+
+test('T9: after a panel Allow, a PreToolUse for AskUserQuestion on /hook makes the session await an answer again', async () => {
+  const t = typist();
+  await panelAllowed(t);
+  await post({ session_id: 's-11', hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
+    tool_input: { questions: [{ question: 'q?', header: 'h', options: [{ label: 'a' }], multiSelect: false }] } });
+  expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: true });
+  expect(await reason(act('prompt', { text: 'a' }))).toEqual({ ok: false, reason: 'answer the pending request first' });
+  expect(await reason(act('interrupt', {}))).toEqual({ ok: false, reason: 'session is not working' });
+  expect(t.prompt).not.toHaveBeenCalled();
+  expect(t.interrupt).not.toHaveBeenCalled();
+});
+
+test('T9: after a panel Allow, the matching PostToolUse unblocks and a prompt is accepted', async () => {
+  const t = typist();
+  await panelAllowed(t);
+  await post({ ...permPayload, hook_event_name: 'PostToolUse' });
+  expect(store.views()[0]).toMatchObject({ awaitingAnswer: false });
+  expect(store.views()[0].state).not.toBe('blocked');
+  expect(await reason(act('prompt', { text: 'next' }))).toEqual({ ok: true });
+  expect(t.prompt).toHaveBeenCalled();
+});
+
 // --- F5: the route re-checks right before Enter ---
 test('F5: the stillClear callback turns false once the session starts waiting', async () => {
   const seen: boolean[] = [];

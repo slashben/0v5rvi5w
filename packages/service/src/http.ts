@@ -64,6 +64,12 @@ function isAnswer(v: any): v is Answer {
   return !!v && typeof v === 'object' && typeof v.askId === 'string' && (v.behavior === 'allow' || v.behavior === 'deny');
 }
 
+/** Events that open a dialog in the terminal: any permission request, and AskUserQuestion. */
+function blocking(p: HookPayload): boolean {
+  return p.hook_event_name === 'PermissionRequest'
+    || (p.hook_event_name === 'PreToolUse' && p.tool_name === 'AskUserQuestion');
+}
+
 /**
  * Applies a hook event to the store and the event log. `ppid` enables the process-ancestry fallback:
  * only the nearest `claude` process above the hook is a candidate, so events of a nested `claude -p`
@@ -80,6 +86,8 @@ export function applyHook(
   }
   // Resolve before the store applies the event: a SessionEnd removes the session.
   const key = deps.store.resolveKey(p.session_id, pid);
+  // Every blocking event opens a dialog of its own, held or not: an earlier panel answer no longer covers it.
+  if (key !== undefined && blocking(p)) deps.asks?.clearAnswered(key);
   deps.store.hook(p, at, pid);
   logEvent(join(deps.config.stateDir, 'events.jsonl'), p, at);
   if (key !== undefined) deps.asks?.onHook(key, p);

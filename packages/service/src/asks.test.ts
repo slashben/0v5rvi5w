@@ -119,6 +119,18 @@ it('F4: answeredAt records the last successful answer per session; cleared by re
   a.prune(new Set());
   expect(a.answeredAt('2')).toBeUndefined();
 });
+it('T9: clearAnswered forgets the panel answer of that session only and notifies when it changed', () => {
+  const a = new Asks(() => 700);
+  const h = a.hold('1', pr()); a.answer('1', { askId: h.id, behavior: 'allow' });
+  const g = a.hold('2', pr()); a.answer('2', { askId: g.id, behavior: 'allow' });
+  const fn = vi.fn(); a.onChange(fn);
+  a.clearAnswered('1');
+  expect(a.answeredAt('1')).toBeUndefined();
+  expect(a.answeredAt('2')).toBe(700);
+  expect(fn).toHaveBeenCalledTimes(1);
+  a.clearAnswered('1');
+  expect(fn).toHaveBeenCalledTimes(1);
+});
 it('F4: the answer time is visible to change listeners', () => {
   const a = new Asks(() => 42); const h = a.hold('1', pr());
   const seen: (number | undefined)[] = [];

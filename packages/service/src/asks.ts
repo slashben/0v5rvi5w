@@ -82,6 +82,11 @@ export class Asks {
     this.releaseMany(stale);
   }
 
+  /** Forgets the panel answer of a session: a new blocking event means a new dialog nobody answered yet. */
+  clearAnswered(sessionKey: string): void {
+    if (this.answered.delete(sessionKey)) this.emit();
+  }
+
   /** Time of the last successful panel answer for a session, if any. */
   answeredAt(sessionKey: string): number | undefined {
     return this.answered.get(sessionKey);
