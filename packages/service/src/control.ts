@@ -33,7 +33,9 @@ export class Control {
     const entry = this.deps.store.entry(key);
     if (!entry) return undefined;
     const route = this.routeOf(entry);
-    if (route === 'tmux') return tmuxTypist(this.deps.tmuxPath, this.paneOf(entry)!, this.deps.run);
+    if (route === 'tmux') {
+      return tmuxTypist(this.deps.tmuxPath, this.paneOf(entry)!, this.deps.run, undefined, this.deps.ttyOf(entry.pid));
+    }
     if (route === 'vscode') return { prompt: async () => NO_VSCODE, interrupt: async () => NO_VSCODE };
     return undefined;
   }

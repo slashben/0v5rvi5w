@@ -35,3 +35,13 @@ test('typistFor: tmux, vscode placeholder, none and unknown are handled', async 
   expect(make({}).typistFor('11')).toBeUndefined();
   expect(make({}).typistFor('missing')).toBeUndefined();
 });
+
+test('the tmux typist is bound to the session tty: a pane that changed is refused', async () => {
+  const c = new Control({
+    store: { entry: () => entry() } as any,
+    panes: { paneForTty: () => '%1' } as any,
+    tmuxPath: '/bin/tmux', hub: {} as any, ancestors: () => [], ttyOf: () => '/dev/pts/7',
+    run: async () => ({ stdout: '/dev/pts/8 0' }),
+  });
+  expect(await c.typistFor('11')!.interrupt()).toEqual({ ok: false, reason: 'tmux pane changed, try again' });
+});

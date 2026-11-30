@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import type { Typist } from './control.js';
 import type { JumpResult } from './http.js';
@@ -41,23 +42,51 @@ export class TmuxPanes {
 }
 
 const FAILED: JumpResult = { ok: false, reason: 'tmux command failed' };
+const CHANGED: JumpResult = { ok: false, reason: 'tmux pane changed, try again' };
 
+/**
+ * `tty` is the terminal the session was routed to; typing proceeds only while the pane still has it
+ * (a reused pane id or stale cache must not receive someone else's prompt). Each prompt uses its own
+ * tmux buffer so concurrent prompts cannot paste each other's text.
+ */
 export function tmuxTypist(
   tmuxPath: string, pane: string, run: Run = execRun,
   sleep: (ms: number) => Promise<void> = ms => new Promise(r => setTimeout(r, ms)),
+  tty?: string,
 ): Typist {
+  /** Verifies the pane's tty and leaves copy mode (which would swallow Enter and Escape). */
+  async function ready(): Promise<JumpResult | undefined> {
+    const { stdout } = await run(tmuxPath, ['display-message', '-p', '-t', pane, '#{pane_tty} #{pane_in_mode}']);
+    const [curTty, inMode] = stdout.trim().split(' ');
+    if (tty !== undefined && curTty !== tty) return CHANGED;
+    if (inMode === '1') await run(tmuxPath, ['copy-mode', '-q', '-t', pane]);
+    return undefined;
+  }
   return {
     async prompt(text) {
+      const buf = `${BUFFER}-${randomBytes(6).toString('hex')}`;
       try {
-        await run(tmuxPath, ['load-buffer', '-b', BUFFER, '-'], cleanPrompt(text));
-        await run(tmuxPath, ['paste-buffer', '-p', '-d', '-b', BUFFER, '-t', pane]);
+        const bad = await ready();
+        if (bad) return bad;
+        await run(tmuxPath, ['load-buffer', '-b', buf, '-'], cleanPrompt(text));
+        try {
+          await run(tmuxPath, ['paste-buffer', '-p', '-d', '-b', buf, '-t', pane]);
+        } catch (e) {
+          await run(tmuxPath, ['delete-buffer', '-b', buf]).catch(() => {});
+          throw e;
+        }
         await sleep(SUBMIT_DELAY_MS);
         await run(tmuxPath, ['send-keys', '-t', pane, 'Enter']);
         return { ok: true };
       } catch { return FAILED; }
     },
     async interrupt() {
-      try { await run(tmuxPath, ['send-keys', '-t', pane, 'Escape']); return { ok: true }; } catch { return FAILED; }
+      try {
+        const bad = await ready();
+        if (bad) return bad;
+        await run(tmuxPath, ['send-keys', '-t', pane, 'Escape']);
+        return { ok: true };
+      } catch { return FAILED; }
     },
   };
 }
