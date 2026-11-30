@@ -12,6 +12,8 @@ export interface Answer { askId: string; behavior: 'allow' | 'deny'; suggestion?
 export type Decision = { ok: true; body: object } | { ok: false; reason: string };
 
 const MAX_TEXT = 10_000;
+/** Strings in a published view's input longer than this are clipped (the held payload stays complete). */
+export const MAX_VIEW_STRING = 2000;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** false for ExitPlanMode (never held); true otherwise. */
@@ -29,15 +31,15 @@ function questionsOf(input: Record<string, unknown>): AskQuestion[] | undefined 
 function suggestionLabel(s: unknown): string | undefined {
   if (!isObj(s)) return undefined;
   if (s.type === 'addRules') {
-    const rules = Array.isArray(s.rules) ? s.rules.filter(isObj) : [];
-    return rules.map(r => {
-      const name = String(r.toolName ?? '');
-      return typeof r.ruleContent === 'string' && r.ruleContent
-        ? `Always allow ${name}(${r.ruleContent})` : `Always allow ${name}`;
-    }).join(', ');
+    const rules = (Array.isArray(s.rules) ? s.rules : [])
+      .filter((r): r is Record<string, unknown> => isObj(r) && typeof r.toolName === 'string' && r.toolName !== '');
+    if (!rules.length) return undefined;
+    return rules.map(r => typeof r.ruleContent === 'string' && r.ruleContent
+      ? `Always allow ${r.toolName}(${r.ruleContent})` : `Always allow ${r.toolName}`).join(', ');
   }
   if (s.type === 'addDirectories') {
-    const dirs = Array.isArray(s.directories) ? s.directories.filter(d => typeof d === 'string') : [];
+    const dirs = Array.isArray(s.directories) ? s.directories.filter(d => typeof d === 'string' && d !== '') : [];
+    if (!dirs.length) return undefined;
     return `Always allow access to ${dirs.join(', ')}`;
   }
   return undefined;
@@ -52,13 +54,22 @@ function offered(p: HookPayload): { index: number; label: string }[] {
   return out;
 }
 
+function clip(v: unknown): unknown {
+  if (typeof v === 'string') {
+    return v.length > MAX_VIEW_STRING ? `${v.slice(0, MAX_VIEW_STRING)}… [clipped, ${v.length} chars]` : v;
+  }
+  if (Array.isArray(v)) return v.map(clip);
+  if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clip(x)]));
+  return v;
+}
+
 export function toAskView(id: string, p: HookPayload, at: number): AskView {
   const tool = p.tool_name ?? '';
   const input = isObj(p.tool_input) ? p.tool_input : {};
   const isQuestion = tool === 'AskUserQuestion';
   const view: AskView = {
     id, kind: isQuestion ? 'question' : 'permission', tool,
-    summary: describeTool(tool, input), input, suggestions: offered(p), at,
+    summary: describeTool(tool, input), input: clip(input) as Record<string, unknown>, suggestions: offered(p), at,
   };
   if (isQuestion) {
     const questions = questionsOf(input);
@@ -80,10 +91,12 @@ export function buildDecision(p: HookPayload, a: Answer): Decision {
   }
   if (p.tool_name === 'AskUserQuestion') {
     const input = isObj(p.tool_input) ? p.tool_input : {};
-    const answers = a.answers ?? {};
+    const given = a.answers ?? {};
+    const answers: Record<string, string> = {};
     for (const q of questionsOf(input) ?? []) {
-      const v = answers[q.question];
+      const v = given[q.question];
       if (typeof v !== 'string' || v === '') return { ok: false, reason: 'missing answer' };
+      answers[q.question] = v;
     }
     return wrap({ behavior: 'allow', updatedInput: { ...input, answers } });
   }
