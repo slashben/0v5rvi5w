@@ -39,7 +39,7 @@ test('F5: Enter is not sent when the session started waiting during the paste', 
   const r: Run = async (c, args, input) => { order.push(args[0]); return run(c, args, input); };
   const stillClear = () => { order.push('check'); return false; };
   const res = await tmuxTypist('/bin/tmux', '%3', r, async () => { order.push('sleep'); }, '/dev/pts/7').prompt('hi', stillClear);
-  expect(res).toEqual({ ok: false, reason: 'session started waiting; prompt not submitted' });
+  expect(res).toEqual({ ok: false, reason: 'session started waiting; the text was typed but not submitted — clear it in the terminal' });
   expect(order).toEqual(['display-message', 'load-buffer', 'paste-buffer', 'sleep', 'check']);
   expect(calls.some(c => c[1][0] === 'send-keys')).toBe(false);
 });
@@ -104,14 +104,45 @@ test('a failing tmux command gives a reason', async () => {
   expect(await t.interrupt()).toEqual({ ok: false, reason: 'tmux command failed' });
 });
 
+const listing = (panes: string, clients: string | Error): Run => async (_c, args) => {
+  if (args[0] === 'list-panes') return { stdout: panes };
+  if (args[0] === 'list-clients') { if (clients instanceof Error) throw clients; return { stdout: clients }; }
+  throw new Error(`unexpected ${args[0]}`);
+};
+
+test('panes: learns each pane\'s tmux session and the clients attached to it', async () => {
+  const seen: string[][] = [];
+  const base = listing('/dev/pts/7\t%3\twork space\n/dev/pts/9\t%4\tapi-refactor\n/dev/pts/10\t%5\twork space\n',
+    '4100\twork space\n4200\twork space\n4300\tother\n');
+  const panes = new TmuxPanes('/bin/tmux', async (c, args, i) => { seen.push(args); return base(c, args, i); });
+  await panes.refresh();
+  expect(seen).toEqual([
+    ['list-panes', '-a', '-F', '#{pane_tty}\t#{pane_id}\t#{session_name}'],
+    ['list-clients', '-F', '#{client_pid}\t#{session_name}'],
+  ]);
+  expect(panes.paneForTty('/dev/pts/7')).toBe('%3');
+  expect(panes.sessionForTty('/dev/pts/7')).toEqual({ name: 'work space', clients: [4100, 4200] });
+  expect(panes.sessionForTty('/dev/pts/10')).toEqual({ name: 'work space', clients: [4100, 4200] });
+  expect(panes.sessionForTty('/dev/pts/9')).toEqual({ name: 'api-refactor', clients: [] });
+  expect(panes.sessionForTty('/dev/pts/1')).toBeUndefined();
+});
+
+test('panes: a failing list-clients gives no clients but keeps the panes', async () => {
+  const panes = new TmuxPanes('/bin/tmux', listing('/dev/pts/7\t%3\tworkspace-alpha\n', new Error('no clients')));
+  await panes.refresh();
+  expect(panes.paneForTty('/dev/pts/7')).toBe('%3');
+  expect(panes.sessionForTty('/dev/pts/7')).toEqual({ name: 'workspace-alpha', clients: [] });
+});
+
 test('panes: parses list output; missing tmux gives an empty map', async () => {
-  const panes = new TmuxPanes('/bin/tmux', async () => ({ stdout: '/dev/pts/7 %3\n/dev/pts/9 %4\n' }));
+  const panes = new TmuxPanes('/bin/tmux', listing('/dev/pts/7\t%3\ta\n/dev/pts/9\t%4\tb\n', ''));
   await panes.refresh();
   expect(panes.paneForTty('/dev/pts/9')).toBe('%4');
   expect(panes.paneForTty('/dev/pts/1')).toBeUndefined();
   const gone = new TmuxPanes('/bin/tmux', async () => { throw new Error('ENOENT'); });
   await gone.refresh();
   expect(gone.paneForTty('/dev/pts/9')).toBeUndefined();
+  expect(gone.sessionForTty('/dev/pts/9')).toBeUndefined();
   await panes.refresh();
   expect(panes.paneForTty('/dev/pts/9')).toBe('%4');
 });
@@ -148,4 +179,14 @@ test.skipIf(!hasTmux)('real tmux: a pane in copy mode still receives the prompt;
   expect(await tmuxTypist('tmux', pane, bound, undefined, tty).prompt('copy', clear)).toEqual({ ok: true });
   await new Promise(r => setTimeout(r, 400));
   expect(readFileSync(out, 'utf8')).toBe('copy\n');
+});
+
+test.skipIf(!hasTmux)('real tmux: a detached private server has the pane\'s session and no clients', async () => {
+  execFileSync('tmux', ['-L', sock, 'new-session', '-d', '-s', 'workspace-alpha', 'sleep 30']);
+  const bound: Run = (cmd, args, input) => execRun(cmd, ['-L', sock, ...args], input);
+  const [pane, tty] = execFileSync('tmux', ['-L', sock, 'list-panes', '-a', '-F', '#{pane_id} #{pane_tty}']).toString().trim().split(' ');
+  const panes = new TmuxPanes('tmux', bound);
+  await panes.refresh();
+  expect(panes.paneForTty(tty)).toBe(pane);
+  expect(panes.sessionForTty(tty)).toEqual({ name: 'workspace-alpha', clients: [] });
 });

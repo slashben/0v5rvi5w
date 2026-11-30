@@ -22,27 +22,52 @@ export function cleanPrompt(text: string): string {
   return text.replace(/\x1b/g, '').replace(/\r\n/g, '\n').replace(/\n+$/, '');
 }
 
+/** The tmux session a pane belongs to and the pids of the tmux clients attached to it (none when detached). */
+export interface TmuxSession { name: string; clients: number[] }
+
 export class TmuxPanes {
-  private map = new Map<string, string>();
+  private panes = new Map<string, { pane: string; session: string }>(); // tty → pane
+  private clients = new Map<string, number[]>(); // session name → attached client pids
   constructor(private tmuxPath: string, private run: Run = execRun) {}
 
   async refresh(): Promise<void> {
     try {
-      const { stdout } = await this.run(this.tmuxPath, ['list-panes', '-a', '-F', '#{pane_tty} #{pane_id}']);
-      const next = new Map<string, string>();
+      const { stdout } = await this.run(this.tmuxPath, ['list-panes', '-a', '-F', '#{pane_tty}\t#{pane_id}\t#{session_name}']);
+      const next = new Map<string, { pane: string; session: string }>();
       for (const line of stdout.split('\n')) {
-        const i = line.indexOf(' ');
-        if (i > 0) next.set(line.slice(0, i), line.slice(i + 1).trim());
+        const [tty, pane, ...name] = line.split('\t');
+        if (tty && pane) next.set(tty, { pane: pane.trim(), session: name.join('\t') });
       }
-      this.map = next;
-    } catch { this.map = new Map(); }
+      this.panes = next;
+    } catch { this.panes = new Map(); this.clients = new Map(); return; }
+    this.clients = await this.listClients();
   }
 
-  paneForTty(tty: string): string | undefined { return this.map.get(tty); }
+  private async listClients(): Promise<Map<string, number[]>> {
+    const out = new Map<string, number[]>();
+    try {
+      const { stdout } = await this.run(this.tmuxPath, ['list-clients', '-F', '#{client_pid}\t#{session_name}']);
+      for (const line of stdout.split('\n')) {
+        const i = line.indexOf('\t');
+        const pid = Number(line.slice(0, i));
+        if (i <= 0 || !Number.isInteger(pid) || pid <= 0) continue;
+        const name = line.slice(i + 1);
+        out.set(name, [...(out.get(name) ?? []), pid]);
+      }
+    } catch { return new Map(); }
+    return out;
+  }
+
+  paneForTty(tty: string): string | undefined { return this.panes.get(tty)?.pane; }
+
+  sessionForTty(tty: string): TmuxSession | undefined {
+    const p = this.panes.get(tty);
+    return p ? { name: p.session, clients: this.clients.get(p.session) ?? [] } : undefined;
+  }
 }
 
 const FAILED: JumpResult = { ok: false, reason: 'tmux command failed' };
-export const NOT_SUBMITTED: JumpResult = { ok: false, reason: 'session started waiting; prompt not submitted' };
+export const NOT_SUBMITTED: JumpResult = { ok: false, reason: 'session started waiting; the text was typed but not submitted — clear it in the terminal' };
 const CHANGED: JumpResult = { ok: false, reason: 'tmux pane changed, try again' };
 
 /**

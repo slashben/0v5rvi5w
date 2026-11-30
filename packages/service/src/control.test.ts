@@ -64,7 +64,7 @@ test('F5: vscode prompt does not send carriage return when the session started w
   const order: string[] = [];
   const r = await vscodeTypist(hub, [5], async () => { order.push('sleep'); })
     .prompt('hi', () => { order.push(`check after ${sent.length}`); return false; });
-  expect(r).toEqual({ ok: false, reason: 'session started waiting; prompt not submitted' });
+  expect(r).toEqual({ ok: false, reason: 'session started waiting; the text was typed but not submitted — clear it in the terminal' });
   expect(sent).toEqual([[[5], '\x1b[200~hi\x1b[201~']]);
   expect(order).toEqual(['sleep', 'check after 1']);
   const ok = fakeHub();

@@ -45,6 +45,15 @@ describe('PromptBox', () => {
     await waitFor(() => expect(screen.getByText('VS Code did not respond')).toBeTruthy());
     expect(box().value).toBe('hello');
   });
+  it('clears the text when it was typed but not submitted, and shows the reason', async () => {
+    const reason = 'session started waiting; the text was typed but not submitted — clear it in the terminal';
+    vi.mocked(api.sendPrompt).mockResolvedValueOnce({ ok: false, reason });
+    render(<PromptBox view={view} />);
+    type('hello');
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() => expect(screen.getByText(reason)).toBeTruthy());
+    expect(box().value).toBe('');
+  });
   it('is disabled with a hint while a request is pending', () => {
     render(<PromptBox view={{ ...view, asks: [{ id: 'a', kind: 'permission', tool: 'Bash', summary: '', input: {}, suggestions: [], at: 1 }], awaitingAnswer: true }} />);
     expect(box().disabled).toBe(true);

@@ -25,7 +25,9 @@ export function PromptBox({ view }: { view: SessionView }) {
     clear();
     const r = await sendPrompt(view.key, text);
     setBusy(false);
-    if (r.ok) setText(''); else show(r.reason ?? 'send failed');
+    // Text typed but not submitted is already in the terminal: keeping it here would paste a duplicate on retry.
+    if (r.ok || r.reason?.startsWith('session started waiting')) setText('');
+    if (!r.ok) show(r.reason ?? 'send failed');
   };
   const stop = async () => {
     clear();
