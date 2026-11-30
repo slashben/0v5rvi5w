@@ -6,16 +6,23 @@ export interface RegistryEntry {
   status: string; waitingFor?: string; statusUpdatedAt: number; configDir: string;
 }
 
-/** Returns the process start time (clock ticks), or undefined if no such process. */
+/** Returns the process start time (clock ticks), or undefined if there is no such live process. */
 export type ProcStartFn = (pid: number) => string | undefined;
 
+/**
+ * Start time from a /proc/<pid>/stat line, or undefined for a process that can never come back:
+ * stopped with no controlling terminal (suspended, then its terminal was closed).
+ */
+export function liveProcStart(stat: string): string | undefined {
+  // comm (field 2) may contain spaces and parens: split after the last ')'.
+  // The remainder starts at field 3: state is index 0, tty_nr index 4, starttime index 19.
+  const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+  if (f[0] === 'T' && f[4] === '0') return undefined;
+  return f[19];
+}
+
 export const procStartOf: ProcStartFn = pid => {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    // comm (field 2) may contain spaces and parens: split after the last ')'.
-    // The remainder starts at field 3, so field 22 is index 19.
-    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
-  } catch { return undefined; }
+  try { return liveProcStart(readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return undefined; }
 };
 
 const safeReaddir = (d: string) => { try { return readdirSync(d); } catch { return []; } };

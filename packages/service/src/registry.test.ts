@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { procStartOf, scanRegistry, transcriptPathFor } from './registry.js';
+import { liveProcStart, procStartOf, scanRegistry, transcriptPathFor } from './registry.js';
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'reg-')); mkdirSync(join(dir, 'sessions')); });
@@ -61,6 +61,20 @@ test('reads several config dirs; missing dir is not an error', () => {
 test('procStartOf reads /proc', () => {
   expect(procStartOf(process.pid)).toMatch(/^\d+$/);
   expect(procStartOf(2 ** 22 + 12345)).toBeUndefined();
+});
+
+// A /proc/<pid>/stat line: state is field 3, tty_nr field 7, starttime field 22.
+const statLine = (state: string, tty: number) =>
+  `42 (cla) ude) ${state} 2190 42 40 ${tty} -1 4194304 ${Array(12).fill(0).join(' ')} 45816083 1 2 3`;
+
+test('a stopped process with no controlling terminal is not live', () => {
+  expect(liveProcStart(statLine('T', 0))).toBeUndefined();
+});
+
+test('running, sleeping and suspended-in-a-terminal processes are live', () => {
+  expect(liveProcStart(statLine('S', 34822))).toBe('45816083');
+  expect(liveProcStart(statLine('R', 0))).toBe('45816083'); // headless, still running
+  expect(liveProcStart(statLine('T', 34822))).toBe('45816083'); // Ctrl+Z: `fg` brings it back
 });
 
 test('transcriptPathFor finds the transcript across project dirs', () => {
