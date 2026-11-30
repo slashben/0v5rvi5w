@@ -119,17 +119,61 @@ it('F4: answeredAt records the last successful answer per session; cleared by re
   a.prune(new Set());
   expect(a.answeredAt('2')).toBeUndefined();
 });
-it('T9: clearAnswered forgets the panel answer of that session only and notifies when it changed', () => {
+it('T9: noteBlocking forgets the panel answer of that session only and notifies when it changed', () => {
   const a = new Asks(() => 700);
   const h = a.hold('1', pr()); a.answer('1', { askId: h.id, behavior: 'allow' });
   const g = a.hold('2', pr()); a.answer('2', { askId: g.id, behavior: 'allow' });
   const fn = vi.fn(); a.onChange(fn);
-  a.clearAnswered('1');
+  a.noteBlocking('1');
   expect(a.answeredAt('1')).toBeUndefined();
   expect(a.answeredAt('2')).toBe(700);
   expect(fn).toHaveBeenCalledTimes(1);
-  a.clearAnswered('1');
+  a.noteBlocking('1');
   expect(fn).toHaveBeenCalledTimes(1);
+});
+it('T9: an answer does not set the mark when a blocking event of the session is newer than the answered ask', () => {
+  const a = new Asks(() => 700);
+  a.noteBlocking('1'); const h = a.hold('1', pr());
+  a.noteBlocking('1'); // e.g. an unheld ExitPlanMode request, same millisecond
+  expect(a.answer('1', { askId: h.id, behavior: 'allow' })).toEqual({ ok: true });
+  expect(a.answeredAt('1')).toBeUndefined();
+  a.noteBlocking('2'); // another session's events do not matter
+  a.noteBlocking('1'); const g = a.hold('1', pr());
+  a.noteBlocking('2');
+  a.answer('1', { askId: g.id, behavior: 'allow' });
+  expect(a.answeredAt('1')).toBe(700);
+});
+it('T9: a newer held request (subagent) blocks the mark for the older one; answering the newer sets it', () => {
+  const a = new Asks(() => 700);
+  a.noteBlocking('1'); const main = a.hold('1', pr());
+  a.noteBlocking('1'); const sub = a.hold('1', pr({ agent_id: 'sub' }));
+  a.answer('1', { askId: main.id, behavior: 'allow' });
+  expect(a.answeredAt('1')).toBeUndefined();
+  expect(a.views('1')).toHaveLength(1);
+  a.answer('1', { askId: sub.id, behavior: 'allow' });
+  expect(a.answeredAt('1')).toBe(700);
+});
+it('T9: releaseSession and prune forget the blocking record', () => {
+  const a = new Asks(() => 700);
+  const h = a.hold('1', pr()); a.noteBlocking('1');
+  a.releaseSession('1');
+  const g = a.hold('1', pr()); a.answer('1', { askId: g.id, behavior: 'allow' });
+  expect(a.answeredAt('1')).toBe(700);
+  void h;
+  const k = a.hold('2', pr()); a.noteBlocking('2');
+  a.prune(new Set(['1']));
+  const m = a.hold('2', pr()); a.answer('2', { askId: m.id, behavior: 'allow' });
+  expect(a.answeredAt('2')).toBe(700);
+  void k;
+});
+it('T9: releaseOtherSessions keeps the blocking record (it may belong to the new session id)', () => {
+  const a = new Asks(() => 700);
+  a.hold('1', pr(), 'old');
+  a.noteBlocking('1'); const h = a.hold('1', pr({ agent_id: 'x' }), 'new');
+  a.noteBlocking('1'); // unheld dialog of the new session
+  a.releaseOtherSessions('1', 'new');
+  a.answer('1', { askId: h.id, behavior: 'allow' });
+  expect(a.answeredAt('1')).toBeUndefined();
 });
 it('F4: the answer time is visible to change listeners', () => {
   const a = new Asks(() => 42); const h = a.hold('1', pr());

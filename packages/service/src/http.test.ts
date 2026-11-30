@@ -457,6 +457,51 @@ test('T9: after a panel Allow, the matching PostToolUse unblocks and a prompt is
   expect(t.prompt).toHaveBeenCalled();
 });
 
+// --- T9 fix: a blocking event newer than the answered ask keeps the session awaiting ---
+const auqPre = { session_id: 's-11', hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
+  tool_input: { questions: [{ question: 'q?', header: 'h', options: [{ label: 'a' }], multiSelect: false }] } };
+
+test.each([
+  ['an unheld ExitPlanMode request', () => ask({ ...permPayload, tool_name: 'ExitPlanMode', tool_input: { plan: 'p' } })],
+  ['a PreToolUse for AskUserQuestion on /hook', () => post(auqPre)],
+] as const)('T9: held Bash, then %s, then the panel answers Bash: still awaiting an answer', async (_name, newer) => {
+  const t = typist();
+  await startControl(t);
+  const pending = ask(permPayload);
+  await waitHeld();
+  await newer();
+  expect(JSON.parse((await answer(KEY, { askId: asks.views(KEY)[0].id, behavior: 'allow' })).body)).toEqual({ ok: true });
+  expect((await pending).status).toBe(200);
+  expect(asks.views(KEY)).toHaveLength(0);
+  expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: true });
+  expect(await reason(act('prompt', { text: 'a' }))).toEqual({ ok: false, reason: 'answer the pending request first' });
+  expect(await reason(act('interrupt', {}))).toEqual({ ok: false, reason: 'session is not working' });
+  expect(t.prompt).not.toHaveBeenCalled();
+});
+
+test('T9: one held ask, answered from the panel: no longer awaiting an answer', async () => {
+  const t = typist();
+  await panelAllowed(t);
+  expect(await reason(act('prompt', { text: 'next' }))).toEqual({ ok: true });
+});
+
+test('T9: two held asks (main and subagent): answering one leaves the session awaiting the other', async () => {
+  const t = typist();
+  await startControl(t);
+  const main = ask(permPayload);
+  await waitHeld();
+  const sub = ask({ ...permPayload, agent_id: 'sub-1', tool_input: { command: 'pwd' } });
+  await vi.waitFor(() => expect(asks.views(KEY)).toHaveLength(2));
+  const [first, second] = asks.views(KEY);
+  await answer(KEY, { askId: first.id, behavior: 'allow' });
+  await main;
+  expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: true });
+  expect(await reason(act('prompt', { text: 'a' }))).toEqual({ ok: false, reason: 'answer the pending request first' });
+  await answer(KEY, { askId: second.id, behavior: 'allow' });
+  await sub;
+  expect(store.views()[0]).toMatchObject({ state: 'blocked', awaitingAnswer: false });
+});
+
 // --- F5: the route re-checks right before Enter ---
 test('F5: the stillClear callback turns false once the session starts waiting', async () => {
   const seen: boolean[] = [];

@@ -6,6 +6,8 @@ export type AskOutcome = { status: 200; body: object } | { status: 204 };
 
 interface Held {
   id: string; sessionKey: string; sessionId?: string; p: HookPayload; view: AskView;
+  /** Arrival order, compared with `blocked` (a counter, not a clock: two events can share a millisecond). */
+  seq: number;
   resolve: (o: AskOutcome) => void; timer: NodeJS.Timeout;
 }
 
@@ -16,6 +18,8 @@ export class Asks {
   private held = new Map<string, Held>(); // insertion order = arrival order
   private listeners = new Set<() => void>();
   private answered = new Map<string, number>(); // session key → time of the last successful panel answer
+  private blocked = new Map<string, number>(); // session key → arrival order of the last blocking hook event
+  private seq = 0;
 
   constructor(private now: () => number = Date.now) {}
 
@@ -29,7 +33,7 @@ export class Asks {
     const done = new Promise<AskOutcome>(r => { resolve = r; });
     const timer = setTimeout(() => { const h = this.held.get(id); if (h) this.finish(h, { status: 204 }); }, ASK_HOLD_MS);
     timer.unref();
-    this.held.set(id, { id, sessionKey, sessionId, p, view: toAskView(id, p, this.now()), resolve, timer });
+    this.held.set(id, { id, sessionKey, sessionId, p, view: toAskView(id, p, this.now()), resolve, timer, seq: ++this.seq });
     this.emit();
     return { id, done };
   }
@@ -39,7 +43,8 @@ export class Asks {
     if (!h || h.sessionKey !== sessionKey) return { ok: false, reason: 'request no longer pending' };
     const d = buildDecision(h.p, a);
     if (!d.ok) return d;
-    this.answered.set(sessionKey, this.now());
+    // A blocking event newer than this ask is a dialog of its own (maybe unheld): it stays unanswered.
+    if ((this.blocked.get(sessionKey) ?? 0) < h.seq) this.answered.set(sessionKey, this.now());
     this.finish(h, { status: 200, body: d.body });
     return { ok: true };
   }
@@ -65,16 +70,22 @@ export class Asks {
 
   prune(liveKeys: Set<string>): void {
     for (const k of [...this.answered.keys()]) if (!liveKeys.has(k)) this.answered.delete(k);
+    for (const k of [...this.blocked.keys()]) if (!liveKeys.has(k)) this.blocked.delete(k);
     this.releaseMany([...this.held.values()].filter(h => !liveKeys.has(h.sessionKey)));
   }
 
   /** Releases every held ask of a session (it went idle without a hook saying so) and forgets its answer time. */
   releaseSession(sessionKey: string): void {
     this.answered.delete(sessionKey);
+    this.blocked.delete(sessionKey);
     this.releaseMany([...this.held.values()].filter(h => h.sessionKey === sessionKey));
   }
 
-  /** Releases asks of `sessionKey` held for a session id other than `sessionId` (/clear, pid reuse). */
+  /**
+   * Releases asks of `sessionKey` held for a session id other than `sessionId` (/clear, pid reuse).
+   * The blocking record is kept: the last blocking event may belong to the new session id, and keeping
+   * it can only withhold a mark, never set one.
+   */
   releaseOtherSessions(sessionKey: string, sessionId: string): void {
     const stale = [...this.held.values()].filter(h =>
       h.sessionKey === sessionKey && h.sessionId !== undefined && h.sessionId !== sessionId);
@@ -82,8 +93,13 @@ export class Asks {
     this.releaseMany(stale);
   }
 
-  /** Forgets the panel answer of a session: a new blocking event means a new dialog nobody answered yet. */
-  clearAnswered(sessionKey: string): void {
+  /**
+   * Records a blocking hook event (a permission request or AskUserQuestion), called before any ask for it
+   * is held. It opens a new dialog nobody answered yet: the panel answer is forgotten, and answering an
+   * ask that arrived before this event does not set it again.
+   */
+  noteBlocking(sessionKey: string): void {
+    this.blocked.set(sessionKey, ++this.seq);
     if (this.answered.delete(sessionKey)) this.emit();
   }
 

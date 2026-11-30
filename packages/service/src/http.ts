@@ -87,7 +87,7 @@ export function applyHook(
   // Resolve before the store applies the event: a SessionEnd removes the session.
   const key = deps.store.resolveKey(p.session_id, pid);
   // Every blocking event opens a dialog of its own, held or not: an earlier panel answer no longer covers it.
-  if (key !== undefined && blocking(p)) deps.asks?.clearAnswered(key);
+  if (key !== undefined && blocking(p)) deps.asks?.noteBlocking(key);
   deps.store.hook(p, at, pid);
   logEvent(join(deps.config.stateDir, 'events.jsonl'), p, at);
   if (key !== undefined) deps.asks?.onHook(key, p);
