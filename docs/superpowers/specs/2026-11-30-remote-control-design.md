@@ -154,7 +154,7 @@ A small `Typist` interface with two implementations hides the route:
   text would land in a dialog. This holds even after a panel answer, while the approved command is
   still starting: a dialog can open with no hook the service could track. The hint says to answer first.
 - Sending to a working session is allowed; Claude Code queues it.
-- Interrupt is enabled only while the session is working.
+- Interrupt is enabled while the session is working, and in the case described in the next rule.
 - After a panel answer the session stays blocked until the tool finishes; until a new request
   or dialog arrives it is not waiting for an answer, so Interrupt is enabled then (prompts still wait).
 - The pending-request check is repeated right before the submitting Enter; if a dialog opened
