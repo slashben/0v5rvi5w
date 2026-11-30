@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,7 @@ import { scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
 import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
+import { findOnPath, planWrap } from './wrap.js';
 
 function serve(): void {
   const config = loadConfig();
@@ -71,11 +73,21 @@ async function manage(fn: typeof install): Promise<void> {
   }
 }
 
+function wrapClaude(): void {
+  const tmuxPath = findOnPath('tmux');
+  if (!tmuxPath && !process.env.TMUX) console.error('0v5rvi5w: tmux not found, running claude directly');
+  const plan = planWrap(process.argv.slice(3), process.env, process.cwd(), tmuxPath, process.pid);
+  const child = spawn(plan.cmd, plan.args, { stdio: 'inherit' });
+  child.on('error', err => { console.error(`0v5rvi5w: cannot run ${plan.cmd}: ${err.message}`); process.exit(127); });
+  child.on('exit', (code, signal) => process.exit(code ?? (signal ? 128 : 1)));
+}
+
 const cmd = process.argv[2];
 if (cmd === 'serve') serve();
+else if (cmd === 'claude') wrapClaude();
 else if (cmd === 'install') await manage(install);
 else if (cmd === 'uninstall') await manage(uninstall);
 else {
-  console.error('usage: 0v5rvi5w serve | install [--dry-run] | uninstall [--dry-run]');
+  console.error('usage: 0v5rvi5w serve | claude [args…] | install [--dry-run] | uninstall [--dry-run]');
   process.exit(1);
 }
