@@ -3,30 +3,55 @@ import { join } from 'node:path';
 
 export interface WrapPlan { cmd: string; args: string[] }
 
+const PANE_VARS = new Set(['TMUX', 'TMUX_PANE', 'TERM']);
+
 /** tmux treats an argv element ending in `;` as a command separator; a backslash before it escapes it. */
 function esc(s: string): string {
   return s.endsWith(';') ? s.slice(0, -1) + '\\;' : s;
 }
 
+const BYPASS_FLAGS = new Set(['-p', '--print', '-v', '--version', '-h', '--help', '--bg', '--background']);
+const SUBCOMMANDS = new Set([
+  'agents', 'attach', 'auth', 'auto-mode', 'doctor', 'gateway', 'import', 'install', 'logs', 'mcp', 'plugin', 'plugins',
+  'purge', 'respawn', 'rm', 'setup-token', 'stop', 'kill', 'ultrareview', 'update', 'upgrade',
+]);
+
+/** False for non-interactive or informational invocations, which must run claude directly. */
+export function shouldWrap(args: string[], tty: { stdinTTY: boolean; stdoutTTY: boolean }): boolean {
+  if (!tty.stdinTTY || !tty.stdoutTTY) return false;
+  if (args.some(a => BYPASS_FLAGS.has(a))) return false;
+  return !(args.length > 0 && SUBCOMMANDS.has(args[0]));
+}
+
 /**
- * tmux not installed, or already inside tmux → run claude directly. Otherwise one tmux invocation:
- * a throwaway holder window creates the session, the session options are set, then the window that runs
- * claude is created (history-limit is read at pane creation, so it must come after the options), the
- * holder is killed, and we attach. The session ends when claude exits because its window is the only one.
+ * Not wrapping (no tmux, already inside tmux, or shouldWrap says no) → run claude directly. Otherwise one tmux
+ * invocation: a throwaway holder window creates the session, the session options are set, then the window that
+ * runs claude is created (history-limit is read at pane creation, so it must come after the options), the holder
+ * is killed, and we attach. The session ends when claude exits because its window is the only one.
+ * claude runs under `env -i` with the caller's whole environment, so nothing leaks in from the tmux server;
+ * only TMUX, TMUX_PANE and TERM keep the values tmux gives the pane. No shell sees the claude args or env values.
  */
-export function planWrap(claudeArgs: string[], env: NodeJS.ProcessEnv, cwd: string, tmuxPath: string | undefined, pid: number): WrapPlan {
-  if (!tmuxPath || env.TMUX) return { cmd: 'claude', args: claudeArgs };
+export function planWrap(
+  claudeArgs: string[], env: NodeJS.ProcessEnv, cwd: string, tmuxPath: string | undefined, pid: number,
+  tty: { stdinTTY: boolean; stdoutTTY: boolean } = { stdinTTY: true, stdoutTTY: true },
+): WrapPlan {
+  const claude = findOnPath('claude', env.PATH ?? '') ?? 'claude';
+  if (!tmuxPath || env.TMUX || !shouldWrap(claudeArgs, tty)) return { cmd: claude, args: claudeArgs };
   const name = `0v5-${pid}`;
-  const envArgs = Object.entries(env)
-    .filter((e): e is [string, string] => /^(CLAUDE_|ANTHROPIC_)/.test(e[0]) && e[1] !== undefined)
-    .flatMap(([k, v]) => ['-e', esc(`${k}=${v}`)]);
+  const pairs = Object.entries(env)
+    .filter((e): e is [string, string] => e[1] !== undefined && !e[0].includes('=') && !PANE_VARS.has(e[0]))
+    .map(([k, v]) => `${k}=${v}`);
   const opt = (k: string, v: string): string[] => ['set-option', '-t', name, k, v, ';'];
   return {
     cmd: tmuxPath,
     args: [
       'new-session', '-d', '-s', name, '-c', esc(cwd), 'cat', ';',
       ...opt('mouse', 'on'), ...opt('status', 'off'), ...opt('history-limit', '50000'),
-      'new-window', '-t', `${name}:`, '-c', esc(cwd), ...envArgs, 'claude', ...claudeArgs.map(esc), ';',
+      'new-window', '-t', `${name}:`, '-c', esc(cwd),
+      '/bin/sh', '-c', 'exec /usr/bin/env -i TMUX="$TMUX" TMUX_PANE="$TMUX_PANE" TERM="$TERM" "$@"', 'sh',
+      ...pairs.map(esc), claude, ...claudeArgs.map(esc), ';',
+      // remain-on-exit is a window option: set it on the claude window (same command queue, so before claude can exit)
+      'set-option', '-w', '-t', `${name}:`, 'remain-on-exit', 'off', ';',
       'kill-window', '-t', `${name}:^`, ';',
       'attach-session', '-t', name,
     ],

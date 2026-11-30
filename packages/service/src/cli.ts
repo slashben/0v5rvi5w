@@ -14,7 +14,7 @@ import { scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
 import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
-import { findOnPath, planWrap } from './wrap.js';
+import { findOnPath, planWrap, shouldWrap } from './wrap.js';
 
 function serve(): void {
   const config = loadConfig();
@@ -74,9 +74,11 @@ async function manage(fn: typeof install): Promise<void> {
 }
 
 function wrapClaude(): void {
+  const args = process.argv.slice(3);
+  const tty = { stdinTTY: !!process.stdin.isTTY, stdoutTTY: !!process.stdout.isTTY };
   const tmuxPath = findOnPath('tmux');
-  if (!tmuxPath && !process.env.TMUX) console.error('0v5rvi5w: tmux not found, running claude directly');
-  const plan = planWrap(process.argv.slice(3), process.env, process.cwd(), tmuxPath, process.pid);
+  if (!tmuxPath && !process.env.TMUX && shouldWrap(args, tty)) console.error('0v5rvi5w: tmux not found, running claude directly');
+  const plan = planWrap(args, process.env, process.cwd(), tmuxPath, process.pid, tty);
   const child = spawn(plan.cmd, plan.args, { stdio: 'inherit' });
   child.on('error', err => { console.error(`0v5rvi5w: cannot run ${plan.cmd}: ${err.message}`); process.exit(127); });
   child.on('exit', (code, signal) => process.exit(code ?? (signal ? 128 : 1)));

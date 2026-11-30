@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { findOnPath, planWrap } from './wrap.js';
+import { findOnPath, planWrap, shouldWrap } from './wrap.js';
 
 describe('planWrap', () => {
   it('runs claude directly when already inside tmux', () => {
@@ -12,14 +12,47 @@ describe('planWrap', () => {
   it('runs claude directly when tmux is missing', () => {
     expect(planWrap(['-c'], {}, '/w', undefined, 7)).toEqual({ cmd: 'claude', args: ['-c'] });
   });
-  it('plans one tmux command with session name, cwd and forwarded env', () => {
-    const p = planWrap(['--model', 'x y'], { CLAUDE_CONFIG_DIR: '/c', ANTHROPIC_X: '1', HOME: '/h' }, '/w', '/bin/tmux', 7);
+  it('plans one tmux command with session name, cwd and the whole caller environment', () => {
+    const env = { CLAUDE_CONFIG_DIR: '/c', ANTHROPIC_X: '1', HOME: '/h', TMUX_PANE: '%9', TERM: 'caller-term' };
+    const p = planWrap(['--model', 'x y'], env, '/w', '/bin/tmux', 7);
     expect(p.cmd).toBe('/bin/tmux');
-    expect(p.args).toEqual(expect.arrayContaining(['0v5-7', '/w', 'CLAUDE_CONFIG_DIR=/c', 'ANTHROPIC_X=1', 'x y']));
-    expect(p.args.join(' ')).not.toContain('HOME=');
+    expect(p.args).toEqual(expect.arrayContaining(['0v5-7', '/w', 'CLAUDE_CONFIG_DIR=/c', 'ANTHROPIC_X=1', 'HOME=/h', 'x y']));
+    expect(p.args).not.toContain('TMUX_PANE=%9');
+    expect(p.args).not.toContain('TERM=caller-term');
     expect(p.args).not.toContain('-g');
+    expect(p.args).toEqual(expect.arrayContaining(['remain-on-exit', 'off']));
     expect(p.args[p.args.length - 4]).toBe(';');
     expect(p.args[p.args.length - 3]).toBe('attach-session');
+  });
+  it('resolves claude from the caller PATH, falling back to the bare name', () => {
+    const d = mkdtempSync(join(tmpdir(), 'ov-cl-'));
+    try {
+      writeFileSync(join(d, 'claude'), '#!/bin/sh\n'); chmodSync(join(d, 'claude'), 0o755);
+      expect(planWrap(['a'], { PATH: d, TMUX: '1' }, '/w', '/bin/tmux', 7).cmd).toBe(join(d, 'claude'));
+      expect(planWrap(['a'], { PATH: d }, '/w', '/bin/tmux', 7).args).toContain(join(d, 'claude'));
+      expect(planWrap(['a'], { PATH: '/nonexistent', TMUX: '1' }, '/w', '/bin/tmux', 7).cmd).toBe('claude');
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  });
+  it('bypasses tmux for non-interactive use', () => {
+    expect(planWrap(['-p', 'x'], {}, '/w', '/bin/tmux', 7)).toEqual({ cmd: 'claude', args: ['-p', 'x'] });
+    expect(planWrap(['hi'], {}, '/w', '/bin/tmux', 7, { stdinTTY: false, stdoutTTY: true }).cmd).toBe('claude');
+  });
+});
+
+describe('shouldWrap', () => {
+  const tty = { stdinTTY: true, stdoutTTY: true };
+  it.each([
+    [[], true], [['--resume'], true], [['some prompt'], true], [['-c'], true], [['--model', 'x y'], true],
+    [['-p', 'x'], false], [['--print'], false], [['hi', '-v'], false], [['--version'], false],
+    [['-h'], false], [['--help'], false], [['--bg'], false], [['--background'], false],
+  ] as [string[], boolean][])('%j -> %s', (args, want) => expect(shouldWrap(args, tty)).toBe(want));
+  it.each(['agents', 'attach', 'auth', 'auto-mode', 'doctor', 'gateway', 'import', 'install', 'logs', 'mcp', 'plugin',
+    'plugins', 'purge', 'respawn', 'rm', 'setup-token', 'stop', 'kill', 'ultrareview', 'update', 'upgrade'])(
+    'subcommand %s bypasses', sub => expect(shouldWrap([sub, 'x'], tty)).toBe(false));
+  it('a subcommand name that is not the first argument still wraps', () => expect(shouldWrap(['--resume', 'mcp'], tty)).toBe(true));
+  it('bypasses when stdin or stdout is not a TTY', () => {
+    expect(shouldWrap([], { stdinTTY: false, stdoutTTY: true })).toBe(false);
+    expect(shouldWrap([], { stdinTTY: true, stdoutTTY: false })).toBe(false);
   });
 });
 
@@ -45,12 +78,14 @@ describe.skipIf(!tmux)('real tmux', () => {
     for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 50));
   };
 
-  /** Run the plan against the private server, detached (attach dropped). */
-  function run(args: string[], env: NodeJS.ProcessEnv, pid: number, claudeBody: string): string {
+  /** Run the plan against the private server, detached (attach dropped). `extra` is the caller's env. */
+  function run(args: string[], extra: NodeJS.ProcessEnv, pid: number, claudeBody: string): string {
     writeFileSync(join(dir, 'claude'), `#!/bin/sh\n${claudeBody}\n`); chmodSync(join(dir, 'claude'), 0o755);
+    const base: NodeJS.ProcessEnv = { PATH: `${dir}:${process.env.PATH}`, HOME: process.env.HOME, TERM: 'caller-term' };
+    const env = { ...base, ...extra };
     const p = planWrap(args, env, dir, tmux, pid);
     const a = p.args.slice(0, -4);              // drop `; attach-session -t name`
-    execFileSync(p.cmd, ['-L', sock, ...a], { env: { ...process.env, ...env, PATH: `${dir}:${process.env.PATH}` } });
+    execFileSync(p.cmd, ['-L', sock, ...a], { env });
     return `0v5-${pid}`;
   }
 
@@ -64,6 +99,7 @@ describe.skipIf(!tmux)('real tmux', () => {
     expect(t('list-windows', '-t', s).trim().split('\n')).toHaveLength(1);
     expect(t('show-options', '-t', s, 'mouse').trim()).toBe('mouse on');
     expect(t('show-options', '-t', s, 'status').trim()).toBe('status off');
+    expect(t('show-options', '-w', '-t', s, 'remain-on-exit').trim()).toBe('remain-on-exit off');
     expect(t('show-options', '-g', 'history-limit').trim()).not.toBe('history-limit 50000');
   });
 
@@ -87,11 +123,50 @@ describe.skipIf(!tmux)('real tmux', () => {
     expect(t('list-sessions', '-F', '#{session_name}').split('\n')).not.toContain(s);
   });
 
-  it("uses this shell's CLAUDE_CONFIG_DIR even when the server was started with another", async () => {
-    // the server is already running (started by earlier tests, with CLAUDE_CONFIG_DIR=/c1 or unset)
-    const out = join(dir, 'out2.txt');
-    run([], { CLAUDE_CONFIG_DIR: '/c2' }, 104, `printf '%s' "$CLAUDE_CONFIG_DIR" > ${out}`);
+  it("does not leak the server's CLAUDE_CONFIG_DIR into a session from a shell where it is unset", async () => {
+    const sock2 = `${sock}b`;
+    const tm = (...x: string[]): void => { spawnSync(tmux!, ['-L', sock2, ...x]); };
+    try {
+      // a server started under CLAUDE_CONFIG_DIR=/a
+      spawnSync(tmux!, ['-L', sock2, 'new-session', '-d', '-s', 'seed', 'sleep 60'], { env: { ...process.env, CLAUDE_CONFIG_DIR: '/a', OVTEST_LEAK: 'srv' } });
+      const out = join(dir, 'out4.txt');
+      writeFileSync(join(dir, 'claude'), `#!/bin/sh\nprintf '%s|%s' "\${CLAUDE_CONFIG_DIR-unset}" "\${OVTEST_LEAK-unset}" > ${out}\n`);
+      chmodSync(join(dir, 'claude'), 0o755);
+      const env = { PATH: `${dir}:${process.env.PATH}`, HOME: process.env.HOME };
+      const p = planWrap([], env, dir, tmux, 106);
+      execFileSync(p.cmd, ['-L', sock2, ...p.args.slice(0, -4)], { env });
+      await waitFor(() => existsSync(out));
+      expect(readFileSync(out, 'utf8')).toBe('unset|unset');
+    } finally { tm('kill-server'); }
+  });
+
+  it('the session still ends when the server has a global remain-on-exit on', async () => {
+    spawnSync(tmux!, ['-L', sock, 'set-option', '-g', 'remain-on-exit', 'on']);
+    try {
+      const s = run([], {}, 109, 'exit 0');
+      await waitFor(() => !t('list-sessions', '-F', '#{session_name}').split('\n').includes(s));
+      expect(t('list-sessions', '-F', '#{session_name}').split('\n')).not.toContain(s);
+    } finally { spawnSync(tmux!, ['-L', sock, 'set-option', '-g', 'remain-on-exit', 'off']); }
+  });
+
+  it('passes non-CLAUDE variables, keeps tmux TMUX and TERM, drops the caller TERM', async () => {
+    const out = join(dir, 'out5.txt');
+    run([], { OVTEST_MARK: '1' }, 107, `printf '%s|%s|%s' "$OVTEST_MARK" "\${TMUX:+set}" "$TERM" > ${out}`);
     await waitFor(() => existsSync(out));
-    expect(readFileSync(out, 'utf8')).toBe('/c2');
+    const [mark, tm, term] = readFileSync(out, 'utf8').split('|');
+    expect(mark).toBe('1');
+    expect(tm).toBe('set');
+    expect(term).not.toBe('caller-term');
+    expect(term).toMatch(/tmux|screen/);
+  });
+
+  it('delivers values with spaces, quotes, semicolons and newlines unchanged', async () => {
+    const out = join(dir, 'out6.txt');
+    const v = `a b 'c' "d"; e\nf;`;
+    run(['x\ny'], { OVTEST_V: v }, 108, `printf '%s' "$OVTEST_V" > ${out}; printf '%s' "$1" > ${out}.arg`);
+    await waitFor(() => existsSync(`${out}.arg`));
+    expect(readFileSync(out, 'utf8')).toBe(v);
+    expect(readFileSync(`${out}.arg`, 'utf8')).toBe('x\ny');
   });
 });
+
