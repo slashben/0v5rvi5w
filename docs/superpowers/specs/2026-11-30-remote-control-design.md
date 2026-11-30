@@ -1,6 +1,6 @@
 # 0v5rvi5w phase 2: control sessions from the side panel
 
-Status: draft for approval
+Status: approved 2026-11-30
 Date: 2026-11-30
 Builds on: `2026-11-30-0v5rvi5w-design.md` (phase 1, implemented)
 
@@ -174,8 +174,8 @@ Matrix styling as in phase 1. Enter sends, Shift+Enter makes a new line.
 
 ### 3. The tmux wrapper
 
-`0v5rvi5w run [claude arguments…]` starts Claude Code inside its own new tmux session and
-attaches to it. It is a convenience; any tmux pane running `claude` is detected the same way.
+`0v5rvi5w claude [claude arguments…]` starts Claude Code inside its own new tmux session and
+attaches to it. Every argument after `claude` is passed to Claude Code unchanged. It is a convenience; any tmux pane running `claude` is detected the same way.
 
 - Session options set for that tmux session only, never the user's global tmux config: mouse on,
   50 000 lines of history, status bar off.
@@ -235,7 +235,7 @@ Manual acceptance, run by Ben after install:
 2. The same, answered in the terminal: the buttons disappear.
 3. Deny with a message; "Always allow" with a rule suggestion.
 4. A question with three options answered from the panel; one answered with free text.
-5. Prompt and interrupt in a tmux session started with `0v5rvi5w run`.
+5. Prompt and interrupt in a tmux session started with `0v5rvi5w claude`.
 6. Prompt and interrupt in a VS Code terminal with two VS Code windows open; the text lands in
    the right tab.
 7. Stop the service; a permission prompt behaves exactly as without the dashboard.
