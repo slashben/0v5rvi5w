@@ -84,17 +84,27 @@ Prompts and interrupts are typed into the session's terminal, so they need a rou
 | VS Code | the session runs in a VS Code integrated terminal | the 0v5rvi5w extension (reinstall it after upgrading) |
 | none | anything else, and background sessions | the panel shows no prompt box; use jump |
 
-`0v5rvi5w claude [args]` starts Claude Code in its own tmux session and attaches to it, so the
-session always has a tmux route. It runs `claude` directly, without tmux, when stdin or stdout is not
+The wrapper starts Claude Code in its own tmux session and attaches to it, so the session always
+has a tmux route:
+
+```
+node /path/to/0v5rvi5w/packages/service/dist/cli.js claude [args]
+```
+
+Install does not put a `0v5rvi5w` command on your PATH; run `npm link -w packages/service` in the
+repo if you want one, and then `0v5rvi5w claude [args]` works too.
+
+It runs `claude` directly, without tmux, when stdin or stdout is not
 a terminal, when the arguments contain `-p`/`--print`, `-v`/`--version`, `-h`/`--help` or
 `--bg`/`--background`, or when the first argument is a Claude Code subcommand (`mcp`, `agents`,
 `doctor`, …). The session gets your shell's full environment and working directory (so the right
 `CLAUDE_CONFIG_DIR`). Its options (mouse on, status bar off, 50 000 lines of history) apply to that tmux
-session only. If you want plain `claude` to do this, add an alias yourself; it is your choice and
-the installer never creates it:
+session only. The tmux session ends when Claude exits; if Claude fails at once (a bad flag, an unknown
+`--resume` id) its message and exit status stay on screen until you press Enter. If you want plain
+`claude` to do this, add an alias yourself; it is your choice and the installer never creates it:
 
 ```
-alias claude='0v5rvi5w claude'
+alias claude='node /path/to/0v5rvi5w/packages/service/dist/cli.js claude'
 ```
 
 Limits: plan approval (`ExitPlanMode`) is answered in the terminal, and so are questions in bypass
