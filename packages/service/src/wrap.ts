@@ -12,6 +12,15 @@ function esc(s: string): string {
   return s.endsWith(';') ? s.slice(0, -1) + '\\;' : s;
 }
 
+/**
+ * The pane's shell. It runs claude (its argv only, never re-read by a shell) and, when claude exits non-zero
+ * (bad flag, unknown --resume id), keeps its output on screen until Enter. INT and QUIT are caught (not ignored,
+ * so claude still gets the default action) so the shell outlives a signal sent to the pane's process group.
+ */
+const PANE_SCRIPT = 'trap : INT QUIT; /usr/bin/env -i TMUX="$TMUX" TMUX_PANE="$TMUX_PANE" TERM="$TERM" "$@"; s=$?; '
+  + 'if [ "$s" -ne 0 ]; then printf \'\\n0v5rvi5w: claude exited with status %s; press Enter to close\' "$s"; read -r _; fi; '
+  + 'exit "$s"';
+
 const BYPASS_FLAGS = new Set(['-p', '--print', '-v', '--version', '-h', '--help', '--bg', '--background']);
 const SUBCOMMANDS = new Set([
   'agents', 'attach', 'auth', 'auto-mode', 'doctor', 'gateway', 'import', 'install', 'logs', 'mcp', 'plugin', 'plugins',
@@ -30,7 +39,8 @@ export function shouldWrap(args: string[], tty: { stdinTTY: boolean; stdoutTTY: 
  * setup invocation (detached, short-lived; it alone carries the environment in its argv, so the long-lived
  * attach process exposes no secrets in /proc): a throwaway holder window creates the session, the session options are set, then the window that
  * runs claude is created (history-limit is read at pane creation, so it must come after the options), the holder
- * is killed. `run` only attaches. The session ends when claude exits because its window is the only one.
+ * is killed. `run` only attaches. The session ends when claude exits because its window is the only one (after
+ * Enter, when claude failed: see PANE_SCRIPT).
  * claude runs under `env -i` with the caller's whole environment, so nothing leaks in from the tmux server;
  * only TMUX, TMUX_PANE and TERM keep the values tmux gives the pane. No shell sees the claude args or env values.
  */
@@ -50,7 +60,7 @@ export function planWrap(
       'new-session', '-d', '-s', name, '-c', esc(cwd), 'cat', ';',
       ...opt('mouse', 'on'), ...opt('status', 'off'), ...opt('history-limit', '50000'),
       'new-window', '-t', `${name}:`, '-c', esc(cwd),
-      '/bin/sh', '-c', 'exec /usr/bin/env -i TMUX="$TMUX" TMUX_PANE="$TMUX_PANE" TERM="$TERM" "$@"', 'sh',
+      '/bin/sh', '-c', PANE_SCRIPT, 'sh',
       ...pairs.map(esc), claude, ...claudeArgs.map(esc), ';',
       // remain-on-exit is a window option: set it on the claude window (same command queue, so before claude can exit)
       'set-option', '-w', '-t', `${name}:`, 'remain-on-exit', 'off', ';',

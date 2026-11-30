@@ -96,7 +96,12 @@ describe.skipIf(!tmux)('real tmux', () => {
   it('the pane running claude has history-limit 50000, mouse on, status off', async () => {
     const s = run([], {}, 101, 'exec sleep 30');
     await waitFor(() => t('list-panes', '-t', s, '-F', '#{history_limit}').trim() !== '');
-    expect(t('list-panes', '-t', s, '-F', '#{history_limit} #{pane_current_command}').trim()).toBe('50000 sleep');
+    const [limit, panePid] = t('list-panes', '-t', s, '-F', '#{history_limit} #{pane_pid}').trim().split(' ');
+    expect(limit).toBe('50000');
+    // the pane's shell stays as claude's parent (it shows a failed claude's status)
+    const child = (): string => spawnSync('ps', ['-o', 'comm=', '--ppid', panePid], { encoding: 'utf8' }).stdout.trim();
+    await waitFor(() => child() === 'sleep');
+    expect(child()).toBe('sleep');
     expect(t('list-windows', '-t', s).trim().split('\n')).toHaveLength(1);
     expect(t('show-options', '-t', s, 'mouse').trim()).toBe('mouse on');
     expect(t('show-options', '-t', s, 'status').trim()).toBe('status off');
@@ -120,6 +125,19 @@ describe.skipIf(!tmux)('real tmux', () => {
 
   it('the session is gone after claude exits', async () => {
     const s = run([], {}, 103, 'exit 0');
+    await waitFor(() => !t('list-sessions', '-F', '#{session_name}').split('\n').includes(s));
+    expect(t('list-sessions', '-F', '#{session_name}').split('\n')).not.toContain(s);
+  });
+
+  it('M1: a claude that fails at once keeps its output and status on screen until Enter', async () => {
+    const s = run(['--bad-flag'], {}, 110, `echo "error: unknown option $1"; exit 3`);
+    await waitFor(() => t('capture-pane', '-p', '-t', s).includes('status 3'));
+    const screen = t('capture-pane', '-p', '-t', s);
+    expect(screen).toContain('error: unknown option --bad-flag');
+    expect(screen).toContain('0v5rvi5w: claude exited with status 3');
+    await new Promise(r => setTimeout(r, 200));
+    expect(t('list-sessions', '-F', '#{session_name}').split('\n')).toContain(s);
+    t('send-keys', '-t', s, 'Enter');
     await waitFor(() => !t('list-sessions', '-F', '#{session_name}').split('\n').includes(s));
     expect(t('list-sessions', '-F', '#{session_name}').split('\n')).not.toContain(s);
   });
