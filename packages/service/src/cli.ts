@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,9 +79,21 @@ function wrapClaude(): void {
   const tmuxPath = findOnPath('tmux');
   if (!tmuxPath && !process.env.TMUX && shouldWrap(args, tty)) console.error('0v5rvi5w: tmux not found, running claude directly');
   const plan = planWrap(args, process.env, process.cwd(), tmuxPath, process.pid, tty);
-  const child = spawn(plan.cmd, plan.args, { stdio: 'inherit' });
-  child.on('error', err => { console.error(`0v5rvi5w: cannot run ${plan.cmd}: ${err.message}`); process.exit(127); });
-  child.on('exit', (code, signal) => process.exit(code ?? (signal ? 128 : 1)));
+  if (plan.setup) {
+    const setup = spawnSync(plan.setup.cmd, plan.setup.args, { stdio: 'inherit' });
+    if (setup.status !== 0) {
+      console.error('0v5rvi5w: could not start the tmux session');
+      process.exit(setup.status ?? 1);
+    }
+  }
+  const { run } = plan;
+  const child = spawn(run.cmd, run.args, { stdio: 'inherit' });
+  child.on('error', err => { console.error(`0v5rvi5w: cannot run ${run.cmd}: ${err.message}`); process.exit(127); });
+  child.on('exit', (code, signal) => {
+    // claude may have exited before we attached: then the session is gone and that is a normal finish
+    if (plan.setup && code !== 0 && spawnSync(run.cmd, ['has-session', '-t', run.args[run.args.length - 1]]).status !== 0) process.exit(0);
+    process.exit(code ?? (signal ? 128 : 1));
+  });
 }
 
 const cmd = process.argv[2];

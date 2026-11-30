@@ -7,35 +7,37 @@ import { findOnPath, planWrap, shouldWrap } from './wrap.js';
 
 describe('planWrap', () => {
   it('runs claude directly when already inside tmux', () => {
-    expect(planWrap(['--resume'], { TMUX: '/tmp/tmux-1/default,1,0' }, '/w', '/bin/tmux', 7)).toEqual({ cmd: 'claude', args: ['--resume'] });
+    expect(planWrap(['--resume'], { TMUX: '/tmp/tmux-1/default,1,0' }, '/w', '/bin/tmux', 7)).toEqual({ run: { cmd: 'claude', args: ['--resume'] } });
   });
   it('runs claude directly when tmux is missing', () => {
-    expect(planWrap(['-c'], {}, '/w', undefined, 7)).toEqual({ cmd: 'claude', args: ['-c'] });
+    expect(planWrap(['-c'], {}, '/w', undefined, 7)).toEqual({ run: { cmd: 'claude', args: ['-c'] } });
   });
   it('plans one tmux command with session name, cwd and the whole caller environment', () => {
     const env = { CLAUDE_CONFIG_DIR: '/c', ANTHROPIC_X: '1', HOME: '/h', TMUX_PANE: '%9', TERM: 'caller-term' };
     const p = planWrap(['--model', 'x y'], env, '/w', '/bin/tmux', 7);
-    expect(p.cmd).toBe('/bin/tmux');
-    expect(p.args).toEqual(expect.arrayContaining(['0v5-7', '/w', 'CLAUDE_CONFIG_DIR=/c', 'ANTHROPIC_X=1', 'HOME=/h', 'x y']));
-    expect(p.args).not.toContain('TMUX_PANE=%9');
-    expect(p.args).not.toContain('TERM=caller-term');
-    expect(p.args).not.toContain('-g');
-    expect(p.args).toEqual(expect.arrayContaining(['remain-on-exit', 'off']));
-    expect(p.args[p.args.length - 4]).toBe(';');
-    expect(p.args[p.args.length - 3]).toBe('attach-session');
+    expect(p.setup!.cmd).toBe('/bin/tmux');
+    expect(p.setup!.args).toEqual(expect.arrayContaining(['0v5-7', '/w', 'CLAUDE_CONFIG_DIR=/c', 'ANTHROPIC_X=1', 'HOME=/h', 'x y']));
+    expect(p.setup!.args).not.toContain('TMUX_PANE=%9');
+    expect(p.setup!.args).not.toContain('TERM=caller-term');
+    expect(p.setup!.args).not.toContain('-g');
+    expect(p.setup!.args).toEqual(expect.arrayContaining(['remain-on-exit', 'off']));
+    expect(p.setup!.args).not.toContain('attach-session');
+    expect(p.run).toEqual({ cmd: '/bin/tmux', args: ['attach-session', '-t', '0v5-7'] });
+    const runText = p.run.args.join('\n');
+    for (const secret of ['/c', 'ANTHROPIC_X', 'HOME=', 'x y', '--model']) expect(runText).not.toContain(secret);
   });
   it('resolves claude from the caller PATH, falling back to the bare name', () => {
     const d = mkdtempSync(join(tmpdir(), 'ov-cl-'));
     try {
       writeFileSync(join(d, 'claude'), '#!/bin/sh\n'); chmodSync(join(d, 'claude'), 0o755);
-      expect(planWrap(['a'], { PATH: d, TMUX: '1' }, '/w', '/bin/tmux', 7).cmd).toBe(join(d, 'claude'));
-      expect(planWrap(['a'], { PATH: d }, '/w', '/bin/tmux', 7).args).toContain(join(d, 'claude'));
-      expect(planWrap(['a'], { PATH: '/nonexistent', TMUX: '1' }, '/w', '/bin/tmux', 7).cmd).toBe('claude');
+      expect(planWrap(['a'], { PATH: d, TMUX: '1' }, '/w', '/bin/tmux', 7).run.cmd).toBe(join(d, 'claude'));
+      expect(planWrap(['a'], { PATH: d }, '/w', '/bin/tmux', 7).setup!.args).toContain(join(d, 'claude'));
+      expect(planWrap(['a'], { PATH: '/nonexistent', TMUX: '1' }, '/w', '/bin/tmux', 7).run.cmd).toBe('claude');
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
   it('bypasses tmux for non-interactive use', () => {
-    expect(planWrap(['-p', 'x'], {}, '/w', '/bin/tmux', 7)).toEqual({ cmd: 'claude', args: ['-p', 'x'] });
-    expect(planWrap(['hi'], {}, '/w', '/bin/tmux', 7, { stdinTTY: false, stdoutTTY: true }).cmd).toBe('claude');
+    expect(planWrap(['-p', 'x'], {}, '/w', '/bin/tmux', 7)).toEqual({ run: { cmd: 'claude', args: ['-p', 'x'] } });
+    expect(planWrap(['hi'], {}, '/w', '/bin/tmux', 7, { stdinTTY: false, stdoutTTY: true }).run.cmd).toBe('claude');
   });
 });
 
@@ -84,8 +86,7 @@ describe.skipIf(!tmux)('real tmux', () => {
     const base: NodeJS.ProcessEnv = { PATH: `${dir}:${process.env.PATH}`, HOME: process.env.HOME, TERM: 'caller-term' };
     const env = { ...base, ...extra };
     const p = planWrap(args, env, dir, tmux, pid);
-    const a = p.args.slice(0, -4);              // drop `; attach-session -t name`
-    execFileSync(p.cmd, ['-L', sock, ...a], { env });
+    execFileSync(p.setup!.cmd, ['-L', sock, ...p.setup!.args], { env });
     return `0v5-${pid}`;
   }
 
@@ -134,7 +135,7 @@ describe.skipIf(!tmux)('real tmux', () => {
       chmodSync(join(dir, 'claude'), 0o755);
       const env = { PATH: `${dir}:${process.env.PATH}`, HOME: process.env.HOME };
       const p = planWrap([], env, dir, tmux, 106);
-      execFileSync(p.cmd, ['-L', sock2, ...p.args.slice(0, -4)], { env });
+      execFileSync(p.setup!.cmd, ['-L', sock2, ...p.setup!.args], { env });
       await waitFor(() => existsSync(out));
       expect(readFileSync(out, 'utf8')).toBe('unset|unset');
     } finally { tm('kill-server'); }
