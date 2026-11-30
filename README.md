@@ -4,6 +4,8 @@
 session in three columns (Waiting, Working, Idle), a transcript panel for the one you
 select, and a button that jumps to the terminal hosting it. It listens on loopback only.
 
+![0v5rvi5w dashboard](docs/images/dashboard.png)
+
 ## Requirements
 
 - Linux with GNOME on Wayland
