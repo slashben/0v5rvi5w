@@ -16,7 +16,9 @@ export function PromptBox({ view }: { view: SessionView }) {
     );
   }
 
-  const gated = view.asks.length > 0 || view.state === 'blocked';
+  const gated = view.awaitingAnswer;
+  // Same rule as the service: after a panel answer the session stays blocked while the tool runs.
+  const canInterrupt = view.state === 'working' || (view.state === 'blocked' && !view.awaitingAnswer);
   const submit = async () => {
     if (gated || busy || !text.trim()) return;
     setBusy(true);
@@ -45,7 +47,7 @@ export function PromptBox({ view }: { view: SessionView }) {
           }}
         />
         <button class="primary" disabled={gated || busy} onClick={() => void submit()}>Send</button>
-        <button class="deny" aria-label="Interrupt" title="Interrupt" disabled={view.state !== 'working'} onClick={() => void stop()}>■</button>
+        <button class="deny" aria-label="Interrupt" title="Interrupt" disabled={!canInterrupt} onClick={() => void stop()}>■</button>
       </div>
       {gated && <div class="dim">Answer the request above first.</div>}
       {failure && <div class="failure">{failure}</div>}

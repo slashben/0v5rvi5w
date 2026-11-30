@@ -75,6 +75,7 @@ h1 { font-size: 20px; }
 .panel-foot { border-top: 1px solid var(--border); padding: 8px 16px 12px; max-height: 60%; overflow-y: auto; }
 .ask-card { border-left: 3px solid var(--alert); background: var(--alert-bg); padding: 8px 10px; margin-bottom: 8px; }
 .ask-title { color: var(--alert); font-weight: 700; }
+.ask-tag { margin-left: 8px; padding: 0 4px; border: 1px solid var(--dim); color: var(--dim); font-size: 11px; font-weight: 400; }
 .ask-summary { overflow-wrap: anywhere; margin: 2px 0; }
 .ask-header { color: var(--dim); font-size: 12px; text-transform: uppercase; }
 .ask-qtext { margin: 2px 0 4px; overflow-wrap: anywhere; }

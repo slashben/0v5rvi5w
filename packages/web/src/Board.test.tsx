@@ -5,7 +5,7 @@ import type { SessionView } from '@0v5rvi5w/service/store';
 
 const mk = (key: string, name: string): SessionView => ({
   key, name, cwd: '/w/' + name, folder: name + '-dir', kind: 'interactive', state: 'idle', column: 'idle',
-  hooked: true, line: '', since: 5, stateSince: 5, rev: 1, control: 'none', asks: [],
+  hooked: true, line: '', since: 5, stateSince: 5, rev: 1, control: 'none', asks: [], awaitingAnswer: false,
 });
 vi.mock('./api', () => ({
   subscribe: (onViews: (v: SessionView[]) => void) => { onViews([mk('a', 'alpha'), mk('b', 'beta')]); return () => {}; },

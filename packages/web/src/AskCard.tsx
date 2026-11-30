@@ -50,6 +50,7 @@ export function AskCard({ sessionKey, ask }: { sessionKey: string; ask: AskView 
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [others, setOthers] = useState<Record<string, string>>({});
   const { failure, show, clear } = useFailure();
+  const tag = ask.agentId ? <span class="ask-tag">subagent</span> : null;
 
   const send = async (a: Omit<Answer, 'askId'>) => {
     setBusy(true);
@@ -62,7 +63,7 @@ export function AskCard({ sessionKey, ask }: { sessionKey: string; ask: AskView 
   if (ask.kind === 'permission') {
     return (
       <div class="ask-card">
-        <div class="ask-title">{`Permission: ${ask.tool}`}</div>
+        <div class="ask-title">{`Permission: ${ask.tool}`}{tag}</div>
         <div class="ask-summary">{ask.summary}</div>
         <button class="toolline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '▾ input' : '▸ input'}</button>
         {open && <div class="tooldetail"><pre>{JSON.stringify(ask.input, null, 2)}</pre></div>}
@@ -106,7 +107,7 @@ export function AskCard({ sessionKey, ask }: { sessionKey: string; ask: AskView 
 
   return (
     <div class="ask-card">
-      <div class="ask-title">Question</div>
+      <div class="ask-title">Question{tag}</div>
       {questions.map(q => (
         <QuestionBlock
           key={q.question}

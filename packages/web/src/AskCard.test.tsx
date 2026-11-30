@@ -130,3 +130,17 @@ describe('AskCard question', () => {
     expect((screen.getByText('Banana').closest('button') as HTMLButtonElement).disabled).toBe(false);
   });
 });
+
+describe('AskCard subagent tag', () => {
+  it('M7: shows a subagent tag in the heading when the request comes from a subagent', () => {
+    const { container, unmount } = render(<AskCard sessionKey="k" ask={{ ...perm, agentId: 'agent-1' }} />);
+    expect(container.querySelector('.ask-title')?.textContent).toContain('subagent');
+    unmount();
+    const q = render(<AskCard sessionKey="k" ask={{ ...fruit, agentId: 'agent-1' }} />);
+    expect(q.container.querySelector('.ask-title')?.textContent).toContain('subagent');
+  });
+  it('M7: no tag for the main agent', () => {
+    render(<AskCard sessionKey="k" ask={perm} />);
+    expect(screen.queryByText('subagent')).toBeNull();
+  });
+});

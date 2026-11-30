@@ -18,7 +18,7 @@ import { Panel } from './Panel';
 const view: SessionView = {
   key: '1', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'idle', column: 'idle',
   hooked: true, line: '', since: 0, stateSince: 0, rev: 1,
-  control: 'none', asks: [],
+  control: 'none', asks: [], awaitingAnswer: false,
 };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.mocked(api.markSeen).mockClear(); vi.mocked(api.jump).mockClear(); });
 
@@ -88,7 +88,7 @@ describe('Panel', () => {
   it('renders an AskCard per ask and the prompt box', async () => {
     vi.mocked(api.fetchTranscript).mockResolvedValue([]);
     const mk = (id: string, tool: string) => ({ id, kind: 'permission' as const, tool, summary: 's', input: {}, suggestions: [], at: 1 });
-    const v = { ...view, state: 'blocked' as const, control: 'tmux' as const, asks: [mk('a1', 'Bash'), mk('a2', 'Edit')] };
+    const v = { ...view, state: 'blocked' as const, control: 'tmux' as const, asks: [mk('a1', 'Bash'), mk('a2', 'Edit')], awaitingAnswer: true };
     render(<Panel view={v} now={Date.now()} onClose={() => {}} />);
     expect(screen.getByText('Permission: Bash')).toBeTruthy();
     expect(screen.getByText('Permission: Edit')).toBeTruthy();
