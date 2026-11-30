@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import WebSocket from 'ws';
-import { buildState, latestOnly, parseShow, reconnectDelay, shownReply } from './protocol';
+import { buildState, latestOnly, parseShow, parseType, reconnectDelay, shownReply, typedReply } from './protocol';
 
 export function activate(context: vscode.ExtensionContext): void {
   let ws: WebSocket | undefined;
@@ -23,15 +23,27 @@ export function activate(context: vscode.ExtensionContext): void {
     const sock = new WebSocket(`ws://127.0.0.1:${port}/ext`);
     ws = sock;
     sock.on('open', () => { void sendState(); });
+    const findTerminal = async (pid: number): Promise<vscode.Terminal | undefined> => {
+      for (const t of vscode.window.terminals) if ((await t.processId) === pid) return t;
+      return undefined;
+    };
     sock.on('message', data => {
-      const req = parseShow(String(data));
-      if (!req) return;
+      const raw = String(data);
+      const show = parseShow(raw);
+      if (show) {
+        void (async () => {
+          const t = await findTerminal(show.pid);
+          t?.show(false);
+          if (sock.readyState === WebSocket.OPEN) sock.send(shownReply(show.id, t !== undefined));
+        })();
+        return;
+      }
+      const typ = parseType(raw);
+      if (!typ) return;
       void (async () => {
-        let ok = false;
-        for (const t of vscode.window.terminals) {
-          if ((await t.processId) === req.pid) { t.show(false); ok = true; break; }
-        }
-        if (sock.readyState === WebSocket.OPEN) sock.send(shownReply(req.id, ok));
+        const t = await findTerminal(typ.pid);
+        t?.sendText(typ.text, false);
+        if (sock.readyState === WebSocket.OPEN) sock.send(typedReply(typ.id, t !== undefined));
       })();
     });
     let retried = false;

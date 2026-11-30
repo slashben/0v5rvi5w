@@ -69,6 +69,34 @@ describe('ExtHub', () => {
     expect(await hub.show([5])).toEqual({ ok: false });
   });
 
+  it('type() sends a frame and resolves true on typed ok', async () => {
+    const ws = await connect(st());
+    ws.on('message', d => {
+      const m = JSON.parse(String(d));
+      expect(m).toMatchObject({ type: 'type', pid: 11, text: 'hi' });
+      ws.send(JSON.stringify({ type: 'typed', id: m.id, ok: true }));
+    });
+    expect(await hub.type([11], 'hi')).toBe(true);
+  });
+
+  it('type() resolves false when the client replies ok:false', async () => {
+    const ws = await connect(st());
+    ws.on('message', d => ws.send(JSON.stringify({ type: 'typed', id: JSON.parse(String(d)).id, ok: false })));
+    expect(await hub.type([11], 'hi')).toBe(false);
+  });
+
+  it('type() resolves false when the extension never replies (old version)', async () => {
+    await connect(st());
+    vi.useFakeTimers();
+    const p = hub.type([11], 'hi');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await p).toBe(false);
+  });
+
+  it('type() resolves false when no window owns the pid', async () => {
+    expect(await hub.type([5], 'hi')).toBe(false);
+  });
+
   it('window disappears on socket close', async () => {
     const ws = await connect(st());
     ws.close();

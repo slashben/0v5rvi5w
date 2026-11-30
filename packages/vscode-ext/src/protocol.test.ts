@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildState, latestOnly, parseShow, reconnectDelay, shownReply } from './protocol.js';
+import { buildState, latestOnly, parseShow, parseType, reconnectDelay, shownReply, typedReply } from './protocol.js';
 
 describe('protocol', () => {
   it('buildState skips undefined pids and maps a missing active terminal to null', () => {
@@ -31,4 +31,11 @@ describe('protocol', () => {
     await Promise.all([run('older', 20), run('newer', 1)]);
     expect(sent).toEqual(['newer']);
   });
+
+  it('parses a type frame', () => expect(parseType('{"type":"type","id":"a","pid":5,"text":"x"}')).toEqual({ id: 'a', pid: 5, text: 'x' }));
+  it.each(['{"type":"type","id":"a","pid":5}', '{"type":"type","id":"a","pid":5,"text":""}', '{"type":"show","id":"a","pid":5}', 'nope'])(
+    'rejects %s', raw => expect(parseType(raw)).toBeUndefined());
+  it('rejects text over 200000 chars', () =>
+    expect(parseType(JSON.stringify({ type: 'type', id: 'a', pid: 5, text: 'x'.repeat(200_001) }))).toBeUndefined());
+  it('typedReply', () => expect(JSON.parse(typedReply('a', true))).toEqual({ type: 'typed', id: 'a', ok: true }));
 });

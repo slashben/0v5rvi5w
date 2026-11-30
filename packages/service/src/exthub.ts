@@ -38,7 +38,7 @@ export class ExtHub {
       try { m = JSON.parse(String(data)); } catch { return; }
       if (!m || typeof m !== 'object') return;
       if (m.type === 'state') this.onState(ws, m);
-      else if (m.type === 'shown' && typeof m.id === 'string') this.pending.get(m.id)?.(m.ok === true);
+      else if ((m.type === 'shown' || m.type === 'typed') && typeof m.id === 'string') this.pending.get(m.id)?.(m.ok === true);
     });
     ws.on('close', () => this.windows.delete(ws));
     ws.on('error', () => this.windows.delete(ws));
@@ -65,7 +65,8 @@ export class ExtHub {
     return this.find(pids)?.[1];
   }
 
-  show(pids: number[]): Promise<{ ok: boolean; workspaceName?: string }> {
+  /** Sends `frame` (given a fresh id) to the window owning one of `pids` and waits up to 1 s for its reply. */
+  private request(pids: number[], frame: (id: string, pid: number) => object): Promise<{ ok: boolean; workspaceName?: string }> {
     const found = this.find(pids);
     if (!found) return Promise.resolve({ ok: false });
     const [ws, info] = found;
@@ -79,8 +80,17 @@ export class ExtHub {
       };
       const timer = setTimeout(() => done(false), SHOW_TIMEOUT_MS);
       this.pending.set(id, done);
-      try { ws.send(JSON.stringify({ type: 'show', id, pid })); } catch { done(false); }
+      try { ws.send(JSON.stringify(frame(id, pid))); } catch { done(false); }
     });
+  }
+
+  show(pids: number[]): Promise<{ ok: boolean; workspaceName?: string }> {
+    return this.request(pids, (id, pid) => ({ type: 'show', id, pid }));
+  }
+
+  /** Sends raw text to the terminal owning one of `pids`; false on no window, no reply within 1 s, or ok:false. */
+  async type(pids: number[], text: string): Promise<boolean> {
+    return (await this.request(pids, (id, pid) => ({ type: 'type', id, pid, text }))).ok;
   }
 
   focusedPidSince(): { pid: number; since: number } | undefined {

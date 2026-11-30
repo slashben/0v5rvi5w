@@ -2,7 +2,7 @@
   "name": "0v5rvi5w",
   "displayName": "0v5rvi5w",
   "description": "Reports VS Code terminals to the local 0v5rvi5w dashboard and focuses them on request.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "0v5rvi5w",
   "private": true,
   "license": "MIT",

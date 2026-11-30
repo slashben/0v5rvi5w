@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { Control } from './control.js';
+import { Control, vscodeTypist } from './control.js';
 import type { RegistryEntry } from './registry.js';
 
 const entry = (over: Partial<RegistryEntry> = {}): RegistryEntry => ({
@@ -27,11 +27,9 @@ test('routes: tmux, vscode, tmux wins, none, bg is none', () => {
   expect(make({ pane: '%1', win: true }).routeOf(entry({ kind: 'bg' }))).toBe('none');
 });
 
-test('typistFor: tmux, vscode placeholder, none and unknown are handled', async () => {
+test('typistFor: tmux, vscode, none and unknown are handled', async () => {
   expect(make({ pane: '%1' }).typistFor('11')).toBeDefined();
-  const v = make({ win: true }).typistFor('11')!;
-  expect(await v.prompt('x')).toEqual({ ok: false, reason: 'VS Code typing not available' });
-  expect(await v.interrupt()).toEqual({ ok: false, reason: 'VS Code typing not available' });
+  expect(make({ win: true }).typistFor('11')).toBeDefined();
   expect(make({}).typistFor('11')).toBeUndefined();
   expect(make({}).typistFor('missing')).toBeUndefined();
 });
@@ -44,4 +42,43 @@ test('the tmux typist is bound to the session tty: a pane that changed is refuse
     run: async () => ({ stdout: '/dev/pts/8 0' }),
   });
   expect(await c.typistFor('11')!.interrupt()).toEqual({ ok: false, reason: 'tmux pane changed, try again' });
+});
+
+function fakeHub(result = true) {
+  const sent: Array<[number[], string]> = [];
+  return { sent, hub: { type: async (pids: number[], t: string) => { sent.push([pids, t]); return result; } } as any };
+}
+
+test('vscode prompt sends a bracketed paste, then carriage return', async () => {
+  const { sent, hub } = fakeHub();
+  const waits: number[] = [];
+  const r = await vscodeTypist(hub, [5, 2], async ms => { waits.push(ms); }).prompt('h\x1b[201~i\n');
+  expect(r).toEqual({ ok: true });
+  expect(sent).toEqual([[[5, 2], '\x1b[200~h[201~i\x1b[201~'], [[5, 2], '\r']]);
+  expect(waits).toEqual([150]);
+});
+
+test('vscode interrupt sends ESC', async () => {
+  const { sent, hub } = fakeHub();
+  expect(await vscodeTypist(hub, [5]).interrupt()).toEqual({ ok: true });
+  expect(sent).toEqual([[[5], '\x1b']]);
+});
+
+test('a false from the hub gives "VS Code did not respond"', async () => {
+  const { sent, hub } = fakeHub(false);
+  const t = vscodeTypist(hub, [5], async () => {});
+  expect(await t.prompt('x')).toEqual({ ok: false, reason: 'VS Code did not respond' });
+  expect(sent).toHaveLength(1);
+  expect(await t.interrupt()).toEqual({ ok: false, reason: 'VS Code did not respond' });
+});
+
+test('typistFor vscode uses the pid and its ancestors', async () => {
+  const seen: number[][] = [];
+  const c = new Control({
+    store: { entry: () => entry() } as any, panes: { paneForTty: () => undefined } as any, tmuxPath: '/bin/tmux',
+    hub: { windowForPid: () => ({}), type: async (p: number[]) => { seen.push(p); return true; } } as any,
+    ancestors: () => [5, 2], ttyOf: () => '/dev/pts/7',
+  });
+  await c.typistFor('11')!.interrupt();
+  expect(seen).toEqual([[11, 5, 2]]);
 });

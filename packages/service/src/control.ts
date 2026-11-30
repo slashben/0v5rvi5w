@@ -4,7 +4,7 @@ import type { JumpResult } from './http.js';
 import type { ancestors as Ancestors, ttyOf as TtyOf } from './proctree.js';
 import type { RegistryEntry } from './registry.js';
 import type { Store } from './store.js';
-import { tmuxTypist, type Run, type TmuxPanes } from './tmux.js';
+import { cleanPrompt, SUBMIT_DELAY_MS, tmuxTypist, type Run, type TmuxPanes } from './tmux.js';
 
 export interface Typist { prompt(text: string): Promise<JumpResult>; interrupt(): Promise<JumpResult> }
 export interface ControlDeps {
@@ -12,7 +12,23 @@ export interface ControlDeps {
   ancestors: typeof Ancestors; ttyOf: typeof TtyOf; run?: Run;
 }
 
-const NO_VSCODE: JumpResult = { ok: false, reason: 'VS Code typing not available' };
+const NO_VSCODE: JumpResult = { ok: false, reason: 'VS Code did not respond' };
+
+/** Types into a VS Code terminal through the extension: bracketed paste, then Enter; ESC for interrupt. */
+export function vscodeTypist(
+  hub: ExtHub, pids: number[], sleep: (ms: number) => Promise<void> = ms => new Promise(r => setTimeout(r, ms)),
+): Typist {
+  return {
+    async prompt(text) {
+      if (!(await hub.type(pids, '\x1b[200~' + cleanPrompt(text) + '\x1b[201~'))) return NO_VSCODE;
+      await sleep(SUBMIT_DELAY_MS);
+      return (await hub.type(pids, '\r')) ? { ok: true } : NO_VSCODE;
+    },
+    async interrupt() {
+      return (await hub.type(pids, '\x1b')) ? { ok: true } : NO_VSCODE;
+    },
+  };
+}
 
 export class Control {
   constructor(private deps: ControlDeps) {}
@@ -36,7 +52,7 @@ export class Control {
     if (route === 'tmux') {
       return tmuxTypist(this.deps.tmuxPath, this.paneOf(entry)!, this.deps.run, undefined, this.deps.ttyOf(entry.pid));
     }
-    if (route === 'vscode') return { prompt: async () => NO_VSCODE, interrupt: async () => NO_VSCODE };
+    if (route === 'vscode') return vscodeTypist(this.deps.hub, [entry.pid, ...this.deps.ancestors(entry.pid)]);
     return undefined;
   }
 }

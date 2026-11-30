@@ -26,6 +26,22 @@ export function parseShow(raw: string): ShowRequest | undefined {
   return undefined;
 }
 
+export interface TypeRequest { id: string; pid: number; text: string }
+
+/** Parses a `type` frame; text must be a string of 1..200_000 chars. */
+export function parseType(raw: string): TypeRequest | undefined {
+  try {
+    const m = JSON.parse(raw);
+    if (m && m.type === 'type' && typeof m.id === 'string' && Number.isInteger(m.pid)
+      && typeof m.text === 'string' && m.text.length >= 1 && m.text.length <= 200_000) {
+      return { id: m.id, pid: m.pid, text: m.text };
+    }
+  } catch { /* ignore */ }
+  return undefined;
+}
+
+export const typedReply = (id: string, ok: boolean) => JSON.stringify({ type: 'typed', id, ok });
+
 export const shownReply = (id: string, ok: boolean) => JSON.stringify({ type: 'shown', id, ok });
 
 /** Reconnect policy: retry after a fixed delay unless the extension is shutting down. */
