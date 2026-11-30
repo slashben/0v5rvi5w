@@ -292,3 +292,78 @@ test('answer marks the session seen', async () => {
   await pending;
   expect(spy).toHaveBeenCalledWith(KEY);
 });
+
+// --- prompt and interrupt ---
+const typist = () => ({ prompt: vi.fn(async (_t: string) => ({ ok: true })), interrupt: vi.fn(async () => ({ ok: true })) });
+async function startControl(t: ReturnType<typeof typist> | undefined) {
+  await start();
+  await new Promise(r => server.close(r));
+  server = createServer({
+    store, config: { configDir: [], port: 0, stateDir: dir } as any, staticDir: join(dir, 'static'), asks,
+    control: { typistFor: () => t },
+  });
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  port = (server.address() as AddressInfo).port;
+}
+const act = (what: 'prompt' | 'interrupt', body: unknown, headers: Record<string, string> = ctl()) =>
+  req('POST', `/api/sessions/${KEY}/${what}`, { headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+const reason = async (p: Promise<{ body: string }>) => JSON.parse((await p).body);
+
+test('prompt: bad request, empty, too long', async () => {
+  await startControl(typist());
+  expect(await reason(act('prompt', '{x'))).toEqual({ ok: false, reason: 'bad request' });
+  expect(await reason(act('prompt', { text: 5 }))).toEqual({ ok: false, reason: 'bad request' });
+  expect(await reason(act('prompt', { text: '\x1b\n' }))).toEqual({ ok: false, reason: 'empty prompt' });
+  expect(await reason(act('prompt', { text: 'x'.repeat(100_001) }))).toEqual({ ok: false, reason: 'prompt too long' });
+});
+
+test('prompt and interrupt: unknown session, no route', async () => {
+  await startControl(typist());
+  expect(JSON.parse((await req('POST', '/api/sessions/999/prompt', { headers: ctl(), body: '{"text":"a"}' })).body))
+    .toEqual({ ok: false, reason: 'session not found' });
+  expect(JSON.parse((await req('POST', '/api/sessions/999/interrupt', { headers: ctl(), body: '{}' })).body))
+    .toEqual({ ok: false, reason: 'session not found' });
+  await startControl(undefined);
+  expect(await reason(act('prompt', { text: 'a' }))).toEqual({ ok: false, reason: 'no control route for this session' });
+  expect(await reason(act('interrupt', {}))).toEqual({ ok: false, reason: 'no control route for this session' });
+});
+
+test('prompt refuses while a request is pending; interrupt needs a working session', async () => {
+  const t = typist();
+  await startControl(t);
+  expect(await reason(act('interrupt', {}))).toEqual({ ok: false, reason: 'session is not working' });
+  const pending = ask(permPayload);
+  await waitHeld();
+  expect(await reason(act('prompt', { text: 'a' }))).toEqual({ ok: false, reason: 'answer the pending request first' });
+  expect(t.prompt).not.toHaveBeenCalled();
+  asks.releaseAll();
+  await pending;
+});
+
+test('prompt success types the cleaned text and marks seen', async () => {
+  const t = typist();
+  await startControl(t);
+  const spy = vi.spyOn(store, 'markSeen');
+  expect(await reason(act('prompt', { text: 'a\x1b[201~b\r\n\n' }))).toEqual({ ok: true });
+  expect(t.prompt).toHaveBeenCalledWith('a[201~b');
+  expect(spy).toHaveBeenCalledWith(KEY);
+});
+
+test('interrupt success on a working session', async () => {
+  const t = typist();
+  await startControl(t);
+  await post({ session_id: 's-11', hook_event_name: 'UserPromptSubmit', prompt: 'go' });
+  expect(store.views()[0].state).toBe('working');
+  const spy = vi.spyOn(store, 'markSeen');
+  expect(await reason(act('interrupt', {}))).toEqual({ ok: true });
+  expect(t.interrupt).toHaveBeenCalled();
+  expect(spy).toHaveBeenCalledWith(KEY);
+});
+
+test.each(['prompt', 'interrupt'] as const)('%s is refused with 403 without control headers', async what => {
+  const t = typist();
+  await startControl(t);
+  expect((await act(what, { text: 'a' }, { 'content-type': 'application/json' })).status).toBe(403);
+  expect(t.prompt).not.toHaveBeenCalled();
+  expect(t.interrupt).not.toHaveBeenCalled();
+});

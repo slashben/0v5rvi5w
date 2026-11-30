@@ -12,3 +12,15 @@ test('comm of this process is a non-empty string', () => {
   expect(typeof c).toBe('string');
   expect(c!.length).toBeGreaterThan(0);
 });
+
+import { parseTtyNr, ttyOf } from './proctree.js';
+
+test('parseTtyNr maps pts majors to device paths and rejects the rest', () => {
+  expect(parseTtyNr(34823)).toBe('/dev/pts/7');
+  expect(parseTtyNr(0)).toBeUndefined();
+  expect(parseTtyNr(1025)).toBeUndefined();
+});
+
+test('ttyOf a missing pid is undefined', () => {
+  expect(ttyOf(2 ** 22 + 12345)).toBeUndefined();
+});

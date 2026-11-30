@@ -6,8 +6,10 @@ import { extname, join, normalize, sep } from 'node:path';
 import { holdable, type Answer, type HookPayload } from '@0v5rvi5w/core';
 import type { Asks } from './asks.js';
 import type { Config } from './config.js';
+import type { Control } from './control.js';
 import { ancestors as realAncestors, comm as realComm } from './proctree.js';
 import { logEvent } from './spool.js';
+import { cleanPrompt, MAX_PROMPT } from './tmux.js';
 import type { Store } from './store.js';
 
 export interface JumpResult { ok: boolean; reason?: string }
@@ -15,6 +17,7 @@ export interface ServerDeps {
   store: Store; config: Config; staticDir?: string;
   jump?: (key: string) => Promise<JumpResult>;
   asks?: Asks;
+  control?: Pick<Control, 'typistFor'>;
   onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
   ancestors?: (pid: number) => number[];
   comm?: (pid: number) => string | undefined;
@@ -100,6 +103,30 @@ function readBody(req: IncomingMessage): Promise<Buffer | 'too-large'> {
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(body));
+}
+
+/** Shared body of the prompt and interrupt routes; every refusal is a 200 with a reason. */
+async function typeInto(deps: ServerDeps, key: string, what: 'prompt' | 'interrupt', body: Buffer | 'too-large'): Promise<JumpResult> {
+  let b: any;
+  if (body !== 'too-large') { try { b = JSON.parse(body.toString('utf8')); } catch { b = undefined; } }
+  let text = '';
+  if (what === 'prompt') {
+    if (!b || typeof b !== 'object' || typeof b.text !== 'string') return { ok: false, reason: 'bad request' };
+    text = cleanPrompt(b.text);
+    if (text === '') return { ok: false, reason: 'empty prompt' };
+    if (text.length > MAX_PROMPT) return { ok: false, reason: 'prompt too long' };
+  }
+  const view = deps.store.views().find(v => v.key === key);
+  if (!view) return { ok: false, reason: 'session not found' };
+  if (what === 'prompt' && (view.asks.length > 0 || view.state === 'blocked')) {
+    return { ok: false, reason: 'answer the pending request first' };
+  }
+  const typist = deps.control?.typistFor(key);
+  if (!typist) return { ok: false, reason: 'no control route for this session' };
+  if (what === 'interrupt' && view.state !== 'working') return { ok: false, reason: 'session is not working' };
+  const r = what === 'prompt' ? await typist.prompt(text) : await typist.interrupt();
+  if (r.ok) deps.store.markSeen(key);
+  return r;
 }
 
 async function serveStatic(deps: ServerDeps, rawPath: string, res: http.ServerResponse): Promise<void> {
@@ -188,7 +215,7 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
     return;
   }
 
-  const m = /^\/api\/sessions\/([^/]+)\/(transcript|seen|jump|answer)$/.exec(rawPath);
+  const m = /^\/api\/sessions\/([^/]+)\/(transcript|seen|jump|answer|prompt|interrupt)$/.exec(rawPath);
   if (m) {
     let key: string;
     try { key = decodeURIComponent(m[1]); } catch { res.writeHead(404).end(); return; }
@@ -206,6 +233,10 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
       const r = deps.asks.answer(key, a);
       if (r.ok) deps.store.markSeen(key);
       return sendJson(res, 200, r);
+    }
+    if ((m[2] === 'prompt' || m[2] === 'interrupt') && method === 'POST') {
+      if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
+      return sendJson(res, 200, await typeInto(deps, key, m[2], await readBody(req)));
     }
     if (m[2] === 'jump' && method === 'POST') {
       const r: JumpResult = deps.jump ? await deps.jump(key) : { ok: false, reason: 'jump not available' };
