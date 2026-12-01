@@ -463,3 +463,18 @@ test('other early events are not kept', () => {
   s.refresh();
   expect(s.views()[0].hooked).toBe(false);
 });
+
+test('remoteUrl follows the registry bridgeSessionId', () => {
+  const s = mk();
+  entries = [entry()];
+  s.refresh();
+  expect(s.views()[0]).not.toHaveProperty('remoteUrl');
+  let fired = 0; s.onChange(() => fired++);
+  entries = [entry({ bridgeSessionId: 'session_abc123' })];
+  s.refresh();
+  expect(s.views()[0].remoteUrl).toBe('https://claude.ai/code/session_abc123');
+  expect(fired).toBe(1);
+  entries = [entry()];
+  s.refresh();
+  expect(s.views()[0]).not.toHaveProperty('remoteUrl');
+});

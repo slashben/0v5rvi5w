@@ -28,6 +28,8 @@ export interface SessionView {
   color: number;
   /** Set when another workspace on the board has the same color. */
   colorShared?: true;
+  /** claude.ai link while Remote Control is on; the registry cannot tell whether it is reconnecting. */
+  remoteUrl?: string;
 }
 export interface StoreDeps { scan(): RegistryEntry[]; seen: SeenFile; now(): number; tail?: typeof tailItems;
   asks?: (key: string) => AskView[]; control?: (entry: RegistryEntry) => ControlRoute;
@@ -268,6 +270,7 @@ export class Store {
       control: this.deps.control?.(e) ?? 'none', asks,
       ...(t.model ? { model: t.model } : {}),
       color: wc.color, ...(wc.shared ? { colorShared: true as const } : {}),
+      ...(e.bridgeSessionId ? { remoteUrl: `https://claude.ai/code/${e.bridgeSessionId}` } : {}),
       awaitingAnswer: asks.length > 0 || (t.state === 'blocked' && !(answered !== undefined && answered >= t.stateSince)),
     };
   }

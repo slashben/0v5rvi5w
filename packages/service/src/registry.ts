@@ -4,6 +4,8 @@ import { join } from 'node:path';
 export interface RegistryEntry {
   pid: number; procStart?: string; sessionId: string; cwd: string; name?: string; kind: string;
   status: string; waitingFor?: string; statusUpdatedAt: number; configDir: string;
+  /** Remote Control session id (`session_…`), only when Remote Control is on and the value is a plain id. */
+  bridgeSessionId?: string;
 }
 
 /** Returns the process start time (clock ticks), or undefined if there is no such live process. */
@@ -24,6 +26,9 @@ export function liveProcStart(stat: string): string | undefined {
 export const procStartOf: ProcStartFn = pid => {
   try { return liveProcStart(readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return undefined; }
 };
+
+/** Claude Code writes `null` when Remote Control is turned off; anything not a plain id is ignored so it can go in a URL. */
+const BRIDGE_ID = /^session_[A-Za-z0-9]+$/;
 
 const safeReaddir = (d: string) => { try { return readdirSync(d); } catch { return []; } };
 
@@ -50,6 +55,7 @@ export function scanRegistry(configDirs: string[], procStart: ProcStartFn = proc
         waitingFor: typeof j.waitingFor === 'string' ? j.waitingFor : undefined,
         statusUpdatedAt: typeof j.statusUpdatedAt === 'number' ? j.statusUpdatedAt : 0,
         configDir,
+        bridgeSessionId: typeof j.bridgeSessionId === 'string' && BRIDGE_ID.test(j.bridgeSessionId) ? j.bridgeSessionId : undefined,
       });
     }
   }

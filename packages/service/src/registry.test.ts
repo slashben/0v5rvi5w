@@ -94,3 +94,14 @@ test('transcriptPathFor rejects session ids with path characters', () => {
   expect(transcriptPathFor({ ...e, sessionId: '../p1/s-3' })).toBeUndefined();
   expect(transcriptPathFor({ ...e, sessionId: '' })).toBeUndefined();
 });
+
+test('bridgeSessionId is kept only when it is a plain session_ id', () => {
+  const ids = (v: unknown) => { put('3.json', valid({ bridgeSessionId: v })); return scanRegistry([dir], () => '77')[0].bridgeSessionId; };
+  expect(ids('session_01BNx7qgMSqayeTFYw6sc2HT')).toBe('session_01BNx7qgMSqayeTFYw6sc2HT');
+  expect(ids(null)).toBeUndefined();
+  expect(ids(undefined)).toBeUndefined();
+  expect(ids(42)).toBeUndefined();
+  expect(ids('session_x/../evil')).toBeUndefined();
+  expect(ids('https://evil.example')).toBeUndefined();
+  expect(ids('cse_01abc')).toBeUndefined();
+});
