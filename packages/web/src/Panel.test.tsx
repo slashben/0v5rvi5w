@@ -273,7 +273,19 @@ describe('Panel', () => {
       expect(screen.queryByText('Quit this session?')).toBeNull();
       expect(quitBtn()).toBeTruthy();
     });
+  
+  it('panel header links to claude.ai only while Remote Control is on', () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([]);
+    const { container, rerender } = render(<Panel view={view} now={Date.now()} onClose={() => {}} />);
+    expect(container.querySelector('a.remote-link')).toBeNull();
+    rerender(<Panel view={{ ...view, remoteUrl: 'https://claude.ai/code/session_abc' }} now={Date.now()} onClose={() => {}} />);
+    const a = container.querySelector('a.remote-link') as HTMLAnchorElement;
+    expect(a.textContent).toBe('Open on claude.ai');
+    expect(a.getAttribute('href')).toBe('https://claude.ai/code/session_abc');
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.title).toBe('Remote Control on, open on claude.ai (may be reconnecting)');
   });
+});
 
 describe('seen marking while the Sessions tab is hidden', () => {
   const done: SessionView = { ...view, state: 'done-unseen', column: 'waiting' };

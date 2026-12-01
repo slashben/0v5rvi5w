@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render } from '@testing-library/preact';
+import { cleanup, fireEvent, render } from '@testing-library/preact';
 import type { SessionView } from '@0v5rvi5w/service/store';
 
 vi.mock('./api', () => ({ markSeen: vi.fn(async () => {}), jump: vi.fn(async () => ({ ok: true })) }));
@@ -44,5 +44,24 @@ describe('Box workspace color', () => {
   it('a color shared with another workspace is marked', () => {
     const el = box({ ...view, color: 3, colorShared: true }).querySelector('.box')!;
     expect(el.classList.contains('color-shared')).toBe(true);
+  });
+});
+
+describe('Box Remote Control link', () => {
+  it('shows no Remote Control link when remoteUrl is absent', () => {
+    expect(box(view).querySelector('a.remote')).toBeNull();
+  });
+
+  it('Remote Control link opens claude.ai in a new tab without opening the box', () => {
+    const onOpen = vi.fn();
+    const { container } = render(<Box view={{ ...view, remoteUrl: 'https://claude.ai/code/session_abc' }} now={0} selected={false} onOpen={onOpen} />);
+    const a = container.querySelector('a.remote') as HTMLAnchorElement;
+    expect(a.getAttribute('href')).toBe('https://claude.ai/code/session_abc');
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(a.title).toBe('Remote Control on, open on claude.ai (may be reconnecting)');
+    expect(a.textContent).toBe('☁');
+    fireEvent.click(a);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 });

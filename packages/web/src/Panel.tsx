@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import type { PanelItem } from '@0v5rvi5w/core';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { fetchTranscript, markSeen, quitSession } from './api';
-import { boxLine, modelName } from './format';
+import { REMOTE_TITLE, boxLine, modelName } from './format';
 import { AskCard } from './AskCard';
 import { isCandidate, OUTSIDE_TITLE, toolFile } from './links';
 import { Markdown, type LinkState } from './Markdown';
@@ -141,6 +141,9 @@ export function Panel({ view, now, onClose, active = true }: { view: SessionView
           <span>
             <span class={`state state-${view.state}`}>{view.state}</span>
             {view.model && <span class="model" title={view.model}>{modelName(view.model)}</span>}
+            {view.remoteUrl && (
+              <a class="remote-link" href={view.remoteUrl} target="_blank" rel="noopener noreferrer" title={REMOTE_TITLE}>Open on claude.ai</a>
+            )}
           </span>
           {quit === 'off' && (
             <span class="panel-actions">

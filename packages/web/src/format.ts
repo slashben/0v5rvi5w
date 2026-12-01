@@ -32,3 +32,6 @@ export function boxLine(v: SessionView, now: number): string {
     case 'idle': return v.since === 0 ? 'No activity yet' : `Finished ${ago(now - v.since)} ago`;
   }
 }
+
+/** Tooltip for the claude.ai link: the registry only says Remote Control is on, not that it is connected right now. */
+export const REMOTE_TITLE = 'Remote Control on, open on claude.ai (may be reconnecting)';

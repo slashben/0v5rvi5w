@@ -1,6 +1,6 @@
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { markSeen } from './api';
-import { boxLine, modelFamily, modelName } from './format';
+import { REMOTE_TITLE, boxLine, modelFamily, modelName } from './format';
 import { useJump } from './useJump';
 
 export function Box({ view, now, selected, onOpen }: { view: SessionView; now: number; selected: boolean; onOpen: (key: string) => void }) {
@@ -21,6 +21,10 @@ export function Box({ view, now, selected, onOpen }: { view: SessionView; now: n
       <div class="box-top">
         <span class="name">{view.name}</span>
         {!view.hooked && <span class="limited" title="limited: restart session for full tracking">◌</span>}
+        {view.remoteUrl && (
+          <a class="remote" href={view.remoteUrl} target="_blank" rel="noopener noreferrer"
+            title={REMOTE_TITLE} aria-label={REMOTE_TITLE} onClick={e => e.stopPropagation()}>☁</a>
+        )}
         <button class="jump" aria-label="Jump to terminal" onClick={doJump}>↗</button>
       </div>
       <div class="folder">{view.folder}</div>
