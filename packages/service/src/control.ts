@@ -7,7 +7,10 @@ import type { Store } from './store.js';
 import { cleanPrompt, NOT_SUBMITTED, SUBMIT_DELAY_MS, tmuxTypist, type Run, type TmuxPanes } from './tmux.js';
 
 /** `stillClear` is called right before the submitting Enter; false means a dialog may have opened, so Enter is not sent. */
-export interface Typist { prompt(text: string, stillClear: () => boolean): Promise<JumpResult>; interrupt(): Promise<JumpResult> }
+export interface Typist { prompt(text: string, stillClear: () => boolean): Promise<JumpResult>; interrupt(): Promise<JumpResult>;
+  /** Clears the terminal's input line (Ctrl+C). */
+  clearInput(): Promise<JumpResult>;
+}
 export interface ControlDeps {
   store: Store; panes: TmuxPanes; tmuxPath: string; hub: ExtHub;
   ancestors: typeof Ancestors; ttyOf: typeof TtyOf; run?: Run;
@@ -15,7 +18,7 @@ export interface ControlDeps {
 
 const NO_VSCODE: JumpResult = { ok: false, reason: 'VS Code did not respond' };
 
-/** Types into a VS Code terminal through the extension: bracketed paste, then Enter; ESC for interrupt. */
+/** Types into a VS Code terminal through the extension: bracketed paste, then Enter; ESC for interrupt, Ctrl+C to clear the input. */
 export function vscodeTypist(
   hub: ExtHub, pids: number[], sleep: (ms: number) => Promise<void> = ms => new Promise(r => setTimeout(r, ms)),
 ): Typist {
@@ -28,6 +31,9 @@ export function vscodeTypist(
     },
     async interrupt() {
       return (await hub.type(pids, '\x1b')) ? { ok: true } : NO_VSCODE;
+    },
+    async clearInput() {
+      return (await hub.type(pids, '\x03')) ? { ok: true } : NO_VSCODE;
     },
   };
 }

@@ -190,3 +190,17 @@ test.skipIf(!hasTmux)('real tmux: a detached private server has the pane\'s sess
   expect(panes.paneForTty(tty)).toBe(pane);
   expect(panes.sessionForTty(tty)).toEqual({ name: 'workspace-alpha', clients: [] });
 });
+
+test('clearInput sends C-c after the pane check', async () => {
+  expect(await tmuxTypist('/bin/tmux', '%3', run, async () => {}, '/dev/pts/7').clearInput()).toEqual({ ok: true });
+  expect(calls).toEqual([DISPLAY('%3'), ['/bin/tmux', ['send-keys', '-t', '%3', 'C-c'], undefined]]);
+});
+
+test('clearInput refuses a changed pane tty and reports a failing tmux', async () => {
+  display = '/dev/pts/9 0';
+  expect(await tmuxTypist('/bin/tmux', '%3', run, async () => {}, '/dev/pts/7').clearInput())
+    .toEqual({ ok: false, reason: 'tmux pane changed, try again' });
+  expect(calls).toEqual([DISPLAY('%3')]);
+  fail = true;
+  expect(await tmuxTypist('/bin/tmux', '%3', run).clearInput()).toEqual({ ok: false, reason: 'tmux command failed' });
+});

@@ -88,6 +88,14 @@ export function tmuxTypist(
     if (inMode === '1') await run(tmuxPath, ['copy-mode', '-q', '-t', pane]);
     return undefined;
   }
+  async function key(name: string): Promise<JumpResult> {
+    try {
+      const bad = await ready();
+      if (bad) return bad;
+      await run(tmuxPath, ['send-keys', '-t', pane, name]);
+      return { ok: true };
+    } catch { return FAILED; }
+  }
   return {
     async prompt(text, stillClear) {
       const buf = `${BUFFER}-${randomBytes(6).toString('hex')}`;
@@ -107,13 +115,7 @@ export function tmuxTypist(
         return { ok: true };
       } catch { return FAILED; }
     },
-    async interrupt() {
-      try {
-        const bad = await ready();
-        if (bad) return bad;
-        await run(tmuxPath, ['send-keys', '-t', pane, 'Escape']);
-        return { ok: true };
-      } catch { return FAILED; }
-    },
+    interrupt: () => key('Escape'),
+    clearInput: () => key('C-c'),
   };
 }

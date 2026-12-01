@@ -296,7 +296,7 @@ test('answer marks the session seen', async () => {
 });
 
 // --- prompt and interrupt ---
-const typist = () => ({ prompt: vi.fn(async (_t: string, _clear: () => boolean) => ({ ok: true })), interrupt: vi.fn(async () => ({ ok: true })) });
+const typist = () => ({ prompt: vi.fn(async (_t: string, _clear: () => boolean) => ({ ok: true })), interrupt: vi.fn(async () => ({ ok: true })), clearInput: vi.fn(async () => ({ ok: true })) });
 async function startControl(t: ReturnType<typeof typist> | undefined) {
   await start();
   await new Promise(r => server.close(r));

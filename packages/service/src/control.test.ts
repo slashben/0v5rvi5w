@@ -96,3 +96,14 @@ test('typistFor vscode uses the pid and its ancestors', async () => {
   await c.typistFor('11')!.interrupt();
   expect(seen).toEqual([[11, 5, 2]]);
 });
+
+test('vscode clearInput sends Ctrl+C', async () => {
+  const { sent, hub } = fakeHub();
+  expect(await vscodeTypist(hub, [5]).clearInput()).toEqual({ ok: true });
+  expect(sent).toEqual([[[5], '\x03']]);
+});
+
+test('vscode clearInput: a false from the hub gives "VS Code did not respond"', async () => {
+  const { hub } = fakeHub(false);
+  expect(await vscodeTypist(hub, [5]).clearInput()).toEqual({ ok: false, reason: 'VS Code did not respond' });
+});
