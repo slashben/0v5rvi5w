@@ -7,6 +7,8 @@ import { AskCard } from './AskCard';
 import { isCandidate, OUTSIDE_TITLE, toolFile } from './links';
 import { Markdown, type LinkState } from './Markdown';
 import { PromptBox } from './PromptBox';
+import { Working } from './Working';
+import { useWorking } from './useWorking';
 import { captureAnchor, restoreAnchor, type Anchor } from './scrollAnchor';
 import { navigate } from './route';
 import { useFileLinks } from './useFileLinks';
@@ -118,6 +120,7 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
   // File references Claude wrote: the service says which are files of this session's folder.
   const texts = useMemo(() => items.filter(i => i.kind === 'assistant').map(i => i.text ?? ''), [items]);
   const lookup = useFileLinks(view.key, texts);
+  const working = useWorking(view, items);
   const fileLink = (candidate: string): LinkState | undefined => {
     const r = lookup(candidate);
     if (!r) return undefined;
@@ -130,7 +133,7 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items, view.state, view.line]);
+  }, [items, view.state, view.line, working.shown?.label]);
 
   const onScroll = () => {
     const el = scroller.current;
@@ -215,10 +218,11 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
             ),
         )}
         {view.state === 'blocked' && view.asks.length === 0 && <div class="item waiting-line">{boxLine(view, now)}</div>}
+        {working.shown && <Working label={working.shown.label} startedAt={working.shown.startedAt} />}
       </div>
       <div class="panel-foot">
         {view.asks.map(a => <AskCard key={a.id} sessionKey={view.key} ask={a} />)}
-        <PromptBox view={view} />
+        <PromptBox view={view} onSent={working.onSent} onInterrupt={working.onInterrupt} />
       </div>
     </aside>
   );

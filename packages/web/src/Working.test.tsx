@@ -4,7 +4,7 @@ import { act, cleanup, render, screen } from '@testing-library/preact';
 import { Working } from './Working';
 
 const T0 = new Date('2026-12-01T10:00:00Z').getTime();
-const glyph = (c: HTMLElement) => c.querySelector('.glyph')!.textContent;
+const glyph = (c: Element) => c.querySelector('.glyph')!.textContent;
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(T0); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });

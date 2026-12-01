@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import type { PanelItem } from '@0v5rvi5w/core';
 
@@ -423,5 +423,151 @@ describe('width changes', () => {
   it('without ResizeObserver the panel still renders', async () => {
     delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
     expect(await open()).toBeTruthy();
+  });
+});
+
+describe('working spinner', () => {
+  const T0 = new Date('2026-12-01T10:00:00Z').getTime();
+  const live: SessionView = { ...view, key: 'w', control: 'tmux' };
+  const status = () => screen.queryByRole('status');
+  const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+  const out = (id: string): PanelItem => ({ kind: 'output', id, at: 1, text: 'Set model to x' });
+  const draw = (v: SessionView) => <Panel view={v} now={Date.now()} onClose={() => {}} />;
+  const send = async () => {
+    fireEvent.input(screen.getByRole('textbox'), { target: { value: 'hello' } });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    await flush();
+  };
+  const stop = async () => { fireEvent.click(screen.getByLabelText('Interrupt')); await flush(); };
+  const working = { ...live, state: 'working' as const, line: 'Thinking…', since: T0, stateSince: T0 };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    vi.mocked(api.fetchTranscript).mockResolvedValue([]);
+    vi.mocked(api.sendPrompt).mockResolvedValue({ ok: true });
+    vi.mocked(api.interrupt).mockResolvedValue({ ok: true });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('shows the activity and elapsed time while working', async () => {
+    render(draw({ ...live, state: 'working', line: 'Running npm test', since: T0 - 12_000 }));
+    await flush();
+    expect(status()?.textContent).toContain('Running npm test');
+    expect(status()?.textContent).toContain('12s');
+  });
+
+  it('no spinner when idle', async () => {
+    render(draw(live));
+    await flush();
+    expect(status()).toBeNull();
+  });
+
+  it('no spinner when blocked on a question', async () => {
+    render(draw({ ...live, state: 'blocked', blockedKind: 'question', line: 'Which?', awaitingAnswer: true,
+      asks: [{ id: 'a', kind: 'question', tool: 'AskUserQuestion', summary: 'Which?', input: {}, suggestions: [], at: 1 }] }));
+    await flush();
+    expect(status()).toBeNull();
+  });
+
+  it('shows Working… right after a successful send on an idle session', async () => {
+    render(draw(live));
+    await flush();
+    await send();
+    expect(status()?.textContent).toContain('Working…');
+    expect(status()?.textContent).toContain('0s');
+  });
+
+  it('no spinner after a failed send', async () => {
+    vi.mocked(api.sendPrompt).mockResolvedValueOnce({ ok: false, reason: 'VS Code did not respond' });
+    render(draw(live));
+    await flush();
+    await send();
+    expect(status()).toBeNull();
+  });
+
+  it('a new command output entry ends the pending spinner', async () => {
+    const { rerender } = render(draw(live));
+    await flush();
+    await send();
+    vi.mocked(api.fetchTranscript).mockResolvedValue([out('o2')]);
+    rerender(draw({ ...live, rev: 2 }));
+    await flush();
+    expect(status()).toBeNull();
+  });
+
+  it('an output entry already present at send does not end it', async () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([out('o1')]);
+    const { rerender } = render(draw(live));
+    await flush();
+    await send();
+    rerender(draw({ ...live, rev: 2 }));
+    await flush();
+    expect(status()?.textContent).toContain('Working…');
+  });
+
+  it('pending hands over to working and hides when the turn ends', async () => {
+    const { rerender } = render(draw(live));
+    await flush();
+    await send();
+    rerender(draw({ ...working, line: 'Reading transcript.ts' }));
+    await flush();
+    expect(status()?.textContent).toContain('Reading transcript.ts');
+    rerender(draw({ ...live, state: 'idle', since: T0 + 1, stateSince: T0 + 1 }));
+    await flush();
+    expect(status()).toBeNull();
+  });
+
+  it('review focus 1: a prompt sent during a turn does not linger after the turn ends', async () => {
+    const { rerender } = render(draw(working));
+    await flush();
+    await send();
+    rerender(draw({ ...live, state: 'idle', since: T0 + 1, stateSince: T0 + 1 }));
+    await flush();
+    expect(status()).toBeNull();
+  });
+
+  it('hides right after a successful interrupt while still working, and comes back with the next turn', async () => {
+    const { rerender } = render(draw(working));
+    await flush();
+    await stop();
+    expect(status()).toBeNull();
+    rerender(draw({ ...live, state: 'idle', stateSince: T0 + 1 }));
+    await flush();
+    rerender(draw({ ...working, stateSince: T0 + 2 }));
+    await flush();
+    expect(status()?.textContent).toContain('Thinking…');
+  });
+
+  it('review focus 5: stays when the interrupt fails', async () => {
+    vi.mocked(api.interrupt).mockResolvedValueOnce({ ok: false, reason: 'no pane' });
+    render(draw(working));
+    await flush();
+    await stop();
+    expect(status()?.textContent).toContain('Thinking…');
+  });
+
+  it('backstop: the pending spinner goes 15 s after the send with nothing new', async () => {
+    render(draw(live));
+    await flush();
+    await send();
+    act(() => { vi.advanceTimersByTime(14_999); });
+    expect(status()).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(status()).toBeNull();
+  });
+
+  it('backstop: a new transcript entry restarts the 15 s', async () => {
+    const { rerender } = render(draw(live));
+    await flush();
+    await send();
+    act(() => { vi.advanceTimersByTime(10_000); });
+    vi.mocked(api.fetchTranscript).mockResolvedValue([{ kind: 'user', id: 'u1', at: 1, text: 'hello' }]);
+    rerender(draw({ ...live, rev: 2 }));
+    await flush();
+    act(() => { vi.advanceTimersByTime(14_999); });
+    expect(status()).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(status()).toBeNull();
   });
 });
