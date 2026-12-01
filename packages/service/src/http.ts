@@ -12,6 +12,7 @@ import type { Launcher } from './launch.js';
 import { ancestors as realAncestors, comm as realComm } from './proctree.js';
 import { logEvent } from './spool.js';
 import { cleanPrompt, MAX_PROMPT } from './tmux.js';
+import type { Quitter } from './quit.js';
 import type { SessionView, Store } from './store.js';
 
 export interface JumpResult { ok: boolean; reason?: string }
@@ -21,6 +22,8 @@ export interface ServerDeps {
   asks?: Asks;
   control?: Pick<Control, 'typistFor'>;
   commands?: Pick<Commands, 'get'>;
+  /** Ends a session by typing /quit into it. */
+  quitter?: Pick<Quitter, 'quit'>;
   /** Starts new sessions in a terminal window; without it the launch routes do not exist. */
   launcher?: Pick<Launcher, 'options' | 'launch' | 'browse'>;
   claudePath?: (pid: number) => string;
@@ -252,7 +255,7 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
     return;
   }
 
-  const m = /^\/api\/sessions\/([^/]+)\/(transcript|commands|seen|jump|answer|prompt|interrupt)$/.exec(rawPath);
+  const m = /^\/api\/sessions\/([^/]+)\/(transcript|commands|seen|jump|answer|prompt|interrupt|quit)$/.exec(rawPath);
   if (m) {
     let key: string;
     try { key = decodeURIComponent(m[1]); } catch { res.writeHead(404).end(); return; }
@@ -280,6 +283,13 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
     if ((m[2] === 'prompt' || m[2] === 'interrupt') && method === 'POST') {
       if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
       return sendJson(res, 200, await typeInto(deps, key, m[2], await readBody(req)));
+    }
+    if (m[2] === 'quit' && method === 'POST') {
+      if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
+      // Answers only when the sequence is over; it runs to the end even if the page goes away first.
+      const r: JumpResult = deps.quitter ? await deps.quitter.quit(key) : { ok: false, reason: 'no control route for this session' };
+      if (res.destroyed || res.writableEnded) return;
+      return sendJson(res, 200, r);
     }
     if (m[2] === 'jump' && method === 'POST') {
       const r: JumpResult = deps.jump ? await deps.jump(key) : { ok: false, reason: 'jump not available' };

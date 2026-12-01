@@ -15,8 +15,9 @@ import { applyHook, createServer } from './http.js';
 import { makeJump } from './jump.js';
 import { isDir, Launcher, realLaunchDeps } from './launch.js';
 import { ancestors, comm, ttyOf } from './proctree.js';
+import { processAlive, Quitter } from './quit.js';
 import { WindowCallsRaiser } from './raiser.js';
-import { scanRegistry } from './registry.js';
+import { procStartOf, scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
 import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
@@ -76,6 +77,14 @@ async function serve(): Promise<void> {
   const staticDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
   const server = createServer({
     store, config, staticDir, asks, control, commands,
+    quitter: new Quitter({
+      view: k => store.views().find(v => v.key === k),
+      entry: k => store.entry(k),
+      typistFor: k => control?.typistFor(k),
+      alive: processAlive(procStartOf),
+      sleep: ms => new Promise(r => setTimeout(r, ms)),
+      now: Date.now,
+    }),
     launcher: new Launcher({
       configDirs: config.configDirs, defaultWorkspace: config.defaultWorkspace, home: homedir(), shell: process.env.SHELL,
       node: process.execPath, cli: fileURLToPath(import.meta.url), isDir,

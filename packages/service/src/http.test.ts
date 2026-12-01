@@ -756,3 +756,46 @@ describe('launch routes', () => {
     expect((await req('POST', '/api/launch/browse', { headers: ctl(), body: '{}' })).status).toBe(404);
   });
 });
+
+describe('quit route', () => {
+  const quit = vi.fn(async (_key: string) => ({ ok: false, reason: 'already quitting' }) as { ok: boolean; reason?: string });
+  async function startQuit(withQuitter = true) {
+    quit.mockClear();
+    await start();
+    await new Promise(r => server.close(r));
+    server = createServer({ store, config: { configDirs: [], port: 0, stateDir: dir }, ...(withQuitter ? { quitter: { quit } } : {}) });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    port = (server.address() as AddressInfo).port;
+  }
+  const post = (headers: Record<string, string>) => req('POST', `/api/sessions/${KEY}/quit`, { headers, body: '{}' });
+
+  test('refuses without the control headers', async () => {
+    await startQuit();
+    expect((await post({ 'content-type': 'application/json' })).status).toBe(403);
+    expect((await post({ ...ctl(), origin: 'http://evil.example' })).status).toBe(403);
+    expect(quit).not.toHaveBeenCalled();
+  });
+
+  test("returns the quitter's result", async () => {
+    await startQuit();
+    const r = await post(ctl());
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ ok: false, reason: 'already quitting' });
+    expect(quit).toHaveBeenCalledWith(KEY);
+  });
+
+  test('without a quitter', async () => {
+    await startQuit(false);
+    expect(await reason(post(ctl()))).toEqual({ ok: false, reason: 'no control route for this session' });
+  });
+
+  test('does not mark the session seen; GET is not a quit', async () => {
+    await startQuit();
+    quit.mockResolvedValueOnce({ ok: true });
+    const spy = vi.spyOn(store, 'markSeen');
+    expect(await reason(post(ctl()))).toEqual({ ok: true });
+    expect(spy).not.toHaveBeenCalled();
+    await req('GET', `/api/sessions/${KEY}/quit`, { headers: ctl() });
+    expect(quit).toHaveBeenCalledTimes(1);
+  });
+});
