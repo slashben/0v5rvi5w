@@ -124,3 +124,18 @@ h1 { font-size: 20px; }
 button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 700; }
 button.deny { color: var(--alert); border-color: var(--alert); }
 button:disabled { opacity: 0.4; cursor: not-allowed; }
+.top-actions { display: flex; gap: 20px; align-items: center; }
+.newbtn { padding: 2px 10px; }
+.overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .7); display: flex; align-items: flex-start; justify-content: center; padding: 10vh 16px 16px; z-index: 10; }
+.dialog { width: 520px; max-width: 100%; background: var(--bg); border: 1px solid var(--fg); padding: 16px; }
+.dialog h2 { font-size: 16px; margin-bottom: 12px; }
+.dialog label { display: block; color: var(--dim); margin: 10px 0 2px; }
+.dialog input, .dialog select { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--border); font: inherit; padding: 4px 6px; }
+.dialog input:focus-visible, .dialog select:focus-visible { outline: none; border-color: var(--fg); }
+.dialog input::placeholder { color: var(--dim); opacity: .6; }
+.ns-row { display: flex; gap: 8px; }
+.ns-row input { flex: 1; min-width: 0; }
+.ns-row button { padding: 2px 10px; white-space: nowrap; }
+.dialog .failure { margin-top: 12px; overflow-wrap: anywhere; }
+.ns-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.ns-actions button { padding: 4px 14px; }

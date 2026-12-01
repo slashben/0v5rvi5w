@@ -1,6 +1,7 @@
 import type { Answer, PanelItem } from '@0v5rvi5w/core';
 import type { CommandList } from '@0v5rvi5w/service/commands';
 import type { JumpResult } from '@0v5rvi5w/service/http';
+import type { BrowseResult, LaunchOptions } from '@0v5rvi5w/service/launch';
 import type { SessionView } from '@0v5rvi5w/service/store';
 
 export function subscribe(onViews: (v: SessionView[]) => void, onStatus: (up: boolean) => void): () => void {
@@ -66,3 +67,38 @@ async function control(key: string, route: string, body: unknown): Promise<JumpR
 export const answerAsk = (key: string, a: Answer): Promise<JumpResult> => control(key, 'answer', a);
 export const sendPrompt = (key: string, text: string): Promise<JumpResult> => control(key, 'prompt', { text });
 export const interrupt = (key: string): Promise<JumpResult> => control(key, 'interrupt', {});
+
+/** POST to a route that starts a process: the service accepts it only with these headers, from its own page. */
+async function launchPost<T extends { ok: boolean }>(path: string, body: unknown): Promise<T | { ok: false; reason: string }> {
+  let r: Response;
+  try {
+    r = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-0v5rvi5w': '1' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return { ok: false, reason: 'service unreachable' };
+  }
+  try {
+    if (r.status === 200) return (await r.json()) as T;
+  } catch { /* fall through */ }
+  return { ok: false, reason: 'request refused' };
+}
+
+/** What the "New session" form offers; undefined when the service cannot be asked. */
+export async function fetchLaunchOptions(): Promise<LaunchOptions | undefined> {
+  try {
+    const r = await fetch('/api/launch/options');
+    if (!r.ok) return undefined;
+    const o = (await r.json()) as LaunchOptions;
+    return Array.isArray(o.configDirs) && Array.isArray(o.models) && Array.isArray(o.recent) ? o : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export interface LaunchRequest { configDir: string; cwd: string; model: string; name: string; extraArgs: string }
+export const launchSession = (req: LaunchRequest): Promise<JumpResult> => launchPost<JumpResult>('/api/launch', req);
+/** Opens the desktop's folder dialog on the service's machine; resolves when the user answers it. */
+export const browseFolder = (start: string): Promise<BrowseResult> => launchPost<BrowseResult>('/api/launch/browse', { start });

@@ -13,6 +13,9 @@ vi.mock('./api', () => ({
     key === 'a' ? Promise.resolve([{ kind: 'user', id: 'u', at: 1, text: 'secret-from-A' }]) : new Promise(() => {})),
   markSeen: vi.fn(async () => {}),
   jump: vi.fn(async () => ({ ok: true })),
+  fetchLaunchOptions: vi.fn(async () => undefined),
+  launchSession: vi.fn(),
+  browseFolder: vi.fn(),
 }));
 import { Board } from './Board';
 
@@ -25,5 +28,14 @@ describe('Board', () => {
     await waitFor(() => expect(screen.getByText('secret-from-A')).toBeTruthy());
     fireEvent.click(screen.getByText('beta'));
     expect(screen.queryByText('secret-from-A')).toBeNull();
+  });
+
+  it('the New session button opens the form and Cancel removes it', () => {
+    render(<Board />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'New session' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

@@ -67,6 +67,12 @@ be missed. Restart the session for full tracking.
 "group by workspace" (top right, remembered in the browser) wraps boxes in a frame per folder,
 per column. Each workspace folder always has its own stripe color. The tab title shows the Waiting count.
 
+"New session" (top right) starts a session without leaving the board: choose the Claude config folder,
+the workspace folder ("Browse…" opens the desktop's folder dialog), the model, and optionally a name and
+extra `claude` arguments. It opens a new GNOME Terminal window that runs the wrapper through your
+interactive shell, so the session has the same environment as one you typed, and its own tmux session.
+It needs `gnome-terminal`, and `zenity` for "Browse…".
+
 Jump selects the terminal tab in VS Code and raises its window. For GNOME Terminal it raises the
 window only, not the tab. Background sessions have no terminal; use `claude attach <name>`.
 

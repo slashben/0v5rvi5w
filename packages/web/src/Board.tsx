@@ -3,6 +3,7 @@ import type { Column } from '@0v5rvi5w/core';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { subscribe } from './api';
 import { Box } from './Box';
+import { NewSession } from './NewSession';
 import { grouped, ordered } from './order';
 import { Panel } from './Panel';
 
@@ -23,6 +24,7 @@ export function Board() {
   const [now, setNow] = useState(Date.now());
   const [group, setGroup] = useState(loadGroup);
   const [openKey, setOpenKey] = useState<string | undefined>();
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => subscribe(v => { setViews(v); setNow(Date.now()); }, setUp), []);
   useEffect(() => {
@@ -47,10 +49,13 @@ export function Board() {
       {!up && <div class="banner" role="alert">Service unreachable. Retrying…</div>}
       <header class="top">
         <h1>0v5rvi5w</h1>
-        <label class="toggle">
-          group by workspace
-          <button role="switch" aria-checked={group} onClick={toggle}>{group ? 'on' : 'off'}</button>
-        </label>
+        <div class="top-actions">
+          <button class="newbtn" onClick={() => setCreating(true)}>New session</button>
+          <label class="toggle">
+            group by workspace
+            <button role="switch" aria-checked={group} onClick={toggle}>{group ? 'on' : 'off'}</button>
+          </label>
+        </div>
       </header>
       <div class="main">
         <div class="board">
@@ -73,6 +78,7 @@ export function Board() {
         </div>
         {openView && <Panel key={openView.key} view={openView} now={now} onClose={() => setOpenKey(undefined)} />}
       </div>
+      {creating && <NewSession onClose={() => setCreating(false)} />}
     </div>
   );
 }
