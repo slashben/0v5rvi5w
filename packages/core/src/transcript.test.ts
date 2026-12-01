@@ -87,3 +87,19 @@ test('lastModel is the newest real model; an API error entry does not hide it', 
   expect(lastModel(items)).toEqual({ model: 'claude-opus-5-5', at: Date.parse('2026-11-30T08:00:01Z') });
   expect(lastModel([])).toBeUndefined();
 });
+
+test('compaction: the summary is hidden and the boundary becomes a marker', () => {
+  const boundary = (trigger: string) => L({type:'system', subtype:'compact_boundary', content:'Conversation compacted', isMeta:false,
+    uuid:'b1', timestamp:'2026-12-01T10:00:00Z', compactMetadata:{trigger, preTokens:1000, postTokens:100}});
+  const summary = L({type:'user', uuid:'s1', timestamp:'2026-12-01T10:00:01Z', isCompactSummary:true, isVisibleInTranscriptOnly:true,
+    message:{role:'user', content:'This session is being continued from a previous conversation that ran out of context.'}});
+  expect(parseLine(summary)).toBeNull();
+  expect(parseLine(L({type:'user', isVisibleInTranscriptOnly:true, message:{content:'x'}}))).toBeNull();
+  expect(parseLine(boundary('manual'))!.items).toEqual([{kind:'marker', id:'b1', at:Date.parse('2026-12-01T10:00:00Z'), text:'Conversation compacted'}]);
+  expect(parseLine(boundary('auto'))!.items).toMatchObject([{kind:'marker', text:'Conversation compacted automatically'}]);
+  expect(parseLine(L({type:'system', subtype:'compact_boundary', isSidechain:true, uuid:'b2', timestamp:'2026-12-01T10:00:00Z'}))).toBeNull();
+  expect(parseLine(L({type:'system', subtype:'other', uuid:'b3', timestamp:'2026-12-01T10:00:00Z'}))).toBeNull();
+  const items = assemble([boundary('auto'), summary,
+    L({type:'user', uuid:'u1', timestamp:'2026-12-01T10:00:02Z', message:{content:'next'}})]);
+  expect(items.map(i => [i.kind, i.text])).toEqual([['marker', 'Conversation compacted automatically'], ['user', 'next']]);
+});
