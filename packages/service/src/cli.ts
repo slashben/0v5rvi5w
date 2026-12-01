@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
@@ -12,6 +13,7 @@ import { Control } from './control.js';
 import { ExtHub, focusSeenDue } from './exthub.js';
 import { applyHook, createServer } from './http.js';
 import { makeJump } from './jump.js';
+import { isDir, Launcher, realLaunchDeps } from './launch.js';
 import { ancestors, comm, ttyOf } from './proctree.js';
 import { WindowCallsRaiser } from './raiser.js';
 import { scanRegistry } from './registry.js';
@@ -74,6 +76,10 @@ async function serve(): Promise<void> {
   const staticDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
   const server = createServer({
     store, config, staticDir, asks, control, commands,
+    launcher: new Launcher({
+      configDirs: config.configDirs, defaultWorkspace: config.defaultWorkspace, home: homedir(), shell: process.env.SHELL,
+      node: process.execPath, cli: fileURLToPath(import.meta.url), isDir,
+    }, realLaunchDeps(tmuxPath)),
     jump: makeJump({ store, hub, raiser: new WindowCallsRaiser(), ancestors, comm, ttyOf, panes }),
     onUpgrade: (req, socket, head) => hub.handleUpgrade(req, socket, head),
   });

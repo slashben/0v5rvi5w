@@ -8,6 +8,7 @@ import type { Asks } from './asks.js';
 import { claudePathFor, type Commands } from './commands.js';
 import type { Config } from './config.js';
 import type { Control } from './control.js';
+import type { Launcher } from './launch.js';
 import { ancestors as realAncestors, comm as realComm } from './proctree.js';
 import { logEvent } from './spool.js';
 import { cleanPrompt, MAX_PROMPT } from './tmux.js';
@@ -20,6 +21,8 @@ export interface ServerDeps {
   asks?: Asks;
   control?: Pick<Control, 'typistFor'>;
   commands?: Pick<Commands, 'get'>;
+  /** Starts new sessions in a terminal window; without it the launch routes do not exist. */
+  launcher?: Pick<Launcher, 'options' | 'launch' | 'browse'>;
   claudePath?: (pid: number) => string;
   onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
   ancestors?: (pid: number) => number[];
@@ -110,6 +113,17 @@ function readBody(req: IncomingMessage): Promise<Buffer | 'too-large'> {
     req.on('end', () => resolve(over ? 'too-large' : Buffer.concat(chunks)));
     req.on('error', reject);
   });
+}
+
+const MAX_RECENT = 10;
+/** Working folders of the known sessions, most recently changed first, without duplicates. */
+function recentFolders(views: SessionView[]): string[] {
+  const out: string[] = [];
+  for (const v of [...views].sort((a, b) => b.stateSince - a.stateSince)) {
+    if (v.cwd && !out.includes(v.cwd)) out.push(v.cwd);
+    if (out.length >= MAX_RECENT) break;
+  }
+  return out;
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
@@ -270,6 +284,25 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
     if (m[2] === 'jump' && method === 'POST') {
       const r: JumpResult = deps.jump ? await deps.jump(key) : { ok: false, reason: 'jump not available' };
       return sendJson(res, 200, r);
+    }
+  }
+  if (deps.launcher && rawPath.startsWith('/api/launch')) {
+    const launcher = deps.launcher;
+    if (method === 'GET' && rawPath === '/api/launch/options') return sendJson(res, 200, launcher.options(recentFolders(deps.store.views())));
+    if (method === 'POST' && (rawPath === '/api/launch' || rawPath === '/api/launch/browse')) {
+      // These start processes: same-origin page requests only.
+      if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
+      const raw = await readBody(req);
+      let body: unknown;
+      if (raw !== 'too-large') { try { body = JSON.parse(raw.toString('utf8')); } catch { body = undefined; } }
+      if (rawPath === '/api/launch') return sendJson(res, 200, await launcher.launch(body));
+      // The folder dialog stays open until the user answers it: close it if the page goes away first.
+      const gone = new AbortController();
+      res.on('close', () => { if (!res.writableEnded) gone.abort(); });
+      const start = body && typeof body === 'object' ? (body as { start?: unknown }).start : undefined;
+      const r = await launcher.browse(start, gone.signal);
+      if (!res.destroyed) sendJson(res, 200, r);
+      return;
     }
   }
   if (rawPath.startsWith('/api/')) { res.writeHead(404).end(); return; }

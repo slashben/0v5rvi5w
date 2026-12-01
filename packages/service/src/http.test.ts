@@ -652,3 +652,107 @@ describe('GET /api/sessions/:key/commands', () => {
     expect(JSON.parse((await req('GET', '/api/sessions/11/commands')).body)).toEqual({ commands: [], available: false });
   });
 });
+
+describe('launch routes', () => {
+  type L = NonNullable<Parameters<typeof createServer>[0]['launcher']>;
+  let calls: { launch: unknown[]; browse: unknown[]; recent: string[][]; signals: AbortSignal[] };
+  async function startLaunch(over: Partial<L> = {}, withLauncher = true) {
+    calls = { launch: [], browse: [], recent: [], signals: [] };
+    entries = [
+      entry({ pid: 11, sessionId: 's-11', cwd: '/w/old', statusUpdatedAt: 1000 }),
+      entry({ pid: 12, sessionId: 's-12', cwd: '/w/new', statusUpdatedAt: 3000 }),
+      entry({ pid: 13, sessionId: 's-13', cwd: '/w/old', statusUpdatedAt: 2000 }),
+    ];
+    store = new Store({ scan: () => entries, seen: new SeenFile(join(dir, 'seen.json')), now: () => 100_000, tail: () => [] });
+    store.refresh();
+    const launcher: L = {
+      options: recent => { calls.recent.push(recent); return { configDirs: ['/h/.claude'], models: ['opus'], defaultModel: 'opus', recent, home: '/h' }; },
+      launch: async body => { calls.launch.push(body); return { ok: false, reason: 'unknown model' }; },
+      browse: async (s, signal) => { calls.browse.push(s); calls.signals.push(signal); return { ok: true, path: '/w/x' }; },
+      ...over,
+    };
+    server = createServer({ store, config: { configDirs: [], port: 0, stateDir: dir }, ...(withLauncher ? { launcher } : {}) });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    port = (server.address() as AddressInfo).port;
+  }
+  const ctl = () => ({ origin: `http://127.0.0.1:${port}`, 'x-0v5rvi5w': '1', 'content-type': 'application/json' });
+
+  test('GET options returns the launcher options with recent folders, newest first, no duplicates', async () => {
+    await startLaunch();
+    const r = await req('GET', '/api/launch/options');
+    expect(r.status).toBe(200);
+    const views = store.views();
+    const newest = [...views].sort((a, b) => b.stateSince - a.stateSince)[0].cwd;
+    const o = JSON.parse(r.body);
+    expect(o.recent).toHaveLength(2);
+    expect(new Set(o.recent)).toEqual(new Set(['/w/old', '/w/new']));
+    expect(o.recent[0]).toBe(newest);
+    expect(o).toMatchObject({ configDirs: ['/h/.claude'], defaultModel: 'opus', home: '/h' });
+  });
+
+  test.each([
+    ['no control header', () => ({ origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' })],
+    ['no origin', () => ({ 'x-0v5rvi5w': '1', 'content-type': 'application/json' })],
+    ['other local origin', () => ({ origin: 'http://127.0.0.1:9', 'x-0v5rvi5w': '1', 'content-type': 'application/json' })],
+    ['form content type', () => ({ origin: `http://127.0.0.1:${port}`, 'x-0v5rvi5w': '1', 'content-type': 'application/x-www-form-urlencoded' })],
+  ])('POST launch and browse are refused: %s', async (_n, headers) => {
+    await startLaunch();
+    expect((await req('POST', '/api/launch', { headers: headers(), body: '{}' })).status).toBe(403);
+    expect((await req('POST', '/api/launch/browse', { headers: headers(), body: '{}' })).status).toBe(403);
+    expect(calls.launch).toHaveLength(0);
+    expect(calls.browse).toHaveLength(0);
+  });
+
+  test('POST launch hands the parsed body to the launcher and returns its result', async () => {
+    await startLaunch();
+    const body = { configDir: '/h/.claude', cwd: '/w/proj', model: 'gpt', name: '', extraArgs: '' };
+    const r = await req('POST', '/api/launch', { headers: ctl(), body: JSON.stringify(body) });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ ok: false, reason: 'unknown model' });
+    expect(calls.launch).toEqual([body]);
+  });
+
+  test('review focus 3: a body that is not JSON reaches the launcher as undefined', async () => {
+    await startLaunch();
+    await req('POST', '/api/launch', { headers: ctl(), body: '{oops' });
+    expect(calls.launch).toEqual([undefined]);
+  });
+
+  test('POST browse passes start through and returns the result', async () => {
+    await startLaunch();
+    const r = await req('POST', '/api/launch/browse', { headers: ctl(), body: JSON.stringify({ start: '/w/proj' }) });
+    expect(JSON.parse(r.body)).toEqual({ ok: true, path: '/w/x' });
+    expect(calls.browse).toEqual(['/w/proj']);
+    await req('POST', '/api/launch/browse', { headers: ctl(), body: 'junk' });
+    expect(calls.browse).toEqual(['/w/proj', undefined]);
+  });
+
+  test('closing the request while the dialog is open aborts it', async () => {
+    let aborted!: () => void;
+    const gone = new Promise<void>(r => { aborted = r; });
+    await startLaunch({
+      browse: (_s, signal) => new Promise(() => { signal.addEventListener('abort', () => aborted()); calls.signals.push(signal); }),
+    });
+    const r = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/api/launch/browse', headers: ctl() });
+    r.on('error', () => { /* destroyed below */ });
+    r.end('{}');
+    for (let i = 0; i < 100 && calls.signals.length === 0; i++) await new Promise(res => setTimeout(res, 10));
+    r.destroy();
+    await gone;
+    expect(calls.signals[0].aborted).toBe(true);
+  });
+
+  test('a finished browse does not abort its signal', async () => {
+    await startLaunch();
+    await req('POST', '/api/launch/browse', { headers: ctl(), body: '{}' });
+    await new Promise(res => setTimeout(res, 30));
+    expect(calls.signals[0].aborted).toBe(false);
+  });
+
+  test('without a launcher the routes do not exist', async () => {
+    await startLaunch({}, false);
+    expect((await req('GET', '/api/launch/options')).status).toBe(404);
+    expect((await req('POST', '/api/launch', { headers: ctl(), body: '{}' })).status).toBe(404);
+    expect((await req('POST', '/api/launch/browse', { headers: ctl(), body: '{}' })).status).toBe(404);
+  });
+});
