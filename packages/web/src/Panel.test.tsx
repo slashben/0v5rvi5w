@@ -12,6 +12,7 @@ vi.mock('./api', () => ({
   sendPrompt: vi.fn(async () => ({ ok: true })),
   fetchCommands: vi.fn(async () => ({ commands: [], available: false })),
   interrupt: vi.fn(async () => ({ ok: true })),
+  quitSession: vi.fn(async () => ({ ok: true })),
 }));
 import * as api from './api';
 import { Panel } from './Panel';
@@ -122,5 +123,126 @@ describe('Panel', () => {
     vi.mocked(api.fetchTranscript).mockResolvedValue([]);
     const { container } = render(<Panel view={view} now={0} onClose={() => {}} />);
     expect(container.querySelector('.model')).toBeNull();
+  });
+
+  describe('Quit session', () => {
+    const ctl = { ...view, control: 'tmux' as const };
+    const STILL = '/quit was sent, but the session is still running';
+    const open = (v: SessionView = ctl) => {
+      vi.mocked(api.fetchTranscript).mockResolvedValue([]);
+      vi.mocked(api.quitSession).mockReset().mockResolvedValue({ ok: true });
+      const r = render(<Panel view={v} now={0} onClose={() => {}} />);
+      return r;
+    };
+    const quitBtn = () => screen.getByText('Quit session') as HTMLButtonElement;
+
+    it('shows no Quit session button without a control route', () => {
+      open(view);
+      expect(screen.queryByText('Quit session')).toBeNull();
+      expect(screen.getByText('Jump to terminal')).toBeTruthy();
+    });
+
+    it('Quit session is disabled, with the title, while waiting for an answer', () => {
+      open({ ...ctl, state: 'blocked', awaitingAnswer: true });
+      expect(quitBtn().disabled).toBe(true);
+      expect(quitBtn().title).toBe('Answer the pending request first');
+    });
+
+    it('Quit session is enabled while an approved tool runs', () => {
+      open({ ...ctl, state: 'blocked', awaitingAnswer: false });
+      expect(quitBtn().disabled).toBe(false);
+      expect(quitBtn().title).toBe('');
+    });
+
+    it('a click asks for confirmation and sends nothing; Cancel restores the buttons', () => {
+      open();
+      fireEvent.click(quitBtn());
+      expect(screen.getByText('Quit this session?')).toBeTruthy();
+      expect(screen.queryByText('Jump to terminal')).toBeNull();
+      expect(screen.queryByText('Quit session')).toBeNull();
+      expect(api.quitSession).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('Cancel'));
+      expect(screen.queryByText('Quit this session?')).toBeNull();
+      expect(screen.getByText('Jump to terminal')).toBeTruthy();
+      expect(quitBtn()).toBeTruthy();
+      expect(api.quitSession).not.toHaveBeenCalled();
+    });
+
+    it('says a turn will be interrupted when the session is working, not when idle', () => {
+      const LINE = 'A turn is running; it will be interrupted.';
+      open();
+      fireEvent.click(quitBtn());
+      expect(screen.queryByText(LINE)).toBeNull();
+      cleanup();
+      open({ ...ctl, state: 'working' });
+      fireEvent.click(quitBtn());
+      expect(screen.getByText(LINE)).toBeTruthy();
+      cleanup();
+      open({ ...ctl, state: 'blocked', awaitingAnswer: false });
+      fireEvent.click(quitBtn());
+      expect(screen.getByText(LINE)).toBeTruthy();
+    });
+
+    it('Quit posts once and shows Quitting… with both buttons disabled', async () => {
+      open();
+      vi.mocked(api.quitSession).mockReturnValue(new Promise(() => {}));
+      fireEvent.click(quitBtn());
+      fireEvent.click(screen.getByText('Quit'));
+      await waitFor(() => expect(screen.getByText('Quitting…')).toBeTruthy());
+      expect((screen.getByText('Quit') as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByText('Cancel') as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(screen.getByText('Quit'));
+      expect(api.quitSession).toHaveBeenCalledTimes(1);
+      expect(api.quitSession).toHaveBeenCalledWith('1');
+    });
+
+    it('a refusal shows the reason and restores the buttons; it is still there after 7 s', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        open();
+        vi.mocked(api.quitSession).mockResolvedValue({ ok: false, reason: STILL });
+        fireEvent.click(quitBtn());
+        fireEvent.click(screen.getByText('Quit'));
+        await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(STILL));
+        expect(quitBtn()).toBeTruthy();
+        expect(screen.getByText('Jump to terminal')).toBeTruthy();
+        await vi.advanceTimersByTimeAsync(7000);
+        expect(screen.getByRole('alert').textContent).toBe(STILL);
+      } finally { vi.useRealTimers(); }
+    });
+
+    it('the reason is cleared by the next click on Quit session', async () => {
+      open();
+      vi.mocked(api.quitSession).mockResolvedValue({ ok: false });
+      fireEvent.click(quitBtn());
+      fireEvent.click(screen.getByText('Quit'));
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('quit failed'));
+      fireEvent.click(quitBtn());
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('unmounting while the quit is pending does not throw or warn', async () => {
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { unmount } = open();
+      let done!: (r: { ok: boolean; reason?: string }) => void;
+      vi.mocked(api.quitSession).mockReturnValue(new Promise(r => { done = r; }));
+      fireEvent.click(quitBtn());
+      fireEvent.click(screen.getByText('Quit'));
+      unmount();
+      done({ ok: false, reason: STILL });
+      await new Promise(r => setTimeout(r, 0));
+      expect(err).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('a panel for another session starts without a confirmation', () => {
+      const { rerender } = open();
+      fireEvent.click(quitBtn());
+      expect(screen.getByText('Quit this session?')).toBeTruthy();
+      const other = { ...ctl, key: '2' };
+      rerender(<Panel key={other.key} view={other} now={0} onClose={() => {}} />);
+      expect(screen.queryByText('Quit this session?')).toBeNull();
+      expect(quitBtn()).toBeTruthy();
+    });
   });
 });

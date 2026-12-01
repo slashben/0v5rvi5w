@@ -60,6 +60,10 @@ meanwhile); or when its terminal tab is active in a focused VS Code window for a
 GNOME Terminal sessions cannot be observed, so they need a click on the board. A blocked session
 leaves Waiting only when the session moves on.
 
+"Quit session" in a session's panel ends it by typing `/quit` into its terminal, after you confirm.
+A running turn is interrupted first. It is offered for sessions the dashboard can type into, and not
+while a request is waiting for your answer. A VS Code terminal tab stays open after its session ends.
+
 A small "limited" mark (a dotted circle) means the session has sent no hook events yet (for example
 it started before install), so its state comes from the registry alone and a permission prompt may
 be missed. Restart the session for full tracking.

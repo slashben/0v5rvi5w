@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { PanelItem } from '@0v5rvi5w/core';
 import type { SessionView } from '@0v5rvi5w/service/store';
-import { fetchTranscript, markSeen } from './api';
+import { fetchTranscript, markSeen, quitSession } from './api';
 import { boxLine, modelName } from './format';
 import { AskCard } from './AskCard';
 import { Markdown } from './Markdown';
@@ -33,6 +33,23 @@ export function Panel({ view, now, onClose }: { view: SessionView; now: number; 
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const { failure, run } = useJump(view.key);
+  const [quit, setQuit] = useState<'off' | 'confirm' | 'pending'>('off');
+  // Unlike a failed jump, a failed quit stays until the next action: the session is still running.
+  const [quitFailure, setQuitFailure] = useState<string | undefined>();
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+
+  // Same rule as the service: "blocked" with nothing to answer is an approved tool still running.
+  const turnRunning = view.state === 'working' || (view.state === 'blocked' && !view.awaitingAnswer);
+  const doQuit = async () => {
+    if (quit === 'pending') return;
+    setQuit('pending');
+    const r = await quitSession(view.key);
+    // On success the session leaves the board and this panel is usually gone already.
+    if (!mounted.current) return;
+    setQuit('off');
+    if (!r.ok) setQuitFailure(r.reason ?? 'quit failed');
+  };
 
   useEffect(() => {
     let live = true;
@@ -84,9 +101,33 @@ export function Panel({ view, now, onClose }: { view: SessionView; now: number; 
             <span class={`state state-${view.state}`}>{view.state}</span>
             {view.model && <span class="model" title={view.model}>{modelName(view.model)}</span>}
           </span>
-          <button class="jumpbtn" onClick={() => void run()}>Jump to terminal</button>
+          {quit === 'off' && (
+            <span class="panel-actions">
+              {view.control !== 'none' && (
+                <button
+                  class="quitbtn" disabled={view.awaitingAnswer}
+                  title={view.awaitingAnswer ? 'Answer the pending request first' : undefined}
+                  onClick={() => { setQuitFailure(undefined); setQuit('confirm'); }}
+                >Quit session</button>
+              )}
+              <button class="jumpbtn" onClick={() => { setQuitFailure(undefined); void run(); }}>Jump to terminal</button>
+            </span>
+          )}
         </div>
+        {quit !== 'off' && (
+          <div class="quit-confirm">
+            <div>
+              <div>{quit === 'pending' ? 'Quitting…' : 'Quit this session?'}</div>
+              {quit === 'confirm' && turnRunning && <div class="dim">A turn is running; it will be interrupted.</div>}
+            </div>
+            <span class="panel-actions">
+              <button disabled={quit === 'pending'} onClick={() => setQuit('off')}>Cancel</button>
+              <button class="deny" disabled={quit === 'pending'} onClick={() => void doQuit()}>Quit</button>
+            </span>
+          </div>
+        )}
         {failure && <div class="failure">{failure}</div>}
+        {quitFailure && <div class="failure" role="alert">{quitFailure}</div>}
       </header>
       <div class="panel-body" ref={scroller} onScroll={onScroll}>
         {error && <div class="item dim">Could not load transcript.</div>}
