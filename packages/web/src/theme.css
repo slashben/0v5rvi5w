@@ -203,3 +203,12 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .hljs-deletion { color: #ff9a9a; }
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: 700; }
+
+/* File links in the chat */
+button.frame-label, button.cwd { display: block; background: none; border: 0; padding: 0; font: inherit; text-align: left; cursor: pointer; }
+button.frame-label:hover, button.cwd:hover { color: var(--fg); text-decoration: underline; }
+.tool-top { display: flex; gap: 10px; align-items: baseline; }
+.tool-top .toolline { width: auto; flex: 1; min-width: 0; }
+.file-link { color: inherit; text-decoration: underline dotted; cursor: pointer; }
+.file-link:hover { text-decoration: underline; }
+.tool-top .file-link, .tool-top .disabled-link { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

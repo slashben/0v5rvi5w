@@ -13,9 +13,11 @@ vi.mock('./api', () => ({
   fetchCommands: vi.fn(async () => ({ commands: [], available: false })),
   interrupt: vi.fn(async () => ({ ok: true })),
   quitSession: vi.fn(async () => ({ ok: true })),
+  resolveFiles: vi.fn(async (_key: string, c: string[]) => c.map(() => null)),
 }));
 import * as api from './api';
 import { Panel } from './Panel';
+import { formatHash, parseHash } from './route';
 
 const view: SessionView = {
   key: '1', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'idle', column: 'idle',
@@ -266,4 +268,67 @@ describe('seen marking while the Sessions tab is hidden', () => {
     expect(api.markSeen).toHaveBeenCalledTimes(1);
   });
 });
+});
+
+describe('file links', () => {
+  const v: SessionView = { ...view, key: 'links', cwd: '/w/repo' };
+  const open = () => render(<Panel view={v} now={0} onClose={() => {}} />);
+  afterEach(() => { history.replaceState(null, '', '#/'); });
+
+  it('a file reference in Claude\'s text becomes a link once the service confirms it', async () => {
+    let answer!: (r: unknown) => void;
+    vi.mocked(api.resolveFiles).mockImplementationOnce(() => new Promise(res => { answer = res; }) as never);
+    vi.mocked(api.fetchTranscript).mockResolvedValue([
+      { kind: 'user', id: 'u', at: 1, text: 'look at `src/a.ts:12`' },
+      { kind: 'assistant', id: 'a', at: 2, text: 'See `src/a.ts:12`, `/etc/hosts` and `nope.ts`.' },
+    ]);
+    const { container } = open();
+    await waitFor(() => expect(api.resolveFiles).toHaveBeenCalledWith('links', ['src/a.ts:12', '/etc/hosts', 'nope.ts']));
+    expect(container.querySelector('a.file-link')).toBeNull();
+    answer([{ kind: 'file', path: 'src/a.ts', line: 12 }, { kind: 'outside' }, null]);
+    await waitFor(() => expect(container.querySelector('a.file-link')).toBeTruthy());
+    expect(container.querySelectorAll('a.file-link')).toHaveLength(1);
+    const off = container.querySelector('.disabled-link')!;
+    expect(off.textContent).toBe('/etc/hosts');
+    expect(off.getAttribute('title')).toBe("Outside this session's workspace");
+    const n = history.length;
+    fireEvent.click(container.querySelector('a.file-link')!);
+    expect(location.hash).toBe(formatHash({ tab: 'workspaces', root: '/w/repo', path: 'src/a.ts', line: 12 }));
+    expect(history.length).toBe(n + 1);
+  });
+
+  it('a folder reference opens the tree at that folder', async () => {
+    vi.mocked(api.resolveFiles).mockResolvedValueOnce([{ kind: 'dir', path: 'packages/web' }]);
+    vi.mocked(api.fetchTranscript).mockResolvedValue([{ kind: 'assistant', id: 'a', at: 2, text: 'In `packages/web/`.' }]);
+    const { container } = open();
+    await waitFor(() => expect(container.querySelector('a.file-link')).toBeTruthy());
+    fireEvent.click(container.querySelector('a.file-link')!);
+    expect(parseHash(location.hash)).toEqual({ tab: 'workspaces', root: '/w/repo', dir: 'packages/web' });
+  });
+
+  it('a file tool line links its file without toggling the detail', async () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([
+      { kind: 'tool', id: 't1', at: 1, tool: { name: 'Read', summary: 'Reading a.ts', input: { file_path: '/w/repo/src/a.ts' } } },
+      { kind: 'tool', id: 't2', at: 2, tool: { name: 'Edit', summary: 'Editing hosts', input: { file_path: '/etc/hosts' } } },
+      { kind: 'tool', id: 't3', at: 3, tool: { name: 'Bash', summary: 'ls', input: { command: 'ls' } } },
+    ]);
+    const { container } = open();
+    const link = await screen.findByRole('link', { name: 'a.ts' });
+    fireEvent.click(link);
+    expect(parseHash(location.hash)).toEqual({ tab: 'workspaces', root: '/w/repo', path: 'src/a.ts' });
+    expect(container.querySelector('.tooldetail')).toBeNull();
+    const off = container.querySelector('.item.tool .disabled-link')!;
+    expect(off.textContent).toBe('hosts');
+    expect(off.getAttribute('title')).toBe("Outside this session's workspace");
+    expect(container.querySelectorAll('.item.tool a, .item.tool .disabled-link')).toHaveLength(2);
+    fireEvent.click(screen.getByText('▸ Read: Reading a.ts'));
+    expect(container.querySelector('.tooldetail')).toBeTruthy();
+  });
+
+  it('the folder path opens the workspace', async () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([]);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: '/w/repo' }));
+    expect(parseHash(location.hash)).toEqual({ tab: 'workspaces', root: '/w/repo' });
+  });
 });

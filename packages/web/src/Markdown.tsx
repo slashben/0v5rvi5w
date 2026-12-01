@@ -20,7 +20,7 @@ export function safeHref(href: string): string | null {
 
 /** What a caller makes of a link or code span that is not a web address: a link into the dashboard, a disabled one, or nothing. */
 export type LinkState = { state: 'link'; onClick: () => void; title?: string } | { state: 'disabled'; title: string };
-interface Ctx { fileLink?: (href: string) => LinkState | undefined }
+interface Ctx { fileLink?: (href: string) => LinkState | undefined; codeLink?: (span: string) => LinkState | undefined }
 
 function local(s: LinkState, children: ComponentChildren) {
   if (s.state === 'disabled') return <span class="disabled-link" title={s.title}>{children}</span>;
@@ -43,7 +43,10 @@ function inline(ctx: Ctx, tokens: Token[] | undefined): ComponentChildren {
       case 'strong': return <strong>{inline(ctx, t.tokens)}</strong>;
       case 'em': return <em>{inline(ctx, t.tokens)}</em>;
       case 'del': return <del>{inline(ctx, t.tokens)}</del>;
-      case 'codespan': return <code>{t.text}</code>;
+      case 'codespan': {
+        const s = ctx.codeLink?.(t.text);
+        return s ? local(s, <code>{t.text}</code>) : <code>{t.text}</code>;
+      }
       case 'br': return <br />;
       case 'link': return link(ctx, t.href, t.title, inline(ctx, t.tokens), t.raw);
       // Images are not fetched: loading them would call out to whatever host the transcript names.
@@ -106,11 +109,13 @@ export interface MarkdownProps {
   text: string;
   /** Asked for every link that is not http, https or mailto. */
   fileLink?: Ctx['fileLink'];
+  /** Asked for every inline code span (never for a fenced block). */
+  codeLink?: Ctx['codeLink'];
   /** A single newline is a line break (chat text). Off for a Markdown file, where it is not. */
   breaks?: boolean;
 }
 
-export function Markdown({ text, fileLink, breaks = true }: MarkdownProps) {
+export function Markdown({ text, fileLink, codeLink, breaks = true }: MarkdownProps) {
   const tokens = useMemo(() => {
     try {
       return marked.lexer(text, { gfm: true, breaks });
@@ -119,5 +124,5 @@ export function Markdown({ text, fileLink, breaks = true }: MarkdownProps) {
     }
   }, [text, breaks]);
   if (!tokens) return <div class="text">{text}</div>;
-  return <div class="text md">{blocks({ fileLink }, tokens)}</div>;
+  return <div class="text md">{blocks({ fileLink, codeLink }, tokens)}</div>;
 }

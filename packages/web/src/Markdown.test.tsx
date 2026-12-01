@@ -97,3 +97,28 @@ describe('file links', () => {
     expect(new Set(seen)).toEqual(new Set(['docs/a.md']));
   });
 });
+
+describe('code span links', () => {
+  it('wraps a code span the caller recognises, and leaves the others', () => {
+    const onClick = vi.fn();
+    const asked: string[] = [];
+    const codeLink = (span: string) => {
+      asked.push(span);
+      if (span === 'a.ts') return { state: 'link' as const, onClick };
+      if (span === 'out.ts') return { state: 'disabled' as const, title: 'why' };
+      return undefined;
+    };
+    const { container } = render(<Markdown text={'`a.ts` `out.ts` `plain`\n\n```\na.ts\n```\n'} codeLink={codeLink} />);
+    const a = container.querySelector('a.file-link')!;
+    expect(a.querySelector('code')!.textContent).toBe('a.ts');
+    fireEvent.click(a);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    const off = container.querySelector('.disabled-link')!;
+    expect(off.getAttribute('title')).toBe('why');
+    expect(off.querySelector('code')!.textContent).toBe('out.ts');
+    const plain = [...container.querySelectorAll('code')].find(c => c.textContent === 'plain')!;
+    expect(plain.closest('a')).toBeNull();
+    expect(asked).toEqual(['a.ts', 'out.ts', 'plain']);
+    expect(container.querySelector('pre a')).toBeNull();
+  });
+});

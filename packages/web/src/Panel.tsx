@@ -1,22 +1,34 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PanelItem } from '@0v5rvi5w/core';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { fetchTranscript, markSeen, quitSession } from './api';
 import { boxLine, modelName } from './format';
 import { AskCard } from './AskCard';
-import { Markdown } from './Markdown';
+import { isCandidate, OUTSIDE_TITLE, toolFile } from './links';
+import { Markdown, type LinkState } from './Markdown';
 import { PromptBox } from './PromptBox';
+import { navigate } from './route';
+import { useFileLinks } from './useFileLinks';
 import { useJump } from './useJump';
 
-function ToolLine({ item }: { item: PanelItem }) {
+function ToolLine({ item, cwd }: { item: PanelItem; cwd: string }) {
   const [open, setOpen] = useState(false);
   const t = item.tool;
   if (!t) return null;
+  const file = toolFile(t, cwd);
   return (
     <div class="item tool">
-      <button class="toolline" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {`▸ ${t.name}: ${t.summary}`}
-      </button>
+      <div class="tool-top">
+        <button class="toolline" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {`▸ ${t.name}: ${t.summary}`}
+        </button>
+        {file && (file.path !== undefined
+          ? <a
+              href="#" class="file-link" title="Open in Workspaces"
+              onClick={e => { e.preventDefault(); navigate({ tab: 'workspaces', root: cwd, path: file.path }); }}
+            >{file.name}</a>
+          : <span class="disabled-link" title={OUTSIDE_TITLE}>{file.name}</span>)}
+      </div>
       {open && (
         <div class="tooldetail">
           <pre>{JSON.stringify(t.input, null, 2)}</pre>
@@ -79,6 +91,18 @@ export function Panel({ view, now, onClose, active = true }: { view: SessionView
     };
   }, [view.key, view.state, active]);
 
+  // File references Claude wrote: the service says which are files of this session's folder.
+  const texts = useMemo(() => items.filter(i => i.kind === 'assistant').map(i => i.text ?? ''), [items]);
+  const lookup = useFileLinks(view.key, texts);
+  const fileLink = (candidate: string): LinkState | undefined => {
+    const r = lookup(candidate);
+    if (!r) return undefined;
+    if (r.kind === 'outside') return { state: 'disabled', title: OUTSIDE_TITLE };
+    const to = r.kind === 'dir' ? { dir: r.path } : { path: r.path, line: r.line, endLine: r.endLine };
+    return { state: 'link', title: 'Open in Workspaces', onClick: () => navigate({ tab: 'workspaces', root: view.cwd, ...to }) };
+  };
+  const codeLink = (span: string): LinkState | undefined => (isCandidate(span) ? fileLink(span) : undefined);
+
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
@@ -96,7 +120,7 @@ export function Panel({ view, now, onClose, active = true }: { view: SessionView
           <h2>{view.name}</h2>
           <button class="close" aria-label="Close panel" onClick={onClose}>×</button>
         </div>
-        <div class="cwd">{view.cwd}</div>
+        <button class="cwd" title="Open in Workspaces" onClick={() => navigate({ tab: 'workspaces', root: view.cwd })}>{view.cwd}</button>
         <div class="panel-meta">
           <span>
             <span class={`state state-${view.state}`}>{view.state}</span>
@@ -134,11 +158,11 @@ export function Panel({ view, now, onClose, active = true }: { view: SessionView
         {error && <div class="item dim">Could not load transcript.</div>}
         {items.map(i =>
           i.kind === 'tool'
-            ? <ToolLine key={i.id} item={i} />
+            ? <ToolLine key={i.id} item={i} cwd={view.cwd} />
             : (
               <div key={i.id} class={`item ${i.kind}`}>
                 <span class="who">{i.kind === 'user' ? 'you' : i.kind === 'output' ? 'output' : 'claude'}</span>
-                {i.kind === 'assistant' ? <Markdown text={i.text ?? ''} /> : <div class="text">{i.text}</div>}
+                {i.kind === 'assistant' ? <Markdown text={i.text ?? ''} fileLink={fileLink} codeLink={codeLink} /> : <div class="text">{i.text}</div>}
               </div>
             ),
         )}

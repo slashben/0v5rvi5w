@@ -90,7 +90,7 @@ export function Board() {
                 {group
                   ? grouped(views, c.id).map(g => (
                       <div class="frame" key={g.cwd}>
-                        <div class="frame-label" title={g.cwd}>{g.folder}</div>
+                        <button class="frame-label" title={g.cwd} onClick={() => navigate({ tab: 'workspaces', root: g.cwd })}>{g.folder}</button>
                         {g.items.map(box)}
                       </div>
                     ))

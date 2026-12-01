@@ -16,6 +16,7 @@ vi.mock('./api', () => ({
   fetchLaunchOptions: vi.fn(async () => undefined),
   launchSession: vi.fn(),
   browseFolder: vi.fn(),
+  resolveFiles: vi.fn(async (_key: string, c: string[]) => c.map(() => null)),
 }));
 import { Board } from './Board';
 import { navigate } from './route';
@@ -38,6 +39,13 @@ describe('Board', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a workspace label on the grouped board opens that workspace', () => {
+    render(<Board />);
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(screen.getByRole('button', { name: 'alpha-dir' }));
+    expect(location.hash).toBe('#/workspaces?root=%2Fw%2Falpha');
   });
 
   describe('tabs', () => {

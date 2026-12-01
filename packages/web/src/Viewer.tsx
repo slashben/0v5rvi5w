@@ -3,6 +3,7 @@ import type { ChangeStatus, DiffView, FileView } from '@0v5rvi5w/service/workspa
 import { fetchDiff, fetchFile } from './api';
 import { Diff } from './Diff';
 import { highlightLines } from './highlight';
+import { OUTSIDE_TITLE } from './links';
 import { Markdown, type LinkState } from './Markdown';
 import { navigate } from './route';
 
@@ -15,7 +16,6 @@ export interface ViewerProps {
   refresh: number; onRefresh: () => void;
 }
 
-export const OUTSIDE_TITLE = "Outside this session's workspace";
 const isMarkdown = (path: string): boolean => /\.(md|markdown)$/i.test(path);
 const megabytes = (n: number): string => (n / 1_048_576).toFixed(1);
 
