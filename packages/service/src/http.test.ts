@@ -799,3 +799,151 @@ describe('quit route', () => {
     expect(quit).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('workspace routes', () => {
+  const ws = {
+    git: vi.fn(async (_root: string) => ({ repo: false }) as const),
+    tree: vi.fn(async (_root: string, _dir: string, _all: boolean) => ({ entries: [{ name: 'a', type: 'file' as const }], more: 0 }) as { entries: { name: string; type: 'file' | 'dir' }[]; more: number } | undefined),
+    file: vi.fn((_root: string, _path: string) => ({ kind: 'text', text: '<script>x</script>', size: 17 }) as const),
+    diff: vi.fn(async (_root: string, _path: string) => ({ diff: '@@', truncated: false })),
+    resolve: vi.fn(async (_root: string, c: string[]) => c.map(() => null)),
+  };
+  async function startWs(workspaces: unknown = ws) {
+    for (const f of Object.values(ws)) f.mockClear();
+    await start();
+    await new Promise(r => server.close(r));
+    server = createServer({ store, config: { configDirs: [], port: 0, stateDir: dir }, ...(workspaces ? { workspaces: workspaces as typeof ws } : {}) });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    port = (server.address() as AddressInfo).port;
+  }
+  const H = { 'x-0v5rvi5w': '1' };
+  const get = (path: string, headers: Record<string, string> = H) =>
+    new Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path, headers }, res => {
+        let b = ''; res.on('data', c => (b += c)); res.on('end', () => resolve({ status: res.statusCode!, body: b, headers: res.headers }));
+      }).on('error', reject);
+    });
+  const ROOT = encodeURIComponent('/w/proj');
+  const GETS = [`/api/workspaces/git?root=${ROOT}`, `/api/workspaces/tree?root=${ROOT}`, `/api/workspaces/file?root=${ROOT}&path=a`, `/api/workspaces/diff?root=${ROOT}&path=a`];
+  const called = () => Object.values(ws).some(f => f.mock.calls.length > 0);
+
+  test('refuse a request without the header', async () => {
+    await startWs();
+    for (const p of GETS) expect((await get(p, {})).status).toBe(403);
+    for (const p of GETS) expect((await get(p, { 'x-0v5rvi5w': '0' })).status).toBe(403);
+    expect(called()).toBe(false);
+  });
+
+  test('refuse a non-local host', async () => {
+    await startWs();
+    for (const p of GETS) expect((await get(p, { ...H, host: 'evil.example' })).status).toBe(403);
+    expect(called()).toBe(false);
+  });
+
+  test('accept only the exact folder of a running session', async () => {
+    await startWs();
+    for (const root of ['/w', '/w/proj/', '/w/proj/sub', '/w/pro', '']) {
+      for (const what of ['git', 'tree', 'file', 'diff']) {
+        expect((await get(`/api/workspaces/${what}?root=${encodeURIComponent(root)}&path=a`)).status).toBe(404);
+      }
+    }
+    expect((await get('/api/workspaces/git')).status).toBe(404);
+    expect(called()).toBe(false);
+    entries = [];
+    store.refresh();
+    expect((await get(GETS[0])).status).toBe(404);
+  });
+
+  test('git summary', async () => {
+    await startWs();
+    const r = await get(GETS[0]);
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ repo: false });
+    expect(ws.git).toHaveBeenCalledWith('/w/proj');
+  });
+
+  test('tree decodes the folder and the all flag', async () => {
+    await startWs();
+    await get(`/api/workspaces/tree?root=${ROOT}&dir=a%20b%23c%26d&all=1`);
+    expect(ws.tree).toHaveBeenLastCalledWith('/w/proj', 'a b#c&d', true);
+    const r = await get(`/api/workspaces/tree?root=${ROOT}`);
+    expect(ws.tree).toHaveBeenLastCalledWith('/w/proj', '', false);
+    expect(JSON.parse(r.body)).toEqual({ entries: [{ name: 'a', type: 'file' }], more: 0 });
+    ws.tree.mockResolvedValueOnce(undefined);
+    expect((await get(`/api/workspaces/tree?root=${ROOT}&dir=nope`)).status).toBe(404);
+  });
+
+  test('file and diff are JSON that a browser will not sniff', async () => {
+    await startWs();
+    const f = await get(`/api/workspaces/file?root=${ROOT}&path=${encodeURIComponent('src/ü #?&%.ts')}`);
+    expect(ws.file).toHaveBeenCalledWith('/w/proj', 'src/ü #?&%.ts');
+    expect(f.headers['content-type']).toBe('application/json');
+    expect(f.headers['x-content-type-options']).toBe('nosniff');
+    expect(JSON.parse(f.body)).toEqual({ kind: 'text', text: '<script>x</script>', size: 17 });
+    const d = await get(`/api/workspaces/diff?root=${ROOT}&path=a.ts`);
+    expect(ws.diff).toHaveBeenCalledWith('/w/proj', 'a.ts');
+    expect(d.headers['x-content-type-options']).toBe('nosniff');
+    expect(JSON.parse(d.body)).toEqual({ diff: '@@', truncated: false });
+  });
+
+  test('other methods and unknown names are not routes', async () => {
+    await startWs();
+    expect((await req('POST', `/api/workspaces/file?root=${ROOT}&path=a`, { headers: ctl(), body: '{}' })).status).toBe(404);
+    expect((await get(`/api/workspaces/nope?root=${ROOT}`)).status).toBe(404);
+    expect(called()).toBe(false);
+  });
+
+  const resolve = (body: unknown, headers: Record<string, string> = ctl(), key = KEY) =>
+    req('POST', `/api/sessions/${key}/resolve`, { headers, body: JSON.stringify(body) });
+
+  test('resolve needs the control headers', async () => {
+    await startWs();
+    expect((await resolve({ candidates: ['a'] }, { 'content-type': 'application/json' })).status).toBe(403);
+    expect((await resolve({ candidates: ['a'] }, { ...ctl(), origin: 'http://evil.example' })).status).toBe(403);
+    expect(ws.resolve).not.toHaveBeenCalled();
+  });
+
+  test('resolve validates the body', async () => {
+    await startWs();
+    expect((await resolve({ candidates: ['a'] }, ctl(), 'nope')).status).toBe(404);
+    for (const bad of [{}, { candidates: 'a' }, { candidates: [1] }, { candidates: Array(51).fill('a') }, { candidates: ['a'.repeat(501)] }]) {
+      expect((await resolve(bad)).status).toBe(400);
+    }
+    expect((await req('POST', `/api/sessions/${KEY}/resolve`, { headers: ctl(), body: 'not json' })).status).toBe(400);
+    expect(ws.resolve).not.toHaveBeenCalled();
+  });
+
+  test("resolve answers for the session's folder", async () => {
+    await startWs();
+    ws.resolve.mockResolvedValueOnce([{ kind: 'file', path: 'a.ts', line: 3 }, null] as never);
+    const r = await resolve({ candidates: ['a.ts:3', 'x'.repeat(500)] });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ results: [{ kind: 'file', path: 'a.ts', line: 3 }, null] });
+    expect(ws.resolve).toHaveBeenCalledWith('/w/proj', ['a.ts:3', 'x'.repeat(500)]);
+    expect((await resolve({ candidates: Array(50).fill('a') })).status).toBe(200);
+  });
+
+  test('without the dependency the routes do not exist', async () => {
+    await startWs(null);
+    for (const p of GETS) expect((await get(p)).status).toBe(404);
+    expect((await resolve({ candidates: ['a'] })).status).toBe(404);
+  });
+
+  test('a real Workspaces reads a file below a session folder and nothing above it', async () => {
+    const { Workspaces } = await import('./workspaces.js');
+    const { Git } = await import('./git.js');
+    const folder = join(dir, 'proj');
+    mkdirSync(join(folder, 'src'), { recursive: true });
+    writeFileSync(join(folder, 'src', 'a.ts'), 'const a = 1;\n');
+    writeFileSync(join(dir, 'secret'), 's');
+    await startWs(new Workspaces(new Git(async () => { throw new Error('no git'); })));
+    entries = [entry({ cwd: folder })];
+    store.refresh();
+    const root = encodeURIComponent(folder);
+    expect(JSON.parse((await get(`/api/workspaces/file?root=${root}&path=src%2Fa.ts`)).body)).toEqual({ kind: 'text', text: 'const a = 1;\n', size: 13 });
+    expect(JSON.parse((await get(`/api/workspaces/file?root=${root}&path=..%2Fsecret`)).body)).toEqual({ kind: 'error', reason: 'File not found' });
+    expect(JSON.parse((await get(`/api/workspaces/tree?root=${root}`)).body)).toEqual({ entries: [{ name: 'src', type: 'dir' }], more: 0 });
+    expect(JSON.parse((await get(`/api/workspaces/git?root=${root}`)).body)).toEqual({ repo: false });
+    expect(JSON.parse((await get(`/api/workspaces/diff?root=${root}&path=src%2Fa.ts`)).body)).toEqual({ kind: 'error', reason: 'File not found' });
+  });
+});

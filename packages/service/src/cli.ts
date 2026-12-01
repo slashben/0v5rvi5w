@@ -11,6 +11,7 @@ import { reconcileAsks } from './asktick.js';
 import { Commands } from './commands.js';
 import { Control } from './control.js';
 import { ExtHub, focusSeenDue } from './exthub.js';
+import { Git, realGitRun } from './git.js';
 import { applyHook, createServer } from './http.js';
 import { makeJump } from './jump.js';
 import { isDir, Launcher, realLaunchDeps } from './launch.js';
@@ -23,6 +24,7 @@ import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
 import { sessionFocused } from './terminal.js';
 import { TmuxPanes } from './tmux.js';
+import { Workspaces } from './workspaces.js';
 import { findOnPath, planWrap, shouldWrap } from './wrap.js';
 
 async function serve(): Promise<void> {
@@ -85,6 +87,7 @@ async function serve(): Promise<void> {
       sleep: ms => new Promise(r => setTimeout(r, ms)),
       now: Date.now,
     }),
+    workspaces: new Workspaces(new Git(realGitRun(findOnPath('git') ?? 'git'))),
     launcher: new Launcher({
       configDirs: config.configDirs, defaultWorkspace: config.defaultWorkspace, home: homedir(), shell: process.env.SHELL,
       node: process.execPath, cli: fileURLToPath(import.meta.url), isDir,

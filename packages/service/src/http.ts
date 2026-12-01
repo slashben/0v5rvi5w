@@ -13,6 +13,8 @@ import { ancestors as realAncestors, comm as realComm } from './proctree.js';
 import { logEvent } from './spool.js';
 import { cleanPrompt, MAX_PROMPT } from './tmux.js';
 import type { Quitter } from './quit.js';
+import { MAX_CANDIDATE_LENGTH, MAX_CANDIDATES } from './resolve.js';
+import type { Workspaces } from './workspaces.js';
 import type { SessionView, Store } from './store.js';
 
 export interface JumpResult { ok: boolean; reason?: string }
@@ -24,6 +26,8 @@ export interface ServerDeps {
   commands?: Pick<Commands, 'get'>;
   /** Ends a session by typing /quit into it. */
   quitter?: Pick<Quitter, 'quit'>;
+  /** Read-only access to the folders of running sessions; without it the workspace routes do not exist. */
+  workspaces?: Pick<Workspaces, 'git' | 'tree' | 'file' | 'diff' | 'resolve'>;
   /** Starts new sessions in a terminal window; without it the launch routes do not exist. */
   launcher?: Pick<Launcher, 'options' | 'launch' | 'browse'>;
   claudePath?: (pid: number) => string;
@@ -129,8 +133,8 @@ function recentFolders(views: SessionView[]): string[] {
   return out;
 }
 
-function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'content-type': 'application/json' });
+function sendJson(res: http.ServerResponse, status: number, body: unknown, nosniff = false): void {
+  res.writeHead(status, { 'content-type': 'application/json', ...(nosniff ? { 'x-content-type-options': 'nosniff' } : {}) });
   res.end(JSON.stringify(body));
 }
 
@@ -255,7 +259,7 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
     return;
   }
 
-  const m = /^\/api\/sessions\/([^/]+)\/(transcript|commands|seen|jump|answer|prompt|interrupt|quit)$/.exec(rawPath);
+  const m = /^\/api\/sessions\/([^/]+)\/(transcript|commands|seen|jump|answer|prompt|interrupt|quit|resolve)$/.exec(rawPath);
   if (m) {
     let key: string;
     try { key = decodeURIComponent(m[1]); } catch { res.writeHead(404).end(); return; }
@@ -291,6 +295,19 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
       if (res.destroyed || res.writableEnded) return;
       return sendJson(res, 200, r);
     }
+    if (m[2] === 'resolve' && method === 'POST' && deps.workspaces) {
+      if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
+      const e = deps.store.entry(key);
+      if (!e || !e.cwd) { res.writeHead(404).end(); return; }
+      const body = await readBody(req);
+      let b: any;
+      if (body !== 'too-large') { try { b = JSON.parse(body.toString('utf8')); } catch { b = undefined; } }
+      const c: unknown = b?.candidates;
+      if (!Array.isArray(c) || c.length > MAX_CANDIDATES || !c.every(x => typeof x === 'string' && x.length <= MAX_CANDIDATE_LENGTH)) {
+        res.writeHead(400).end(); return;
+      }
+      return sendJson(res, 200, { results: await deps.workspaces.resolve(e.cwd, c as string[]) }, true);
+    }
     if (m[2] === 'jump' && method === 'POST') {
       const r: JumpResult = deps.jump ? await deps.jump(key) : { ok: false, reason: 'jump not available' };
       return sendJson(res, 200, r);
@@ -314,6 +331,24 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
       if (!res.destroyed) sendJson(res, 200, r);
       return;
     }
+  }
+  if (deps.workspaces && method === 'GET' && rawPath.startsWith('/api/workspaces/')) {
+    // File contents: only the dashboard's own page may read them. A page on another origin cannot send this
+    // header without a preflight, which is never granted.
+    if (req.headers['x-0v5rvi5w'] !== '1') { res.writeHead(403).end(); return; }
+    const root = query.get('root');
+    // Exactly the working folder of a running session; no prefix or sub-folder of one.
+    if (!root || !deps.store.views().some(v => v.cwd === root)) { res.writeHead(404).end(); return; }
+    const ws = deps.workspaces;
+    const what = rawPath.slice('/api/workspaces/'.length);
+    if (what === 'git') return sendJson(res, 200, await ws.git(root), true);
+    if (what === 'tree') {
+      const t = await ws.tree(root, query.get('dir') ?? '', query.get('all') === '1');
+      if (!t) { res.writeHead(404).end(); return; }
+      return sendJson(res, 200, t, true);
+    }
+    if (what === 'file') return sendJson(res, 200, ws.file(root, query.get('path') ?? ''), true);
+    if (what === 'diff') return sendJson(res, 200, await ws.diff(root, query.get('path') ?? ''), true);
   }
   if (rawPath.startsWith('/api/')) { res.writeHead(404).end(); return; }
 

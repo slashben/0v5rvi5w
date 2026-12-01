@@ -28,6 +28,9 @@
     },
     "./launch": {
       "types": "./dist/launch.d.ts"
+    },
+    "./workspaces": {
+      "types": "./dist/workspaces.d.ts"
     }
   }
 }
