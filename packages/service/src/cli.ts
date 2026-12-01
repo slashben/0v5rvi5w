@@ -19,6 +19,7 @@ import { processAlive, Quitter } from './quit.js';
 import { WindowCallsRaiser } from './raiser.js';
 import { procStartOf, scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
+import { ColorMap } from './colors.js';
 import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
 import { sessionFocused } from './terminal.js';
@@ -39,6 +40,7 @@ async function serve(): Promise<void> {
     // A command lookup is a short-lived claude of our own: it is not a session to show.
     scan: () => scanRegistry(config.configDirs).filter(e => !commands.ownPid(e.pid)),
     seen: new SeenFile(join(config.stateDir, 'seen.json')),
+    colors: new ColorMap(join(config.stateDir, 'colors.json')),
     now: Date.now,
     asks: k => asks.views(k),
     answeredAt: k => asks.answeredAt(k),
