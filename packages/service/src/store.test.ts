@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RegistryEntry } from './registry.js';
@@ -323,4 +323,59 @@ test('F4: without an answeredAt dep a blocked session is awaiting an answer', ()
   const s = mk(); s.refresh();
   s.hook(hook('PermissionRequest', { tool_name: 'Bash' }), 200_000);
   expect(s.views()[0].awaitingAnswer).toBe(true);
+});
+
+let stamp = 1_000;
+/** Writes a one-reply transcript by `model`, with a new mtime each time so the store's cache sees the change. */
+const modelTranscript = (sessionId: string, model: string) => {
+  mkdirSync(join(dir, 'projects', 'p'), { recursive: true });
+  const path = join(dir, 'projects', 'p', `${sessionId}.jsonl`);
+  writeFileSync(path, JSON.stringify({
+    type: 'assistant', uuid: 'a1', timestamp: new Date(5000).toISOString(),
+    message: { model, content: [{ type: 'text', text: 'done' }] },
+  }) + '\n');
+  stamp += 10;
+  utimesSync(path, stamp, stamp);
+};
+
+test('model comes from the transcript when a session is added, whatever its status', () => {
+  modelTranscript('s-11', 'claude-opus-5-5');
+  const s = mk();
+  entries = [entry({ status: 'busy' })];
+  s.refresh();
+  expect(s.views()[0].model).toBe('claude-opus-5-5');
+});
+test('model follows the transcript when a turn ends', () => {
+  modelTranscript('s-11', 'claude-opus-5-5');
+  const s = mk();
+  entries = [entry()];
+  s.refresh();
+  s.hook(hook('UserPromptSubmit'), clock);
+  modelTranscript('s-11', 'claude-sonnet-5-5');
+  expect(s.views()[0].model).toBe('claude-opus-5-5');
+  s.hook(hook('Stop'), clock + 1);
+  expect(s.views()[0].model).toBe('claude-sonnet-5-5');
+});
+test('SessionStart supplies the model before the first reply', () => {
+  const s = mk();
+  entries = [entry()];
+  s.refresh();
+  s.hook(hook('SessionStart', { model: 'claude-fable-5-2' }), clock);
+  expect(s.views()[0].model).toBe('claude-fable-5-2');
+});
+test('review focus 3: a session without hooks picks up the model when the registry reports idle', () => {
+  modelTranscript('s-11', 'claude-opus-5-5');
+  const s = mk();
+  entries = [entry({ status: 'busy', statusUpdatedAt: 2000 })];
+  s.refresh();
+  modelTranscript('s-11', 'claude-haiku-5-5');
+  entries = [entry({ status: 'idle', statusUpdatedAt: 3000 })];
+  s.refresh();
+  expect(s.views()[0]).toMatchObject({ hooked: false, model: 'claude-haiku-5-5' });
+});
+test('a session with no model source has no model on its view', () => {
+  const s = mk();
+  entries = [entry()];
+  s.refresh();
+  expect('model' in s.views()[0]).toBe(false);
 });

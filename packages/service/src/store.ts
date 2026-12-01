@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import { basename } from 'node:path';
 import {
-  columnOf, initial, lastAssistantText, lastToolSummary, reduce,
+  columnOf, initial, lastAssistantText, lastModel, lastToolSummary, reduce,
   type AskView, type Column, type ControlRoute, type Ev, type HookPayload, type PanelItem, type State, type Tracked,
 } from '@0v5rvi5w/core';
 import { transcriptPathFor, type RegistryEntry } from './registry.js';
@@ -21,6 +21,8 @@ export interface SessionView {
   asks: AskView[];
   /** A pending request waits for an answer: held asks, or blocked with no panel answer since the block. Gates interrupt only; prompts wait for any block. */
   awaitingAnswer: boolean;
+  /** Raw model ID of the main session; absent until a source has one. */
+  model?: string;
 }
 export interface StoreDeps { scan(): RegistryEntry[]; seen: SeenFile; now(): number; tail?: typeof tailItems;
   asks?: (key: string) => AskView[]; control?: (entry: RegistryEntry) => ControlRoute;
@@ -67,6 +69,7 @@ export class Store {
       if (rec.entry.sessionId !== e.sessionId) { rec.path = undefined; rec.cache = undefined; }
       rec.entry = e;
       rec.tracked = reduce(rec.tracked, changed ? this.registryEv(e, at) : { t: 'tick', at });
+      if (changed && e.status === 'idle') this.readModel(rec, at); // turn end for sessions without hooks
     }
     if (this.baseline) this.deps.seen.flush(); // a first run with no sessions must still end the first run
     this.baseline = false;
@@ -87,6 +90,7 @@ export class Store {
         rec.path = p.transcript_path; rec.cache = undefined;
       }
       rec.tracked = reduce(rec.tracked, { t: 'hook', at, p });
+      if (p.hook_event_name === 'Stop' || p.hook_event_name === 'StopFailure') this.readModel(rec, at);
     }
     this.notify();
     return true;
@@ -170,6 +174,13 @@ export class Store {
       seen.set(e.sessionId, rec.tracked.lastTurnEndedAt ?? at);
     }
     rec.tracked = reduce(rec.tracked, this.registryEv(e, at));
+    this.readModel(rec, at);
+  }
+
+  /** Takes the model from the transcript; a transcript without one leaves the known model alone. */
+  private readModel(rec: Rec, at: number): void {
+    const model = lastModel(this.itemsOf(rec));
+    if (model && model !== rec.tracked.model) rec.tracked = reduce(rec.tracked, { t: 'model', at, model });
   }
 
   private notify(): void {
@@ -221,6 +232,7 @@ export class Store {
       line, blockedKind: t.state === 'blocked' ? t.blocked?.kind : undefined,
       since, stateSince: t.stateSince, rev: this.mtimeOf(this.pathOf(rec)),
       control: this.deps.control?.(e) ?? 'none', asks,
+      ...(t.model ? { model: t.model } : {}),
       awaitingAnswer: asks.length > 0 || (t.state === 'blocked' && !(answered !== undefined && answered >= t.stateSince)),
     };
   }
