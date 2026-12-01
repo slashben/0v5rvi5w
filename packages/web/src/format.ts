@@ -8,6 +8,21 @@ export function ago(ms: number): string {
   return `${Math.floor(s / 86400)}d`;
 }
 
+const MODEL_ID = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{6,})?(\[1m\])?$/;
+
+/** `claude-opus-5-5` gives `Opus 5.5`; an ID that does not fit the pattern is returned as it is. */
+export function modelName(id: string): string {
+  const m = MODEL_ID.exec(id);
+  if (!m) return id;
+  const [, family, major, minor, wide] = m;
+  return `${family![0]!.toUpperCase()}${family!.slice(1)} ${major}${minor ? `.${minor}` : ''}${wide ? ' [1m]' : ''}`;
+}
+
+/** `claude-opus-5-5` gives `opus`; an ID that does not fit the pattern is returned as it is. */
+export function modelFamily(id: string): string {
+  return MODEL_ID.exec(id)?.[1] ?? id;
+}
+
 export function boxLine(v: SessionView, now: number): string {
   switch (v.state) {
     case 'working': return `${v.line} · ${ago(now - v.since)}`;

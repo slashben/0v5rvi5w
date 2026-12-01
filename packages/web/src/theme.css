@@ -40,7 +40,9 @@ h1 { font-size: 20px; }
 .jump { padding: 0 8px; font-size: 16px; line-height: 1.4; }
 .limited { color: var(--alert); cursor: help; }
 .folder { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.line { margin-top: 4px; overflow-wrap: anywhere; }
+.line { margin-top: 4px; overflow-wrap: anywhere; display: flow-root; }
+/* A right float after the text lands on the text's last row, or on a row of its own when it does not fit there. */
+.line .model { float: right; margin-left: 8px; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-weight: 400; }
 .failure { margin-top: 6px; color: var(--alert); }
 .box.state-blocked { border-color: var(--alert); background: var(--alert-bg); }
 .box.state-blocked .line { color: var(--alert); font-weight: 700; }
@@ -53,6 +55,7 @@ h1 { font-size: 20px; }
 .close { font-size: 18px; padding: 0 8px; }
 .cwd { color: var(--dim); overflow-wrap: anywhere; }
 .panel-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+.panel-meta .model { color: var(--dim); margin-left: 8px; }
 .state { text-transform: uppercase; letter-spacing: .06em; }
 .state-blocked { color: var(--alert); }
 .jumpbtn { padding: 2px 10px; }

@@ -1,7 +1,7 @@
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { markSeen } from './api';
 import { colorIndex } from './color';
-import { boxLine } from './format';
+import { boxLine, modelFamily, modelName } from './format';
 import { useJump } from './useJump';
 
 export function Box({ view, now, selected, onOpen }: { view: SessionView; now: number; selected: boolean; onOpen: (key: string) => void }) {
@@ -25,7 +25,10 @@ export function Box({ view, now, selected, onOpen }: { view: SessionView; now: n
         <button class="jump" aria-label="Jump to terminal" onClick={doJump}>↗</button>
       </div>
       <div class="folder">{view.folder}</div>
-      <div class="line">{boxLine(view, now)}</div>
+      <div class="line">
+        {boxLine(view, now)}
+        {view.model && <span class="model" title={modelName(view.model)}>{modelFamily(view.model)}</span>}
+      </div>
       {failure && <div class="failure">{failure}</div>}
     </div>
   );

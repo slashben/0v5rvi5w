@@ -108,4 +108,19 @@ describe('Panel', () => {
     expect(out.querySelector('.text')!.textContent).toBe('Set model to `Fable 5.2` **now**');
     expect(out.querySelector('code, strong')).toBeNull();
   });
+
+  it('shows the model name in the header, with the raw ID as its title', () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([]);
+    const { container } = render(<Panel view={{ ...view, model: 'claude-opus-5-5' }} now={0} onClose={() => {}} />);
+    const el = container.querySelector('.panel-meta .model')!;
+    expect(el.textContent).toBe('Opus 5.5');
+    expect(el.getAttribute('title')).toBe('claude-opus-5-5');
+    expect(container.querySelector('.panel-meta .jumpbtn')).not.toBeNull();
+  });
+
+  it('shows no model element when the model is unknown', () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([]);
+    const { container } = render(<Panel view={view} now={0} onClose={() => {}} />);
+    expect(container.querySelector('.model')).toBeNull();
+  });
 });

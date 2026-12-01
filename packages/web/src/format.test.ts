@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { SessionView } from '@0v5rvi5w/service/store';
-import { ago, boxLine } from './format';
+import { ago, boxLine, modelFamily, modelName } from './format';
 
 const v = (o: Partial<SessionView>): SessionView => ({
   key: '1', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'working', column: 'working',
@@ -36,5 +36,22 @@ describe('boxLine', () => {
   it('idle with and without activity', () => {
     expect(boxLine(v({ state: 'idle', since: NOW - 3 * 86400_000 }), NOW)).toBe('Finished 3d ago');
     expect(boxLine(v({ state: 'idle', since: 0 }), NOW)).toBe('No activity yet');
+  });
+});
+
+describe('model names', () => {
+  it.each([
+    ['claude-opus-5-5', 'Opus 5.5', 'opus'],
+    ['claude-fable-5-2', 'Fable 5.2', 'fable'],
+    ['claude-fable-5', 'Fable 5', 'fable'],
+    ['claude-opus-4-8', 'Opus 4.8', 'opus'],
+    ['claude-haiku-5-5', 'Haiku 5.5', 'haiku'],
+    ['claude-opus-4-8-20250101', 'Opus 4.8', 'opus'],
+    ['claude-sonnet-5-5[1m]', 'Sonnet 5.5 [1m]', 'sonnet'],
+    ['claude-3-5-sonnet-20241022', 'claude-3-5-sonnet-20241022', 'claude-3-5-sonnet-20241022'],
+    ['some-other-model', 'some-other-model', 'some-other-model'],
+  ])('%s', (id, name, family) => {
+    expect(modelName(id)).toBe(name);
+    expect(modelFamily(id)).toBe(family);
   });
 });

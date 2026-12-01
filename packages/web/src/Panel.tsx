@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { PanelItem } from '@0v5rvi5w/core';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { fetchTranscript, markSeen } from './api';
-import { boxLine } from './format';
+import { boxLine, modelName } from './format';
 import { AskCard } from './AskCard';
 import { Markdown } from './Markdown';
 import { PromptBox } from './PromptBox';
@@ -80,7 +80,10 @@ export function Panel({ view, now, onClose }: { view: SessionView; now: number; 
         </div>
         <div class="cwd">{view.cwd}</div>
         <div class="panel-meta">
-          <span class={`state state-${view.state}`}>{view.state}</span>
+          <span>
+            <span class={`state state-${view.state}`}>{view.state}</span>
+            {view.model && <span class="model" title={view.model}>{modelName(view.model)}</span>}
+          </span>
           <button class="jumpbtn" onClick={() => void run()}>Jump to terminal</button>
         </div>
         {failure && <div class="failure">{failure}</div>}
