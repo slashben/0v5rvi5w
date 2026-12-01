@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'preact/hooks';
+import type { FunctionComponent } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Column } from '@0v5rvi5w/core';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { subscribe } from './api';
@@ -6,6 +7,8 @@ import { Box } from './Box';
 import { NewSession } from './NewSession';
 import { grouped, ordered } from './order';
 import { Panel } from './Panel';
+import { navigate, useRoute, type Route } from './route';
+import type { WorkspacesProps } from './Workspaces';
 
 const COLUMNS: { id: Column; title: string }[] = [
   { id: 'waiting', title: 'WAITING' },
@@ -25,6 +28,18 @@ export function Board() {
   const [group, setGroup] = useState(loadGroup);
   const [openKey, setOpenKey] = useState<string | undefined>();
   const [creating, setCreating] = useState(false);
+  const route = useRoute();
+  const onSessions = route.tab === 'sessions';
+  // The Workspaces code is fetched on the first visit and then stays mounted, as the board does.
+  const [Ws, setWs] = useState<FunctionComponent<WorkspacesProps> | undefined>();
+  const lastWs = useRef<Route>({ tab: 'workspaces' });
+  if (route.tab === 'workspaces') lastWs.current = route;
+  useEffect(() => {
+    if (onSessions || Ws) return;
+    let live = true;
+    void import('./Workspaces').then(m => { if (live) setWs(() => m.Workspaces); });
+    return () => { live = false; };
+  }, [onSessions, Ws]);
 
   useEffect(() => subscribe(v => { setViews(v); setNow(Date.now()); }, setUp), []);
   useEffect(() => {
@@ -48,16 +63,24 @@ export function Board() {
     <div class={`app${up ? '' : ' down'}${openView ? ' has-panel' : ''}`}>
       {!up && <div class="banner" role="alert">Service unreachable. Retrying…</div>}
       <header class="top">
-        <h1>0v5rvi5w</h1>
+        <div class="top-left">
+          <h1>0v5rvi5w</h1>
+          <div class="tabs" role="tablist">
+            <button role="tab" aria-selected={onSessions} onClick={() => navigate({ tab: 'sessions' })}>Sessions</button>
+            <button role="tab" aria-selected={!onSessions} onClick={() => navigate(lastWs.current)}>Workspaces</button>
+          </div>
+        </div>
         <div class="top-actions">
           <button class="newbtn" onClick={() => setCreating(true)}>New session</button>
-          <label class="toggle">
-            group by workspace
-            <button role="switch" aria-checked={group} onClick={toggle}>{group ? 'on' : 'off'}</button>
-          </label>
+          {onSessions && (
+            <label class="toggle">
+              group by workspace
+              <button role="switch" aria-checked={group} onClick={toggle}>{group ? 'on' : 'off'}</button>
+            </label>
+          )}
         </div>
       </header>
-      <div class="main">
+      <div class="main" hidden={!onSessions}>
         <div class="board">
           {COLUMNS.map(c => {
             const count = views.filter(v => v.column === c.id).length;
@@ -76,8 +99,14 @@ export function Board() {
             );
           })}
         </div>
-        {openView && <Panel key={openView.key} view={openView} now={now} onClose={() => setOpenKey(undefined)} />}
+        {openView && <Panel key={openView.key} view={openView} now={now} onClose={() => setOpenKey(undefined)} active={onSessions} />}
       </div>
+      {Ws && (
+        <Ws
+          views={views} route={route} hidden={onSessions}
+          onOpenSession={key => { setOpenKey(key); navigate({ tab: 'sessions' }); }}
+        />
+      )}
       {creating && <NewSession onClose={() => setCreating(false)} />}
     </div>
   );

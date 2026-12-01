@@ -245,4 +245,25 @@ describe('Panel', () => {
       expect(quitBtn()).toBeTruthy();
     });
   });
+
+describe('seen marking while the Sessions tab is hidden', () => {
+  const done: SessionView = { ...view, state: 'done-unseen', column: 'waiting' };
+  it('waits until the panel is active again', async () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([]);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { rerender } = render(<Panel view={done} now={0} onClose={() => {}} active={false} />);
+    await waitFor(() => expect(api.fetchTranscript).toHaveBeenCalled());
+    window.dispatchEvent(new Event('focus'));
+    expect(api.markSeen).not.toHaveBeenCalled();
+    rerender(<Panel view={done} now={0} onClose={() => {}} active={true} />);
+    expect(api.markSeen).toHaveBeenCalledTimes(1);
+    expect(api.markSeen).toHaveBeenCalledWith('1');
+  });
+  it('marks as before when active is not given', async () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([]);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    render(<Panel view={done} now={0} onClose={() => {}} />);
+    expect(api.markSeen).toHaveBeenCalledTimes(1);
+  });
+});
 });

@@ -27,7 +27,8 @@ function ToolLine({ item }: { item: PanelItem }) {
   );
 }
 
-export function Panel({ view, now, onClose }: { view: SessionView; now: number; onClose: () => void }) {
+/** `active` is false while the panel is mounted but not on screen (another tab of the dashboard is shown). */
+export function Panel({ view, now, onClose, active = true }: { view: SessionView; now: number; onClose: () => void; active?: boolean }) {
   const [items, setItems] = useState<PanelItem[]>([]);
   const [error, setError] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -60,9 +61,9 @@ export function Panel({ view, now, onClose }: { view: SessionView; now: number; 
     return () => { live = false; };
   }, [view.key, view.rev]);
 
-  // Auto-seen only while the user is actually looking at this page; re-check when they come back to it.
+  // Auto-seen only while the user is actually looking at this panel; re-check when they come back to it.
   useEffect(() => {
-    if (view.state !== 'done-unseen') return;
+    if (view.state !== 'done-unseen' || !active) return;
     let marked = false;
     const check = () => {
       if (marked || document.visibilityState !== 'visible' || !document.hasFocus()) return;
@@ -76,7 +77,7 @@ export function Panel({ view, now, onClose }: { view: SessionView; now: number; 
       document.removeEventListener('visibilitychange', check);
       window.removeEventListener('focus', check);
     };
-  }, [view.key, view.state]);
+  }, [view.key, view.state, active]);
 
   useLayoutEffect(() => {
     const el = scroller.current;
