@@ -119,6 +119,9 @@ export class Store {
   }
 
   /** Key of the session a hook belongs to, with the same refresh-and-retry and pid fallback as hook(). */
+  /** Registry session IDs of the tracked (running) sessions. */
+  sessionIds(): string[] { return [...this.recs.values()].map(r => r.entry.sessionId); }
+
   resolveKey(sessionId: string, pid?: number): string | undefined {
     return this.find(sessionId, pid)?.key;
   }

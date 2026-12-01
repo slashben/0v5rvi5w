@@ -478,3 +478,10 @@ test('remoteUrl follows the registry bridgeSessionId', () => {
   s.refresh();
   expect(s.views()[0]).not.toHaveProperty('remoteUrl');
 });
+
+test('sessionIds lists the registry session IDs of tracked sessions', () => {
+  entries = [entry({ pid: 1, sessionId: 'a' }), entry({ pid: 2, sessionId: 'b' })];
+  const s = mk();
+  s.refresh();
+  expect(s.sessionIds().sort()).toEqual(['a', 'b']);
+});

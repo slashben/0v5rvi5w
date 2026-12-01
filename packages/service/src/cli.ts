@@ -15,6 +15,7 @@ import { Git, realGitRun } from './git.js';
 import { applyHook, createServer } from './http.js';
 import { makeJump } from './jump.js';
 import { isDir, Launcher, realLaunchDeps } from './launch.js';
+import { History, realHistoryDeps } from './history.js';
 import { ancestors, comm, ttyOf } from './proctree.js';
 import { processAlive, Quitter } from './quit.js';
 import { WindowCallsRaiser } from './raiser.js';
@@ -78,6 +79,12 @@ async function serve(): Promise<void> {
     } catch (err) { console.error('refresh failed:', err); }
   }, 1000);
 
+  const launcher = new Launcher({
+    configDirs: config.configDirs, defaultWorkspace: config.defaultWorkspace, home: homedir(), shell: process.env.SHELL,
+    node: process.execPath, cli: fileURLToPath(import.meta.url), isDir,
+  }, realLaunchDeps(tmuxPath));
+  const history = new History(config.configDirs, homedir(), realHistoryDeps);
+  const running = (): Set<string> => new Set(store.sessionIds());
   const staticDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
   const server = createServer({
     store, config, staticDir, asks, control, commands,
@@ -90,10 +97,11 @@ async function serve(): Promise<void> {
       now: Date.now,
     }),
     workspaces: new Workspaces(new Git(realGitRun(findOnPath('git') ?? 'git'))),
-    launcher: new Launcher({
-      configDirs: config.configDirs, defaultWorkspace: config.defaultWorkspace, home: homedir(), shell: process.env.SHELL,
-      node: process.execPath, cli: fileURLToPath(import.meta.url), isDir,
-    }, realLaunchDeps(tmuxPath)),
+    launcher,
+    resume: {
+      list: () => history.list(running()),
+      resume: body => launcher.resume(body, id => history.find(id, running())),
+    },
     jump: makeJump({ store, hub, raiser: new WindowCallsRaiser(), ancestors, comm, ttyOf, panes }),
     onUpgrade: (req, socket, head) => hub.handleUpgrade(req, socket, head),
   });
