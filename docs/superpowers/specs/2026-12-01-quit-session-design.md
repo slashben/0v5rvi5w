@@ -122,8 +122,10 @@ Answers `{ ok: true }` or `{ ok: false, reason }` (always status 200 for a refus
 3. **Clear the input line.** A new `Typist.clearInput()` sends Ctrl+C (tmux: `send-keys C-c`, after the same
    pane check as the other keys; VS Code: `\x03`). Then wait 1.5 seconds so the "press again to exit" notice lapses.
    This runs in the idle case too: text left in the terminal's input line would otherwise be sent with `/quit`.
-4. **Type `/quit`.** `typist.prompt('/quit', stillClear)`, with the same `stillClear` rule as prompts. Its failure
-   reason is returned as is.
+4. **Type `/quit`.** `typist.prompt('/quit', stillClear)`. Its failure reason is returned as is. `stillClear` here is:
+   the registry status is `idle` and the session is not waiting for an answer. (The prompt route's rule, "not
+   blocked at all", cannot be used: after the interrupt of an approved tool the tracked state stays `blocked`
+   for about 5 more seconds.)
 5. **Wait for the end.** Until the process is gone (the pid no longer has the remembered start time), polled,
    at most 10 seconds. Still alive → `/quit was sent, but the session is still running`.
 
