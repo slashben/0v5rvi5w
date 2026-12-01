@@ -95,7 +95,7 @@ export function Board() {
         </div>
       </header>
       <div class="main" hidden={!onSessions}>
-        <div class="board" onMouseDown={() => setWide(false)}>
+        <div class="board" onClick={() => setWide(false)}>
           {COLUMNS.map(c => {
             const count = views.filter(v => v.column === c.id).length;
             return (

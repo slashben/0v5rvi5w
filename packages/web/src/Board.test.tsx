@@ -129,18 +129,24 @@ describe('Board', () => {
       expect(isWide(c)).toBe(true);
     });
 
-    it('a mouse press on the board collapses it', () => {
+    it('a click on the board collapses it', () => {
       const c = openAlpha();
       widen(c);
-      fireEvent.mouseDown(c.querySelector('.board')!);
+      fireEvent.click(c.querySelector('.board')!);
       expect(isWide(c)).toBe(false);
+    });
+
+    it('a mouse press on a box does not collapse before the click lands (layout must not move mid-click)', () => {
+      const c = openAlpha();
+      widen(c);
+      fireEvent.mouseDown(c.querySelector('.board .box')!);
+      expect(isWide(c)).toBe(true);
     });
 
     it('clicking another box switches and collapses', () => {
       const c = openAlpha();
       widen(c);
       const beta = c.querySelector('.board')!.querySelectorAll('.name')[1] as HTMLElement;
-      fireEvent.mouseDown(beta);
       fireEvent.click(beta);
       expect(isWide(c)).toBe(false);
       expect(c.querySelector('.panel-title h2')!.textContent).toBe('beta');

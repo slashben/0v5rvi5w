@@ -10,7 +10,7 @@ The panel should widen while you are working in it and return to normal when you
 
 - Panel expands to `max(460px, 65vw)` when you press the pointer anywhere in it or focus moves
   into it (prompt box, answer fields, buttons).
-- Panel collapses to 460px on a pointer press on the board area, including a box. Clicking another
+- Panel collapses to 460px on a click on the board area, including a box (a click, not a mouse press: collapsing on press moves the boxes before the button is released, and the click is lost). Clicking another
   box switches the panel to that session (existing behavior) and collapses it.
 - Escape collapses the panel when the focused element is not a text field with text in it.
 - The width change animates briefly (about 150–200ms).
