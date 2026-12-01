@@ -8,10 +8,13 @@ const mk = (key: string, name: string): SessionView => ({
   hooked: true, line: '', since: 5, stateSince: 5, rev: 1, control: 'none', asks: [], awaitingAnswer: false, color: 0,
 });
 vi.mock('./api', () => ({
-  subscribe: (onViews: (v: SessionView[]) => void) => { onViews([mk('a', 'alpha'), mk('b', 'beta')]); return () => {}; },
+  subscribe: (onViews: (v: SessionView[]) => void) => { onViews([{ ...mk('a', 'alpha'), control: 'tmux' }, mk('b', 'beta')]); return () => {}; },
   fetchTranscript: vi.fn((key: string) =>
     key === 'a' ? Promise.resolve([{ kind: 'user', id: 'u', at: 1, text: 'secret-from-A' }]) : new Promise(() => {})),
   markSeen: vi.fn(async () => {}),
+  fetchCommands: vi.fn(async () => []),
+  sendPrompt: vi.fn(),
+  interrupt: vi.fn(),
   jump: vi.fn(async () => ({ ok: true })),
   fetchLaunchOptions: vi.fn(async () => undefined),
   launchSession: vi.fn(),
@@ -99,6 +102,112 @@ describe('Board', () => {
       const { container } = render(<Board />);
       expect(tab('Workspaces').getAttribute('aria-selected')).toBe('true');
       expect((container.querySelector('.main') as HTMLElement).hidden).toBe(true);
+    });
+  });
+
+  describe('wide panel', () => {
+    const isWide = (c: HTMLElement) => c.querySelector('.app')!.classList.contains('panel-wide');
+    const openAlpha = () => {
+      const r = render(<Board />);
+      fireEvent.click(screen.getByText('alpha'));
+      return r.container;
+    };
+    const textarea = (c: HTMLElement) => c.querySelector('textarea')!;
+    const widen = (c: HTMLElement) => { fireEvent.mouseDown(c.querySelector('.panel-body')!); expect(isWide(c)).toBe(true); };
+
+    it('opens narrow', () => {
+      expect(isWide(openAlpha())).toBe(false);
+    });
+
+    it('a mouse press in the panel widens it', () => {
+      widen(openAlpha());
+    });
+
+    it('focus in the prompt box widens it', () => {
+      const c = openAlpha();
+      fireEvent.focusIn(textarea(c));
+      expect(isWide(c)).toBe(true);
+    });
+
+    it('a mouse press on the board collapses it', () => {
+      const c = openAlpha();
+      widen(c);
+      fireEvent.mouseDown(c.querySelector('.board')!);
+      expect(isWide(c)).toBe(false);
+    });
+
+    it('clicking another box switches and collapses', () => {
+      const c = openAlpha();
+      widen(c);
+      const beta = c.querySelector('.board')!.querySelectorAll('.name')[1] as HTMLElement;
+      fireEvent.mouseDown(beta);
+      fireEvent.click(beta);
+      expect(isWide(c)).toBe(false);
+      expect(c.querySelector('.panel-title h2')!.textContent).toBe('beta');
+    });
+
+    it('clicking the header does not collapse', () => {
+      const c = openAlpha();
+      widen(c);
+      fireEvent.mouseDown(screen.getByRole('tab', { name: 'Sessions' }));
+      expect(isWide(c)).toBe(true);
+    });
+
+    it('Escape collapses when the prompt box is empty', () => {
+      const c = openAlpha();
+      widen(c);
+      fireEvent.keyDown(textarea(c), { key: 'Escape' });
+      expect(isWide(c)).toBe(false);
+      widen(c);
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(isWide(c)).toBe(false);
+    });
+
+    it('Escape with text in the prompt box does not collapse', () => {
+      const c = openAlpha();
+      widen(c);
+      fireEvent.input(textarea(c), { target: { value: 'hi' } });
+      fireEvent.keyDown(textarea(c), { key: 'Escape' });
+      expect(isWide(c)).toBe(true);
+    });
+
+    it('Escape already handled (defaultPrevented) does not collapse', () => {
+      const c = openAlpha();
+      widen(c);
+      const prevent = (e: Event) => e.preventDefault();
+      document.addEventListener('keydown', prevent, true);
+      try {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      } finally {
+        document.removeEventListener('keydown', prevent, true);
+      }
+      expect(isWide(c)).toBe(true);
+    });
+
+    it('Escape in the New Session dialog closes only the dialog', () => {
+      const c = openAlpha();
+      widen(c);
+      fireEvent.click(screen.getByRole('button', { name: 'New session' }));
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(isWide(c)).toBe(true);
+    });
+
+    it('closing a wide panel and opening another opens it narrow', () => {
+      const c = openAlpha();
+      widen(c);
+      fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+      fireEvent.click(screen.getByText('beta'));
+      expect(isWide(c)).toBe(false);
+    });
+
+    it('typing in the panel after Escape widens it again', () => {
+      const c = openAlpha();
+      widen(c);
+      fireEvent.keyDown(textarea(c), { key: 'Escape' });
+      expect(isWide(c)).toBe(false);
+      fireEvent.keyDown(textarea(c), { key: 'a' });
+      expect(isWide(c)).toBe(true);
     });
   });
 });
