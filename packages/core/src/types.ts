@@ -6,6 +6,8 @@ export interface HookPayload {
   notification_type?: string; message?: string; last_assistant_message?: string;
   is_interrupt?: boolean; prompt?: string; reason?: string;
   permission_suggestions?: unknown[];
+  /** Model ID; sent on some SessionStart events only. */
+  model?: string;
 }
 export interface Blocked {
   kind: 'permission' | 'question'; text: string; tool?: string;
@@ -17,11 +19,14 @@ export interface Tracked {
   blocked?: Blocked; activity?: string;
   turnStartedAt?: number; lastTurnEndedAt?: number; lastMessage?: string; seenAt?: number;
   registry?: { status: string; since: number; waitingFor?: string };
+  /** Raw model ID of the main session, from the latest source that had one. */
+  model?: string;
 }
 export type Ev =
   | { t: 'hook'; at: number; p: HookPayload }
   | { t: 'registry'; at: number; status: string; since: number; waitingFor?: string }
   | { t: 'seen'; at: number }
+  | { t: 'model'; at: number; model: string }
   | { t: 'tick'; at: number };
 export const columnOf = (s: State): Column =>
   s === 'blocked' || s === 'done-unseen' ? 'waiting' : s === 'working' ? 'working' : 'idle';

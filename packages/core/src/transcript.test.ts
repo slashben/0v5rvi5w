@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { assemble, commandEntry, lastAssistantText, parseLine } from './transcript.js';
+import { assemble, commandEntry, lastAssistantText, lastModel, parseLine } from './transcript.js';
 
 const L = (obj: unknown) => JSON.stringify(obj);
 
@@ -69,4 +69,21 @@ test('the wrapper around pasted text is dropped, its content kept', () => {
   const items = parseLine(JSON.stringify({ type: 'user', uuid: 'u', timestamp: '2026-11-30T08:00:00Z',
     message: { content: '\n\n<pasted_content id="d1c5">\nlooks good <b>x</b>\n</pasted_content id="d1c5">' } }))!.items;
   expect(items).toMatchObject([{ kind: 'user', text: 'looks good <b>x</b>' }]);
+});
+
+const asst = (uuid: string, model: unknown, text = 'hi') =>
+  L({type:'assistant', uuid, timestamp:'2026-11-30T08:00:01Z', message:{model, content:[{type:'text', text}]}});
+test('assistant items carry the model of their entry', () => {
+  expect(parseLine(asst('a1', 'claude-opus-5-5'))!.items[0].model).toBe('claude-opus-5-5');
+});
+test('synthetic and non-string models are dropped', () => {
+  expect(parseLine(asst('a1', '<synthetic>'))!.items[0].model).toBeUndefined();
+  expect(parseLine(asst('a2', 7))!.items[0].model).toBeUndefined();
+  expect(parseLine(asst('a3', ''))!.items[0].model).toBeUndefined();
+});
+test('lastModel is the newest real model; an API error entry does not hide it', () => {
+  const items = assemble([asst('a1', 'claude-sonnet-5-5'), asst('a2', 'claude-opus-5-5'),
+    L({type:'user', uuid:'u1', timestamp:'2026-11-30T08:00:02Z', message:{content:'next'}}), asst('a3', '<synthetic>')]);
+  expect(lastModel(items)).toBe('claude-opus-5-5');
+  expect(lastModel([])).toBeUndefined();
 });

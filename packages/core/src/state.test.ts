@@ -144,3 +144,18 @@ test('A3: events still move a registry-blocked session on', () => {
   expect(reduce(w, {t:'tick', at:40}).state).toBe('working');
   expect(reduce(s, hook('Stop',30)).state).toBe('done-unseen');
 });
+
+test('SessionStart with a model sets it without changing the state', () => {
+  const before = run(hook('UserPromptSubmit', 10));
+  const s = reduce(before, hook('SessionStart', 20, { model: 'claude-fable-5-2' }));
+  expect(s).toEqual({ ...before, model: 'claude-fable-5-2' });
+});
+test('SessionStart without a model keeps the known one', () => {
+  const s = run(hook('SessionStart', 10, { model: 'claude-fable-5-2' }), hook('SessionStart', 20), hook('SessionStart', 30, { model: '' }));
+  expect(s.model).toBe('claude-fable-5-2');
+});
+test('a model event replaces the model and nothing else', () => {
+  const before = run(hook('SessionStart', 10, { model: 'claude-fable-5-2' }), hook('Stop', 20));
+  expect(reduce(before, { t: 'model', at: 30, model: 'claude-opus-5-5' })).toEqual({ ...before, model: 'claude-opus-5-5' });
+  expect(reduce(initial(0), { t: 'model', at: 30, model: 'claude-opus-5-5' }).hooked).toBe(false);
+});

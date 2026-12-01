@@ -4,6 +4,8 @@ export interface PanelItem {
   /** `output` is what a slash or `!` command printed; it is not part of the conversation with the model. */
   kind: 'user' | 'assistant' | 'tool' | 'output'; id: string; at: number; text?: string;
   tool?: { name: string; summary: string; input: unknown; result?: string };
+  /** Model ID that wrote an assistant item. */
+  model?: string;
 }
 export interface Parsed { items: PanelItem[]; results: { toolUseId: string; text: string }[] }
 
@@ -78,6 +80,9 @@ export function parseLine(line: string): Parsed | null {
   const blocks: Block[] = typeof content === 'string' ? [{ type: 'text', text: content }]
     : Array.isArray(content) ? content : [];
   const out: Parsed = { items: [], results: [] };
+  // Entries written for API errors carry '<synthetic>', which is not a model.
+  const m = o.type === 'assistant' ? o.message?.model : undefined;
+  const model = typeof m === 'string' && m && m !== '<synthetic>' ? { model: m } : {};
   blocks.forEach((b, i) => {
     if (!b || typeof b !== 'object') return;
     const id = `${uuid}:${i}`;
@@ -88,7 +93,7 @@ export function parseLine(line: string): Parsed | null {
         if (cmd) { if (cmd.text) out.items.push({ kind: cmd.kind, id, at, text: cmd.text }); }
         else if (text) out.items.push({ kind: 'user', id, at, text });
       } else {
-        out.items.push({ kind: 'assistant', id, at, text: b.text });
+        out.items.push({ kind: 'assistant', id, at, text: b.text, ...model });
       }
     } else if (b.type === 'tool_use' && o.type === 'assistant') {
       const input = b.input;
@@ -124,6 +129,12 @@ export function assemble(lines: string[]): PanelItem[] {
     }
   }
   return items;
+}
+
+/** Model of the newest assistant item that has one. */
+export function lastModel(items: PanelItem[]): string | undefined {
+  for (let i = items.length - 1; i >= 0; i--) if (items[i].model) return items[i].model;
+  return undefined;
 }
 
 export function lastToolSummary(items: PanelItem[]): string | undefined {
