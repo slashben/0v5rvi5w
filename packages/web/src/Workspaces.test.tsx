@@ -62,6 +62,13 @@ describe('Workspaces', () => {
     await waitFor(() => expect(screen.getByText('f.ts')).toBeTruthy());
   });
 
+  it('an open workspace offers Resume… for its folder', async () => {
+    const onResume = vi.fn();
+    render(<Workspaces views={VIEWS} route={at('/w/repo')} hidden={false} onOpenSession={() => {}} onResume={onResume} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume…' }));
+    expect(onResume).toHaveBeenCalledWith('/w/repo');
+  });
+
   it('the workspace in the address is expanded', async () => {
     show(at('/w/repo'));
     await waitFor(() => expect(screen.getByText('Changed (2)')).toBeTruthy());

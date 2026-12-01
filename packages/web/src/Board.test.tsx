@@ -19,6 +19,13 @@ vi.mock('./api', () => ({
   fetchLaunchOptions: vi.fn(async () => undefined),
   launchSession: vi.fn(),
   browseFolder: vi.fn(),
+  fetchResumeList: vi.fn(async () => ({ home: '/h', models: ['opus'], workspaces: [
+    { cwd: '/w/beta', lastActive: 2, sessions: [{ sessionId: 'b1', configDir: '/h/.claude', name: 'old-beta', lastPrompt: 'p', lastActive: 2 }] },
+    { cwd: '/w/alpha', lastActive: 1, sessions: [{ sessionId: 'a1', configDir: '/h/.claude', name: 'old-alpha', lastPrompt: 'p', lastActive: 1 }] },
+  ] })),
+  resumeSession: vi.fn(),
+  fetchGit: vi.fn(async () => ({ repo: false })),
+  fetchTree: vi.fn(async () => ({ entries: [], more: 0 })),
   resolveFiles: vi.fn(async (_key: string, c: string[]) => c.map(() => null)),
 }));
 import { Board } from './Board';
@@ -33,6 +40,25 @@ describe('Board', () => {
     await waitFor(() => expect(screen.getByText('secret-from-A')).toBeTruthy());
     fireEvent.click(screen.getByText('beta'));
     expect(screen.queryByText('secret-from-A')).toBeNull();
+  });
+
+  it('the Resume… button opens the resume dialog and Cancel removes it', async () => {
+    render(<Board />);
+    fireEvent.click(screen.getByRole('button', { name: 'Resume…' }));
+    expect(screen.getByText('Resume session')).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText('Workspace') as HTMLInputElement).value).toBe('/w/beta'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it("a workspace's Resume… opens the dialog on that workspace", async () => {
+    Element.prototype.scrollIntoView ??= () => {};
+    const { container } = render(<Board />);
+    act(() => navigate({ tab: 'workspaces', root: '/w/alpha' }));
+    await waitFor(() => expect(container.querySelector('.ws-resume')).toBeTruthy());
+    fireEvent.click(container.querySelector('.ws-resume')!);
+    await waitFor(() => expect((screen.getByLabelText('Workspace') as HTMLInputElement).value).toBe('/w/alpha'));
+    expect(screen.getByText('old-alpha')).toBeTruthy();
   });
 
   it('the New session button opens the form and Cancel removes it', () => {

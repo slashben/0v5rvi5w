@@ -11,6 +11,8 @@ export interface WorkspacesProps {
   route: Route;
   hidden: boolean;
   onOpenSession: (key: string) => void;
+  /** Opens the resume dialog on this workspace's folder. */
+  onResume?: (cwd: string) => void;
 }
 export interface Workspace { cwd: string; folder: string; sessions: SessionView[] }
 
@@ -29,9 +31,9 @@ export function workspacesOf(views: SessionView[]): Workspace[] {
   return [...by.values()].sort((a, b) => a.folder.localeCompare(b.folder) || a.cwd.localeCompare(b.cwd));
 }
 
-function Section({ ws, git, open, route, refresh, onToggle, onOpenSession }: {
+function Section({ ws, git, open, route, refresh, onToggle, onOpenSession, onResume }: {
   ws: Workspace; git: GitSummary | undefined; open: boolean; route: Route; refresh: number;
-  onToggle: () => void; onOpenSession: (key: string) => void;
+  onToggle: () => void; onOpenSession: (key: string) => void; onResume?: (cwd: string) => void;
 }) {
   const [all, setAll] = useState(false);
   const here = route.tab === 'workspaces' && route.root === ws.cwd ? route : undefined;
@@ -50,6 +52,7 @@ function Section({ ws, git, open, route, refresh, onToggle, onOpenSession }: {
       </button>
       {open && (
         <div class="ws-body">
+          {onResume && <button class="ws-resume" onClick={() => onResume(ws.cwd)}>Resume…</button>}
           {ws.sessions.map(s => (
             <button class={`ws-session state-${s.state}`} key={s.key} onClick={() => onOpenSession(s.key)}>
               <span class="ws-state">{s.state === 'done-unseen' ? 'done' : s.state}</span>
@@ -94,7 +97,7 @@ function Section({ ws, git, open, route, refresh, onToggle, onOpenSession }: {
   );
 }
 
-export function Workspaces({ views, route, hidden, onOpenSession }: WorkspacesProps) {
+export function Workspaces({ views, route, hidden, onOpenSession, onResume }: WorkspacesProps) {
   const list = workspacesOf(views);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [gits, setGits] = useState<Record<string, GitSummary>>({});
@@ -159,7 +162,7 @@ export function Workspaces({ views, route, hidden, onOpenSession }: WorkspacesPr
         {list.map(w => (
           <Section
             key={w.cwd} ws={w} git={gits[w.cwd]} open={open.has(w.cwd)} route={route} refresh={refresh}
-            onToggle={() => toggle(w.cwd)} onOpenSession={onOpenSession}
+            onToggle={() => toggle(w.cwd)} onOpenSession={onOpenSession} onResume={onResume}
           />
         ))}
       </nav>

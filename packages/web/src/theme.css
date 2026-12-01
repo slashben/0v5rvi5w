@@ -198,6 +198,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .ws-head:hover, .ws-session:hover, .ws-change:hover, .tree-row:hover { background: var(--bg-2); }
 .ws-branch { color: var(--dim); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-body { padding: 0 0 10px 14px; }
+.ws-resume { margin: 2px 10px 6px; padding: 2px 10px; }
 .ws-state { color: var(--dim); width: 7ch; flex: none; }
 .ws-session.state-blocked .ws-state { color: var(--alert); }
 .ws-label { display: flex; justify-content: space-between; align-items: center; color: var(--dim); padding: 8px 10px 2px; }

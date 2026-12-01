@@ -5,6 +5,7 @@ import type { SessionView } from '@0v5rvi5w/service/store';
 import { subscribe } from './api';
 import { Box } from './Box';
 import { NewSession } from './NewSession';
+import { ResumeSession } from './ResumeSession';
 import { grouped, ordered } from './order';
 import { Panel } from './Panel';
 import { navigate, useRoute, type Route } from './route';
@@ -28,6 +29,8 @@ export function Board() {
   const [group, setGroup] = useState(loadGroup);
   const [openKey, setOpenKey] = useState<string | undefined>();
   const [creating, setCreating] = useState(false);
+  // Open while the resume dialog shows; `cwd` is the workspace it starts on (absent: the newest).
+  const [resumeFrom, setResumeFrom] = useState<{ cwd?: string } | undefined>();
   // The panel widens while you work in it, and opens narrow.
   const [wide, setWide] = useState(false);
   const select = (key: string | undefined) => { setOpenKey(key); setWide(false); };
@@ -85,6 +88,7 @@ export function Board() {
           </div>
         </div>
         <div class="top-actions">
+          <button class="newbtn" onClick={() => setResumeFrom({})}>Resume…</button>
           <button class="newbtn" onClick={() => setCreating(true)}>New session</button>
           {onSessions && (
             <label class="toggle">
@@ -119,9 +123,11 @@ export function Board() {
         <Ws
           views={views} route={route} hidden={onSessions}
           onOpenSession={key => { select(key); navigate({ tab: 'sessions' }); }}
+          onResume={cwd => setResumeFrom({ cwd })}
         />
       )}
       {creating && <NewSession onClose={() => setCreating(false)} />}
+      {resumeFrom && <ResumeSession initialCwd={resumeFrom.cwd} onClose={() => setResumeFrom(undefined)} />}
     </div>
   );
 }
