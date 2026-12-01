@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { LAUNCH_TIMEOUT_MS, Launcher, planLaunch, splitArgs, type LaunchDeps, type LaunchEnv } from './launch.js';
+import { LAUNCH_TIMEOUT_MS, Launcher, planLaunch, planResume, splitArgs, type LaunchDeps, type LaunchEnv } from './launch.js';
+import type { HistoryEntry, ResumeTarget } from './history.js';
 
 const env = (over: Partial<LaunchEnv> = {}): LaunchEnv => ({
   configDirs: ['/h/.claude', '/h/.claude-personal'], home: '/h', shell: '/bin/zsh', node: '/n/node', cli: '/s/cli.js',
@@ -214,4 +215,76 @@ test('options', () => {
     models: ['opus', 'fable', 'sonnet', 'haiku'], defaultModel: 'opus', recent: ['/a', '/b'], home: '/h',
   });
   expect('defaultWorkspace' in new Launcher(env(), fake()).options([])).toBe(false);
+});
+
+const SID = '11111111-1111-4111-8111-111111111111';
+const entry = (over: Partial<HistoryEntry> = {}): HistoryEntry =>
+  ({ sessionId: SID, configDir: '/h/.claude-personal', cwd: '/w/proj', lastPrompt: 'p', model: 'claude-opus-5-5', lastActive: 1, ...over });
+const finder = (e: HistoryEntry | string = entry()) => (id: unknown): ResumeTarget =>
+  typeof e === 'string' ? { ok: false, reason: e } : id === e.sessionId ? { ok: true, entry: e } : { ok: false, reason: 'session not found' };
+const resumeArgs = (b: unknown, find = finder(), e = env()): string[] => {
+  const p = planResume(b, find, e);
+  if (!p.ok) throw new Error(p.reason);
+  return p.args;
+};
+
+describe('planResume', () => {
+  test('resumes in the session folder with its config folder and its own model', () => {
+    const a = resumeArgs({ sessionId: SID, model: '' });
+    expect(a[0]).toBe('--working-directory=/w/proj');
+    expect(a).toContain('CLAUDE_CONFIG_DIR=/h/.claude-personal');
+    expect(a.slice(-4)).toEqual(['claude', '--model=claude-opus-5-5', '--resume', SID]);
+  });
+  test('the default config folder unsets CLAUDE_CONFIG_DIR', () => {
+    const a = resumeArgs({ sessionId: SID, model: '' }, finder(entry({ configDir: '/h/.claude' })));
+    expect(a).toEqual(expect.arrayContaining(['-u', 'CLAUDE_CONFIG_DIR']));
+    expect(a.some(x => x.startsWith('CLAUDE_CONFIG_DIR='))).toBe(false);
+  });
+  test('an alias overrides the model; no recorded model, or a bad one, passes none', () => {
+    expect(resumeArgs({ sessionId: SID, model: 'sonnet' }).slice(-3)).toEqual(['--model=sonnet', '--resume', SID]);
+    expect(resumeArgs({ sessionId: SID, model: '' }, finder(entry({ model: undefined }))).slice(-3)).toEqual(['claude', '--resume', SID]);
+    expect(resumeArgs({ sessionId: SID, model: '' }, finder(entry({ model: '<synthetic>' }))).slice(-3)).toEqual(['claude', '--resume', SID]);
+  });
+  test('bad requests and unknown models are refused', () => {
+    expect(planResume({ sessionId: SID, model: 'gpt' }, finder(), env())).toEqual({ ok: false, reason: 'unknown model' });
+    expect(planResume('junk', finder(), env())).toEqual({ ok: false, reason: 'bad request' });
+    expect(planResume({ sessionId: SID }, finder(), env())).toEqual({ ok: false, reason: 'bad request' });
+    expect(planResume({ model: '' }, finder(), env())).toEqual({ ok: false, reason: 'bad request' });
+  });
+  test('review focus 2: the finder refusal is returned', () => {
+    expect(planResume({ sessionId: SID, model: '' }, finder('session is already running'), env()))
+      .toEqual({ ok: false, reason: 'session is already running' });
+  });
+  test('review focus 3: folder and config folder in the request are ignored', () => {
+    const a = resumeArgs({ sessionId: SID, model: '', cwd: '/w/evil', configDir: '/h/.claude' });
+    expect(a[0]).toBe('--working-directory=/w/proj');
+    expect(a).toContain('CLAUDE_CONFIG_DIR=/h/.claude-personal');
+    expect(a.join(' ')).not.toContain('/w/evil');
+  });
+});
+
+describe('Launcher.resume', () => {
+  test('ok once a new wrapper session exists', async () => {
+    const d = fake({ tmuxSessions: seq([], ['0v5-7']) });
+    expect(await new Launcher(env(), d).resume({ sessionId: SID, model: '' }, finder())).toEqual({ ok: true });
+    expect(d.runs).toHaveLength(1);
+    expect(d.runs[0].args).toEqual(resumeArgs({ sessionId: SID, model: '' }));
+  });
+  test('a refused plan runs nothing', async () => {
+    const d = fake();
+    expect(await new Launcher(env(), d).resume({ sessionId: SID, model: '' }, finder('folder not found')))
+      .toEqual({ ok: false, reason: 'folder not found' });
+    expect(d.runs).toHaveLength(0);
+  });
+  test('one resume at a time', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(r => { release = r; });
+    const d = fake({ run: async () => { await gate; }, tmuxSessions: seq([], ['0v5-1'], [], ['0v5-1', '0v5-2']) });
+    const l = new Launcher(env(), d);
+    const first = l.resume({ sessionId: SID, model: '' }, finder());
+    expect(await l.resume({ sessionId: SID, model: '' }, finder())).toEqual({ ok: false, reason: 'a resume is already starting' });
+    release();
+    expect(await first).toEqual({ ok: true });
+    expect(await l.resume({ sessionId: SID, model: '' }, finder())).toEqual({ ok: true });
+  });
 });
