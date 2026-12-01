@@ -7,9 +7,10 @@ export const MAX_DIFF_BYTES = 1_048_576;
 export const FILES_TTL_MS = 5000;
 /**
  * Put before every git command. A repository's own configuration must not be able to start a program
- * (fsmonitor, pager) and a read must not take locks or write the index.
+ * (fsmonitor, pager) and a read must not take locks or write the index. A path from a request is a path and
+ * nothing else: without --literal-pathspecs, `:/` or `:(top)x` would reach files outside the workspace folder.
  */
-export const GIT_SAFE = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.pager=cat'] as const;
+export const GIT_SAFE = ['--no-optional-locks', '--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'core.pager=cat'] as const;
 
 /** Runs git with these arguments in `cwd`. Rejects when git cannot be started or times out. */
 export type GitRun = (args: string[], cwd: string, stdin?: string) => Promise<{ code: number; stdout: Buffer }>;
@@ -115,10 +116,14 @@ export class Git {
   async ignored(root: string, paths: string[]): Promise<Set<string>> {
     if (paths.length === 0) return new Set();
     try {
-      const r = await this.run(['check-ignore', '-z', '--stdin'], root, paths.join('\0') + '\0');
+      // check-ignore refuses literal pathspecs, so they are switched back on for it; a name that starts with
+      // ':' is given as './:name' so that it cannot be read as pathspec magic.
+      const sent = paths.map(p => (p.startsWith(':') ? `./${p}` : p));
+      const r = await this.run(['--no-literal-pathspecs', 'check-ignore', '-z', '--stdin'], root, sent.join('\0') + '\0');
       // Exit 1 means none of them is ignored.
       if (r.code !== 0) return new Set();
-      return new Set(r.stdout.toString('utf8').split('\0').filter(Boolean));
+      const hit = new Set(r.stdout.toString('utf8').split('\0').filter(Boolean));
+      return new Set(paths.filter((p, i) => hit.has(sent[i])));
     } catch {
       return new Set();
     }

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { ChangeStatus, DiffView, FileView } from '@0v5rvi5w/service/workspaces';
 import { fetchDiff, fetchFile } from './api';
+import { CodeRows } from './Code';
 import { Diff } from './Diff';
 import { highlightLines } from './highlight';
 import { OUTSIDE_TITLE } from './links';
@@ -61,47 +62,30 @@ export function Viewer({ root, path, line, endLine, view, changed, hasHead, refr
   const text = data?.file?.kind === 'text' ? data.file : undefined;
   const lines = useMemo(() => (text && !rendered ? highlightLines(text.text, path, text.size) : []), [text, rendered, path]);
 
-  const marked = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (line && lines.length) marked.current?.scrollIntoView({ block: 'center' });
-  }, [line, endLine, lines]);
-
   const go = (v: 'diff' | undefined) =>
     navigate({ tab: 'workspaces', root, path, ...(v ? { view: v } : line ? { line, ...(endLine ? { endLine } : {}) } : {}) }, { replace: true });
-  const fileLink = (href: string): LinkState | undefined => {
-    const t = linkTarget(path, href);
-    if (t === undefined) return undefined;
-    if (t === 'outside') return { state: 'disabled', title: OUTSIDE_TITLE };
-    return { state: 'link', onClick: () => navigate({ tab: 'workspaces', root, ...t }) };
-  };
-
   const last = endLine && line && endLine > line ? endLine : line;
-  let body;
-  if (!data) body = null;
-  else if (data.diff) {
-    body = 'diff' in data.diff
-      ? <Diff diff={data.diff.diff} truncated={data.diff.truncated} />
-      : <div class="viewer-empty">{data.diff.reason}</div>;
-  } else if (data.file?.kind === 'binary') body = <div class="viewer-empty">Binary file, not shown</div>;
-  else if (data.file?.kind === 'too-large') body = <div class="viewer-empty">{`File is too large to show (${megabytes(data.file.size)} MB)`}</div>;
-  else if (data.file?.kind === 'error') body = <div class="viewer-empty">{data.file.reason}</div>;
-  else if (text && rendered) body = <div class="viewer-md"><Markdown text={text.text} fileLink={fileLink} breaks={false} /></div>;
-  else {
-    body = (
-      <div class="code">
-        {lines.map((l, i) => {
-          const n = i + 1;
-          const on = !!line && n >= line && n <= (last ?? line);
-          return (
-            <div class={`code-row${on ? ' marked' : ''}`} key={n} ref={n === line ? marked : undefined}>
-              <span class="ln">{n}</span>
-              <span class="lc">{l}</span>
-            </div>
-          );
-        })}
-      </div>
-    );
-  }
+  // The same element object is handed back while nothing about the file changed, so a re-render of the page
+  // (every session event causes one) does not walk a large file's rows again.
+  const body = useMemo(() => {
+    const fileLink = (href: string): LinkState | undefined => {
+      const t = linkTarget(path, href);
+      if (t === undefined) return undefined;
+      if (t === 'outside') return { state: 'disabled', title: OUTSIDE_TITLE };
+      return { state: 'link', onClick: () => navigate({ tab: 'workspaces', root, ...t }) };
+    };
+    if (!data) return null;
+    if (data.diff) {
+      return 'diff' in data.diff
+        ? <Diff diff={data.diff.diff} truncated={data.diff.truncated} />
+        : <div class="viewer-empty">{data.diff.reason}</div>;
+    }
+    if (data.file?.kind === 'binary') return <div class="viewer-empty">Binary file, not shown</div>;
+    if (data.file?.kind === 'too-large') return <div class="viewer-empty">{`File is too large to show (${megabytes(data.file.size)} MB)`}</div>;
+    if (data.file?.kind === 'error') return <div class="viewer-empty">{data.file.reason}</div>;
+    if (text && rendered) return <div class="viewer-md"><Markdown text={text.text} fileLink={fileLink} breaks={false} /></div>;
+    return <CodeRows lines={lines} line={line} last={last} />;
+  }, [data, text, rendered, lines, line, last, root, path]);
 
   return (
     <div class="viewer">

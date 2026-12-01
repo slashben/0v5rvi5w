@@ -89,6 +89,23 @@ describe('Git against a real repository', () => {
     expect((await g.files(dir))!.sort()).toEqual(['.gitignore', 'new.ts', 'src/a.ts']);
     expect(await g.ignored(dir, ['node_modules', 'src/a.ts', 'new.ts'])).toEqual(new Set(['node_modules']));
     expect(await g.ignored(dir, ['src/a.ts'])).toEqual(new Set());
+    write('.gitignore', 'node_modules\n:secret\n'); write(':secret', ''); write(':(top)src', '');
+    expect(await g.ignored(dir, [':secret', ':(top)src', 'src'])).toEqual(new Set([':secret']));
+  });
+
+  it('takes a diff path literally, never as a pathspec', async () => {
+    init(); write('top.txt', '1\n'); write('pkg/in.txt', '1\n'); write('pkg/ab.txt', '1\n'); write('pkg/a?.txt', '1\n'); write('pkg/:x', '1\n'); commit();
+    write('top.txt', 'TOP\n'); write('pkg/in.txt', 'IN\n'); write('pkg/ab.txt', 'AB\n'); write('pkg/a?.txt', 'Q\n'); write('pkg/:x', 'COLON\n');
+    const g = git();
+    const root = join(dir, 'pkg');
+    for (const p of [':/', ':(top)top.txt', ':(glob)**', '*', ':!in.txt']) {
+      const d = await g.diff(root, p);
+      expect(d?.diff ?? '', p).toBe('');
+    }
+    const q = (await g.diff(root, 'a?.txt'))!.diff;
+    expect(q).toContain('+Q');
+    expect(q).not.toContain('+AB');
+    expect((await g.diff(root, ':x'))!.diff).toContain('+COLON');
   });
 
   it('does not run a program named in the repository config', async () => {

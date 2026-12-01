@@ -946,4 +946,19 @@ describe('workspace routes', () => {
     expect(JSON.parse((await get(`/api/workspaces/git?root=${root}`)).body)).toEqual({ repo: false });
     expect(JSON.parse((await get(`/api/workspaces/diff?root=${root}&path=src%2Fa.ts`)).body)).toEqual({ kind: 'error', reason: 'File not found' });
   });
+
+  test('a real Workspaces refuses a diff path that is not a plain path below the root', async () => {
+    const { Workspaces } = await import('./workspaces.js');
+    const { Git } = await import('./git.js');
+    const asked: string[] = [];
+    const git = new Git(async args => { if (args[0] === 'diff') asked.push(args[args.length - 1]); return { code: 0, stdout: Buffer.from('') }; });
+    await startWs(new Workspaces(git));
+    for (const p of ['.', './', 'a/./b', '', '..', 'a/../b', '/etc/passwd', '.git/config', 'a/.git/x', 'a//b']) {
+      const r = await get(`/api/workspaces/diff?root=${ROOT}&path=${encodeURIComponent(p)}`);
+      expect(JSON.parse(r.body), p).toEqual({ kind: 'error', reason: 'File not found' });
+    }
+    expect(asked).toEqual([]);
+    expect(JSON.parse((await get(`/api/workspaces/diff?root=${ROOT}&path=src%2Fa.ts`)).body)).toEqual({ diff: '', truncated: false });
+    expect(asked).toEqual(['src/a.ts']);
+  });
 });

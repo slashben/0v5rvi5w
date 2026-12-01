@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import type { GitSummary } from '@0v5rvi5w/service/workspaces';
 import { fetchGit } from './api';
@@ -111,14 +111,25 @@ export function Workspaces({ views, route, hidden, onOpenSession }: WorkspacesPr
   useEffect(() => {
     if (hidden || !openKey) return;
     let live = true;
+    const flying = new Set<string>();
     const load = () => {
+      // Nobody is looking while the browser tab is in the background.
+      if (document.hidden) return;
       for (const cwd of openKey.split('\0')) {
-        void fetchGit(cwd).then(g => { if (live) setGits(prev => ({ ...prev, [cwd]: g })); });
+        // A slow repository must not pile up git processes: one question at a time per folder.
+        if (flying.has(cwd)) continue;
+        flying.add(cwd);
+        void fetchGit(cwd).then(g => {
+          flying.delete(cwd);
+          if (!live) return;
+          setGits(prev => (JSON.stringify(prev[cwd]) === JSON.stringify(g) ? prev : { ...prev, [cwd]: g }));
+        });
       }
     };
     load();
     const t = setInterval(load, GIT_POLL_MS);
-    return () => { live = false; clearInterval(t); };
+    document.addEventListener('visibilitychange', load);
+    return () => { live = false; clearInterval(t); document.removeEventListener('visibilitychange', load); };
   }, [hidden, openKey, refresh]);
 
   const toggle = (cwd: string) => setOpen(prev => {
@@ -126,6 +137,20 @@ export function Workspaces({ views, route, hidden, onOpenSession }: WorkspacesPr
     if (next.has(cwd)) next.delete(cwd); else next.add(cwd);
     return next;
   });
+
+  const onRefresh = useCallback(() => setRefresh(n => n + 1), []);
+  const file = route.tab === 'workspaces' && known ? route : undefined;
+  const repo = root !== undefined && gits[root]?.repo ? gits[root] : undefined;
+  const changed = repo && 'changed' in repo ? repo.changed.find(c => c.path === file?.path)?.status : undefined;
+  const hasHead = repo && 'head' in repo ? repo.head : false;
+  // The same element while nothing about the open file changed: see Viewer.
+  const viewer = useMemo(() => (file?.root && file.path
+    ? <Viewer
+        key={`${file.root}\0${file.path}`}
+        root={file.root} path={file.path} line={file.line} endLine={file.endLine} view={file.view}
+        changed={changed} hasHead={hasHead} refresh={refresh} onRefresh={onRefresh}
+      />
+    : null), [file?.root, file?.path, file?.line, file?.endLine, file?.view, changed, hasHead, refresh, onRefresh]);
 
   return (
     <div class="workspaces" hidden={hidden}>
@@ -141,20 +166,7 @@ export function Workspaces({ views, route, hidden, onOpenSession }: WorkspacesPr
       <div class="ws-view">
         {root !== undefined && !known
           ? <div class="viewer-empty">This workspace has no running session any more.</div>
-          : route.tab === 'workspaces' && root !== undefined && route.path
-            ? (() => {
-                const g = gits[root];
-                const repo = g?.repo ? g : undefined;
-                return (
-                  <Viewer
-                    key={`${root}\0${route.path}`}
-                    root={root} path={route.path} line={route.line} endLine={route.endLine} view={route.view}
-                    changed={repo?.changed.find(c => c.path === route.path)?.status} hasHead={repo?.head ?? false}
-                    refresh={refresh} onRefresh={() => setRefresh(n => n + 1)}
-                  />
-                );
-              })()
-            : <div class="viewer-empty">Choose a file.</div>}
+          : viewer ?? <div class="viewer-empty">Choose a file.</div>}
       </div>
     </div>
   );

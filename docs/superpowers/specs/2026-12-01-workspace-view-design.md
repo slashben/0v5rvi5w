@@ -230,6 +230,11 @@ as a script or a page from the service's origin.)
   `core.fsmonitor` off, `diff` with `--no-ext-diff --no-textconv`, no pager, no prompts
   (`GIT_TERMINAL_PROMPT=0`). Paths are passed after `--`.
 - git missing or failing: the workspace is treated as not a repository (tree and files still work).
+- Request paths are passed with `--literal-pathspecs`, so a path can never be read as pathspec magic (`:/`, `:(top)…`, globs).
+- Known limit (accepted after the final review): a clean/process filter that the repository's own `.git/config`
+  defines (`filter.<name>.clean`) still runs when git compares modified files. git has no switch to turn filters
+  off. `.git/config` does not come with a clone, so this needs someone who can already write to the local
+  repository, where every git command run by the user or by a session is exposed the same way.
 
 ### Security notes
 
