@@ -103,6 +103,36 @@ describe('PromptBox', () => {
     fireEvent.click(screen.getByLabelText('Interrupt'));
     await waitFor(() => expect(screen.getByText('no pane')).toBeTruthy());
   });
+  it('calls onSent after a successful send', async () => {
+    const onSent = vi.fn();
+    render(<PromptBox view={view} onSent={onSent} />);
+    type('hello');
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+  });
+  it('does not call onSent when sending fails', async () => {
+    vi.mocked(api.sendPrompt).mockResolvedValueOnce({ ok: false, reason: 'VS Code did not respond' });
+    const onSent = vi.fn();
+    render(<PromptBox view={view} onSent={onSent} />);
+    type('hello');
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() => expect(screen.getByText('VS Code did not respond')).toBeTruthy());
+    expect(onSent).not.toHaveBeenCalled();
+  });
+  it('calls onInterrupt after a successful interrupt', async () => {
+    const onInterrupt = vi.fn();
+    render(<PromptBox view={{ ...view, state: 'working' }} onInterrupt={onInterrupt} />);
+    fireEvent.click(screen.getByLabelText('Interrupt'));
+    await waitFor(() => expect(onInterrupt).toHaveBeenCalledTimes(1));
+  });
+  it('does not call onInterrupt when interrupt fails', async () => {
+    vi.mocked(api.interrupt).mockResolvedValueOnce({ ok: false, reason: 'no pane' });
+    const onInterrupt = vi.fn();
+    render(<PromptBox view={{ ...view, state: 'working' }} onInterrupt={onInterrupt} />);
+    fireEvent.click(screen.getByLabelText('Interrupt'));
+    await waitFor(() => expect(screen.getByText('no pane')).toBeTruthy());
+    expect(onInterrupt).not.toHaveBeenCalled();
+  });
   it('control none shows the explanation and no textarea', () => {
     render(<PromptBox view={{ ...view, control: 'none' }} />);
     expect(screen.queryByRole('textbox')).toBeNull();
