@@ -90,7 +90,7 @@ export function planLaunch(body: unknown, env: LaunchEnv): Plan {
 
   const shell = env.shell && ['bash', 'zsh'].includes(basename(env.shell)) ? env.shell : '/bin/bash';
   // ~/.claude is Claude Code's default; naming it explicitly would move its global config file, so unset instead.
-  const configEnv = configDir === join(env.home, '.claude') ? ['-u', 'CLAUDE_CONFIG_DIR'] : [`CLAUDE_CONFIG_DIR=${configDir}`];
+  const configEnv = configDir.replace(/\/+$/, '') === join(env.home, '.claude') ? ['-u', 'CLAUDE_CONFIG_DIR'] : [`CLAUDE_CONFIG_DIR=${configDir}`];
   return { ok: true, cmd: 'gnome-terminal', args: [
     `--working-directory=${dir}`, '--', shell, '-ic', 'exec "$@"', '_', 'env', ...configEnv,
     env.node, env.cli, 'claude',

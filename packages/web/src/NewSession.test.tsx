@@ -112,7 +112,18 @@ describe('NewSession', () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Browse…' }));
     await waitFor(() => expect(field('Workspace').value).toBe('/w/picked'));
-    expect(api.browseFolder).toHaveBeenCalledWith('/h/work');
+    expect(api.browseFolder).toHaveBeenCalledWith('/h/work', expect.any(AbortSignal));
+  });
+
+  it('closing the form while the folder dialog is open cancels the request', async () => {
+    vi.mocked(api.browseFolder).mockReturnValue(new Promise(() => {}));
+    const { unmount } = await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Browse…' }));
+    await waitFor(() => expect(api.browseFolder).toHaveBeenCalledTimes(1));
+    const signal = vi.mocked(api.browseFolder).mock.calls[0][1] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    unmount();
+    expect(signal.aborted).toBe(true);
   });
 
   it('a cancelled Browse changes nothing; a failed one shows the reason', async () => {

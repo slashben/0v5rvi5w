@@ -69,13 +69,14 @@ export const sendPrompt = (key: string, text: string): Promise<JumpResult> => co
 export const interrupt = (key: string): Promise<JumpResult> => control(key, 'interrupt', {});
 
 /** POST to a route that starts a process: the service accepts it only with these headers, from its own page. */
-async function launchPost<T extends { ok: boolean }>(path: string, body: unknown): Promise<T | { ok: false; reason: string }> {
+async function launchPost<T extends { ok: boolean }>(path: string, body: unknown, signal?: AbortSignal): Promise<T | { ok: false; reason: string }> {
   let r: Response;
   try {
     r = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-0v5rvi5w': '1' },
       body: JSON.stringify(body),
+      signal,
     });
   } catch {
     return { ok: false, reason: 'service unreachable' };
@@ -100,5 +101,9 @@ export async function fetchLaunchOptions(): Promise<LaunchOptions | undefined> {
 
 export interface LaunchRequest { configDir: string; cwd: string; model: string; name: string; extraArgs: string }
 export const launchSession = (req: LaunchRequest): Promise<JumpResult> => launchPost<JumpResult>('/api/launch', req);
-/** Opens the desktop's folder dialog on the service's machine; resolves when the user answers it. */
-export const browseFolder = (start: string): Promise<BrowseResult> => launchPost<BrowseResult>('/api/launch/browse', { start });
+/**
+ * Opens the desktop's folder dialog on the service's machine; resolves when the user answers it.
+ * Aborting `signal` closes the request, which makes the service close the dialog.
+ */
+export const browseFolder = (start: string, signal?: AbortSignal): Promise<BrowseResult> =>
+  launchPost<BrowseResult>('/api/launch/browse', { start }, signal);

@@ -21,6 +21,9 @@ export function NewSession({ onClose }: { onClose: () => void }) {
   // State updates land after the event: a ref keeps a second click in the same tick from sending twice.
   const busy = useRef(false);
   const first = useRef<HTMLSelectElement>(null);
+  // Aborted when the form goes away, so a folder dialog left open (perhaps behind the browser) is closed too.
+  const gone = useRef(new AbortController());
+  useEffect(() => () => gone.current.abort(), []);
 
   useEffect(() => {
     let live = true;
@@ -54,7 +57,8 @@ export function NewSession({ onClose }: { onClose: () => void }) {
     if (browsing) return;
     setBrowsing(true);
     setFailure(undefined);
-    const r = await browseFolder(cwd.trim());
+    const r = await browseFolder(cwd.trim(), gone.current.signal);
+    if (gone.current.signal.aborted) return;
     setBrowsing(false);
     if (r.ok) setCwd(r.path);
     else if ('reason' in r) setFailure(r.reason);

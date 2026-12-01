@@ -48,6 +48,10 @@ describe('planLaunch', () => {
     expect(a.slice(6, 9)).toEqual(['env', '-u', 'CLAUDE_CONFIG_DIR']);
     expect(a.some(x => x.startsWith('CLAUDE_CONFIG_DIR='))).toBe(false);
   });
+  test('the default config folder written with a trailing slash still unsets the variable', () => {
+    const a = args(body({ configDir: '/h/.claude/' }), env({ configDirs: ['/h/.claude/'] }));
+    expect(a.slice(6, 9)).toEqual(['env', '-u', 'CLAUDE_CONFIG_DIR']);
+  });
   test('empty model and name pass no flag; a name starting with a dash stays one element', () => {
     const a = args(body({ model: '', name: '', extraArgs: '' }));
     expect(a.slice(-3)).toEqual(['/n/node', '/s/cli.js', 'claude']);
