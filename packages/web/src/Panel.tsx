@@ -7,6 +7,7 @@ import { AskCard } from './AskCard';
 import { isCandidate, OUTSIDE_TITLE, toolFile } from './links';
 import { Markdown, type LinkState } from './Markdown';
 import { PromptBox } from './PromptBox';
+import { captureAnchor, restoreAnchor, type Anchor } from './scrollAnchor';
 import { navigate } from './route';
 import { useFileLinks } from './useFileLinks';
 import { useJump } from './useJump';
@@ -55,12 +56,19 @@ function EventLine({ item }: { item: PanelItem }) {
   );
 }
 
-/** `active` is false while the panel is mounted but not on screen (another tab of the dashboard is shown). */
-export function Panel({ view, now, onClose, active = true }: { view: SessionView; now: number; onClose: () => void; active?: boolean }) {
+/**
+ * `active` is false while the panel is mounted but not on screen (another tab of the dashboard is shown).
+ * `onActivate` is called when you work in the panel: a mouse press, focus, or a key other than Escape.
+ */
+export function Panel({ view, now, onClose, onActivate, active = true }: {
+  view: SessionView; now: number; onClose: () => void; onActivate?: () => void; active?: boolean;
+}) {
   const [items, setItems] = useState<PanelItem[]>([]);
   const [error, setError] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  // The item at the top while scrolled up, kept in place when the panel's width changes.
+  const anchor = useRef<Anchor>();
   const { failure, run } = useJump(view.key);
   const [quit, setQuit] = useState<'off' | 'confirm' | 'pending'>('off');
   // Unlike a failed jump, a failed quit stays until the next action: the session is still running.
@@ -126,11 +134,28 @@ export function Panel({ view, now, onClose, active = true }: { view: SessionView
 
   const onScroll = () => {
     const el = scroller.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    if (!el) return;
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    anchor.current = stick.current ? undefined : captureAnchor(el);
   };
 
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+      else if (anchor.current) restoreAnchor(el, anchor.current);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   return (
-    <aside class="panel" aria-label="Transcript">
+    <aside
+      class="panel" aria-label="Transcript"
+      onMouseDown={onActivate} onFocusIn={onActivate}
+      onKeyDown={e => { if (e.key !== 'Escape') onActivate?.(); }}
+    >
       <header class="panel-head">
         <div class="panel-title">
           <h2>{view.name}</h2>

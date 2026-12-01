@@ -371,3 +371,57 @@ describe('file links', () => {
     expect(parseHash(location.hash)).toEqual({ tab: 'workspaces', root: '/w/repo' });
   });
 });
+
+describe('width changes', () => {
+  let fire: (() => void) | undefined;
+  const RO = globalThis.ResizeObserver;
+  afterEach(() => { fire = undefined; (globalThis as { ResizeObserver?: unknown }).ResizeObserver = RO; });
+  const installRO = () => {
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+      constructor(cb: () => void) { fire = cb; }
+      observe() {}
+      disconnect() {}
+    };
+  };
+  const items: PanelItem[] = ['one', 'two', 'three'].map((t, i) => ({ kind: 'user', id: 'u' + i, at: i, text: t }));
+  const size = (el: HTMLElement, prop: 'scrollHeight' | 'clientHeight', v: number) =>
+    Object.defineProperty(el, prop, { configurable: true, value: v });
+  const rect = (el: Element, top: number, bottom: number) =>
+    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ top, bottom } as DOMRect);
+  const open = async () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue(items);
+    const { container } = render(<Panel view={view} now={0} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText('three')).toBeTruthy());
+    return container.querySelector('.panel-body') as HTMLElement;
+  };
+
+  it('stuck to the bottom: a resize re-pins to the bottom', async () => {
+    installRO();
+    const body = await open();
+    size(body, 'scrollHeight', 1000); size(body, 'clientHeight', 200);
+    body.scrollTop = 800;
+    fireEvent.scroll(body);
+    size(body, 'scrollHeight', 700);
+    fire!();
+    expect(body.scrollTop).toBe(700);
+  });
+
+  it('scrolled up: a resize keeps the top visible item in place', async () => {
+    installRO();
+    const body = await open();
+    size(body, 'scrollHeight', 1000); size(body, 'clientHeight', 200);
+    const kids = Array.from(body.children);
+    rect(body, 0, 200);
+    rect(kids[0], -80, 0); rect(kids[1], 0, 80); rect(kids[2], 80, 160);
+    body.scrollTop = 100;
+    fireEvent.scroll(body);
+    rect(kids[1], -40, 20);
+    fire!();
+    expect(body.scrollTop).toBe(60);
+  });
+
+  it('without ResizeObserver the panel still renders', async () => {
+    delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+    expect(await open()).toBeTruthy();
+  });
+});

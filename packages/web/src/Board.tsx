@@ -28,6 +28,9 @@ export function Board() {
   const [group, setGroup] = useState(loadGroup);
   const [openKey, setOpenKey] = useState<string | undefined>();
   const [creating, setCreating] = useState(false);
+  // The panel widens while you work in it, and opens narrow.
+  const [wide, setWide] = useState(false);
+  const select = (key: string | undefined) => { setOpenKey(key); setWide(false); };
   const route = useRoute();
   const onSessions = route.tab === 'sessions';
   // The Workspaces code is fetched on the first visit and then stays mounted, as the board does.
@@ -41,6 +44,17 @@ export function Board() {
     return () => { live = false; };
   }, [onSessions, Ws]);
 
+  useEffect(() => {
+    // Escape collapses the panel, unless something else handled it or it would clear typed text.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const t = e.target;
+      if ((t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && t.value !== '') return;
+      setWide(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   useEffect(() => subscribe(v => { setViews(v); setNow(Date.now()); }, setUp), []);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -57,10 +71,10 @@ export function Board() {
   };
 
   const openView = views.find(v => v.key === openKey);
-  const box = (v: SessionView) => <Box key={v.key} view={v} now={now} selected={v.key === openKey} onOpen={setOpenKey} />;
+  const box = (v: SessionView) => <Box key={v.key} view={v} now={now} selected={v.key === openKey} onOpen={select} />;
 
   return (
-    <div class={`app${up ? '' : ' down'}${openView ? ' has-panel' : ''}`}>
+    <div class={`app${up ? '' : ' down'}${openView ? ' has-panel' : ''}${openView && wide ? ' panel-wide' : ''}`}>
       {!up && <div class="banner" role="alert">Service unreachable. Retrying…</div>}
       <header class="top">
         <div class="top-left">
@@ -81,7 +95,7 @@ export function Board() {
         </div>
       </header>
       <div class="main" hidden={!onSessions}>
-        <div class="board">
+        <div class="board" onClick={() => setWide(false)}>
           {COLUMNS.map(c => {
             const count = views.filter(v => v.column === c.id).length;
             return (
@@ -99,12 +113,12 @@ export function Board() {
             );
           })}
         </div>
-        {openView && <Panel key={openView.key} view={openView} now={now} onClose={() => setOpenKey(undefined)} active={onSessions} />}
+        {openView && <Panel key={openView.key} view={openView} now={now} onClose={() => select(undefined)} onActivate={() => setWide(true)} active={onSessions} />}
       </div>
       {Ws && (
         <Ws
           views={views} route={route} hidden={onSessions}
-          onOpenSession={key => { setOpenKey(key); navigate({ tab: 'sessions' }); }}
+          onOpenSession={key => { select(key); navigate({ tab: 'sessions' }); }}
         />
       )}
       {creating && <NewSession onClose={() => setCreating(false)} />}
