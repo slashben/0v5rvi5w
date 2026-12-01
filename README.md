@@ -15,6 +15,7 @@ answer a session's permission requests and questions, send it a prompt, or inter
 - VS Code, for jumping into integrated terminals
 - Node and npm
 - Optional: `tmux`, for sending prompts to sessions outside VS Code
+- Optional: `git`, for the branch, changed files and diffs in the Workspaces tab
 
 ## Install
 
@@ -63,6 +64,23 @@ leaves Waiting only when the session moves on.
 "Quit session" in a session's panel ends it by typing `/quit` into its terminal, after you confirm.
 A running turn is interrupted first. It is offered for sessions the dashboard can type into, and not
 while a request is waiting for your answer. A VS Code terminal tab stays open after its session ends.
+
+The "Workspaces" tab lists each folder that has a running session: its sessions, its git branch and
+changed files (when it is a git repository), and its files as a tree. A file opens read-only, with
+syntax highlighting; a Markdown file is rendered; a changed file can be shown as its diff against
+`HEAD`. Files that git ignores are hidden in the tree until "show all" is on. A folder leaves the tab
+when its last session ends.
+
+File references in a session's chat are links into that tab: the file name on a Read, Edit or Write
+line, and paths Claude writes in backticks (`src/a.ts:42` opens the file at line 42). Only files inside
+the session's own folder open; a path elsewhere is shown struck through. The browser's Back button
+returns to the chat. Clicking the folder path in the panel, or a workspace label on the grouped board,
+opens that workspace.
+
+Limits: files over 1 MB and binary files are not shown, files over 200 KB are shown without colours,
+and an open file is re-read only when it is opened or on "Refresh". File contents are served only to
+the dashboard's own page on loopback, only for folders with a running session, and never from a
+`.git` folder; ignored files such as `.env` can be opened.
 
 A small "limited" mark (a dotted circle) means the session has sent no hook events yet (for example
 it started before install), so its state comes from the registry alone and a permission prompt may
