@@ -12,7 +12,7 @@ vi.mock('./api', () => ({
   fetchTranscript: vi.fn((key: string) =>
     key === 'a' ? Promise.resolve([{ kind: 'user', id: 'u', at: 1, text: 'secret-from-A' }]) : new Promise(() => {})),
   markSeen: vi.fn(async () => {}),
-  fetchCommands: vi.fn(async () => []),
+  fetchCommands: vi.fn(async () => ({ commands: [], available: false })),
   sendPrompt: vi.fn(),
   interrupt: vi.fn(),
   jump: vi.fn(async () => ({ ok: true })),

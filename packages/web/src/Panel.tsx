@@ -7,6 +7,7 @@ import { AskCard } from './AskCard';
 import { isCandidate, OUTSIDE_TITLE, toolFile } from './links';
 import { Markdown, type LinkState } from './Markdown';
 import { PromptBox } from './PromptBox';
+import { captureAnchor, restoreAnchor, type Anchor } from './scrollAnchor';
 import { navigate } from './route';
 import { useFileLinks } from './useFileLinks';
 import { useJump } from './useJump';
@@ -66,6 +67,8 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
   const [error, setError] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  // The item at the top while scrolled up, kept in place when the panel's width changes.
+  const anchor = useRef<Anchor>();
   const { failure, run } = useJump(view.key);
   const [quit, setQuit] = useState<'off' | 'confirm' | 'pending'>('off');
   // Unlike a failed jump, a failed quit stays until the next action: the session is still running.
@@ -131,8 +134,21 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
 
   const onScroll = () => {
     const el = scroller.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    if (!el) return;
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    anchor.current = stick.current ? undefined : captureAnchor(el);
   };
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+      else if (anchor.current) restoreAnchor(el, anchor.current);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   return (
     <aside
