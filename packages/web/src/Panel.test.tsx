@@ -112,6 +112,22 @@ describe('Panel', () => {
     expect(out.querySelector('code, strong')).toBeNull();
   });
 
+  it('a background task notification is a dim event line, details on click', async () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([
+      { kind: 'event', id: 'e', at: 1, text: 'Background command "Build" completed (exit code 0)', event: { status: 'completed', detail: 'Task: b1\nOutput: /tmp/b1.output' } },
+      { kind: 'event', id: 'f', at: 2, text: 'Agent "Review" failed', event: { status: 'failed', detail: 'Task: a1' } },
+    ]);
+    const { container } = render(<Panel view={view} now={0} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText('⚙ Background command "Build" completed (exit code 0)')).toBeTruthy());
+    const [ok, bad] = [...container.querySelectorAll('.item.event')];
+    expect(ok.querySelector('.who')).toBeNull();
+    expect(ok.classList.contains('event-bad')).toBe(false);
+    expect(bad.classList.contains('event-bad')).toBe(true);
+    expect(container.querySelector('.tooldetail')).toBeNull();
+    fireEvent.click(ok.querySelector('button')!);
+    expect(ok.querySelector('.tooldetail pre')!.textContent).toBe('Task: b1\nOutput: /tmp/b1.output');
+  });
+
   it('a compaction marker is a divider line without a speaker', async () => {
     vi.mocked(api.fetchTranscript).mockResolvedValue([
       { kind: 'marker', id: 'm', at: 1, text: 'Conversation compacted' },

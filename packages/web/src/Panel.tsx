@@ -39,6 +39,22 @@ function ToolLine({ item, cwd }: { item: PanelItem; cwd: string }) {
   );
 }
 
+/** Something the harness told the model, such as a background task finishing: one dim line, details on click. */
+function EventLine({ item }: { item: PanelItem }) {
+  const [open, setOpen] = useState(false);
+  const status = item.event?.status;
+  const detail = item.event?.detail;
+  const bad = status !== undefined && status !== 'completed';
+  return (
+    <div class={`item event${bad ? ' event-bad' : ''}`}>
+      <button class="toolline" aria-expanded={detail ? open : undefined} disabled={!detail} onClick={() => setOpen(!open)}>
+        {`⚙ ${item.text ?? ''}`}
+      </button>
+      {open && detail && <div class="tooldetail"><pre>{detail}</pre></div>}
+    </div>
+  );
+}
+
 /** `active` is false while the panel is mounted but not on screen (another tab of the dashboard is shown). */
 export function Panel({ view, now, onClose, active = true }: { view: SessionView; now: number; onClose: () => void; active?: boolean }) {
   const [items, setItems] = useState<PanelItem[]>([]);
@@ -159,6 +175,8 @@ export function Panel({ view, now, onClose, active = true }: { view: SessionView
         {items.map(i =>
           i.kind === 'tool'
             ? <ToolLine key={i.id} item={i} cwd={view.cwd} />
+            : i.kind === 'event'
+            ? <EventLine key={i.id} item={i} />
             : i.kind === 'marker'
             ? <div key={i.id} class="item marker">{i.text}</div>
             : (

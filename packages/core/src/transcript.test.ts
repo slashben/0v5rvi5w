@@ -103,3 +103,25 @@ test('compaction: the summary is hidden and the boundary becomes a marker', () =
     L({type:'user', uuid:'u1', timestamp:'2026-12-01T10:00:02Z', message:{content:'next'}})]);
   expect(items.map(i => [i.kind, i.text])).toEqual([['marker', 'Conversation compacted automatically'], ['user', 'next']]);
 });
+
+test('task notifications become events, not user messages', () => {
+  const note = (status: string, summary: string, extra = '') => `<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n` +
+    `<output-file>/tmp/t/b1.output</output-file>\n<status>${status}</status>\n<summary>${summary}</summary>${extra}\n</task-notification>`;
+  const entry = (content: string, extra: object = {origin:{kind:'task-notification', producer:'session-task'}, promptSource:'system'}) =>
+    L({type:'user', uuid:'n1', timestamp:'2026-12-01T10:00:00Z', ...extra, message:{role:'user', content}});
+  expect(parseLine(entry(note('completed', 'Background command "Build it" completed (exit code 0)')))!.items).toEqual([{
+    kind:'event', id:'n1:0', at:Date.parse('2026-12-01T10:00:00Z'), text:'Background command "Build it" completed (exit code 0)',
+    event:{status:'completed', detail:'Task: b1\nTool use: toolu_1\nOutput: /tmp/t/b1.output'}}]);
+  const failed = parseLine(entry(note('failed', 'Agent "Review" failed', '\n<result>boom</result>')))!.items[0];
+  expect(failed).toMatchObject({kind:'event', text:'Agent "Review" failed', event:{status:'failed'}});
+  expect(failed.event!.detail).toContain('Result: boom');
+  // Older transcripts without origin: recognized by the tag.
+  expect(parseLine(entry(note('killed', 'Monitor stopped'), {}))!.items).toMatchObject([{kind:'event', text:'Monitor stopped', event:{status:'killed'}}]);
+  // Two notifications in one entry.
+  expect(parseLine(entry(note('completed', 'A') + '\n' + note('completed', 'B')))!.items.map(i => [i.kind, i.text])).toEqual([['event', 'A'], ['event', 'B']]);
+  // Unparsable notification body still never shows as the user's message.
+  expect(parseLine(entry('something else'))!.items).toMatchObject([{kind:'event', text:'Background task finished'}]);
+  // Any other harness-written prompt is an event too; a typed prompt mentioning the tag is still the user's.
+  expect(parseLine(entry('Line one\nmore', {origin:{kind:'future'}, promptSource:'system'}))!.items).toMatchObject([{kind:'event', text:'Line one', event:{detail:'Line one\nmore'}}]);
+  expect(parseLine(entry('what is <task-notification>?', {origin:{kind:'human'}, promptSource:'typed'}))!.items).toMatchObject([{kind:'user'}]);
+});

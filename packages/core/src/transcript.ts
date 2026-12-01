@@ -4,8 +4,11 @@ export interface PanelItem {
   /**
    * `output` is what a slash or `!` command printed; it is not part of the conversation with the model.
    * `marker` is a divider for an event in the session, such as a compaction.
+   * `event` is something the harness told the model, such as a background task finishing; the user did not write it.
    */
-  kind: 'user' | 'assistant' | 'tool' | 'output' | 'marker'; id: string; at: number; text?: string;
+  kind: 'user' | 'assistant' | 'tool' | 'output' | 'marker' | 'event'; id: string; at: number; text?: string;
+  /** For an `event`: its status (completed, failed, killed…) and the details behind the one-line text. */
+  event?: { status?: string; detail: string };
   tool?: { name: string; summary: string; input: unknown; result?: string };
   /** Model ID that wrote an assistant item. */
   model?: string;
@@ -40,6 +43,22 @@ export function commandEntry(text: string): { kind: 'user' | 'output'; text: str
     return { kind: 'output', text: parts.join('\n').slice(0, RESULT_MAX) };
   }
   return undefined;
+}
+
+const NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
+
+/** The background-task notifications in a user entry, as event items. */
+function notifications(text: string, id: string, at: number): PanelItem[] {
+  return [...text.matchAll(NOTIFICATION)].map((m, i) => {
+    const body = m[1];
+    const status = tag(body, 'status')?.trim() || undefined;
+    const summary = tag(body, 'summary')?.trim();
+    const detail = ([['task-id', 'Task'], ['tool-use-id', 'Tool use'], ['output-file', 'Output'], ['note', 'Note'], ['result', 'Result']] as const)
+      .map(([t, label]) => { const v = tag(body, t)?.trim(); return v ? `${label}: ${v}` : ''; })
+      .filter(Boolean).join('\n').slice(0, RESULT_MAX);
+    return { kind: 'event' as const, id: i ? `${id}:${i}` : id, at,
+      text: summary || `Background task ${status ?? 'finished'}`, event: { ...(status ? { status } : {}), detail } };
+  });
 }
 
 /** Claude Code wraps pasted text in this tag; the text inside is what the user pasted. */
@@ -98,8 +117,15 @@ export function parseLine(line: string): Parsed | null {
     if (b.type === 'text' && typeof b.text === 'string') {
       if (o.type === 'user') {
         const text = b.text.replace(REMINDER, '').replace(PASTE_WRAPPER, '').trim();
+        const origin = o.origin?.kind;
         const cmd = commandEntry(text);
-        if (cmd) { if (cmd.text) out.items.push({ kind: cmd.kind, id, at, text: cmd.text }); }
+        if (origin === 'task-notification' || text.startsWith('<task-notification>')) {
+          const evs = notifications(text, id, at);
+          out.items.push(...(evs.length ? evs : [{ kind: 'event' as const, id, at, text: 'Background task finished', event: { detail: text.slice(0, RESULT_MAX) } }]));
+        } else if (o.promptSource === 'system' && origin !== 'human' && text) {
+          // Some other message the harness wrote: one line, the rest behind it.
+          out.items.push({ kind: 'event', id, at, text: text.split('\n')[0].slice(0, 200), event: { detail: text.slice(0, RESULT_MAX) } });
+        } else if (cmd) { if (cmd.text) out.items.push({ kind: cmd.kind, id, at, text: cmd.text }); }
         else if (text) out.items.push({ kind: 'user', id, at, text });
       } else {
         out.items.push({ kind: 'assistant', id, at, text: b.text, ...model });

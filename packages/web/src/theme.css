@@ -105,6 +105,8 @@ h1 { font-size: 20px; }
 .md th { color: var(--fg); }
 .toolline { width: 100%; text-align: left; border: none; color: var(--dim); padding: 0; overflow-wrap: anywhere; }
 .toolline:hover { color: var(--fg); }
+.toolline:disabled { cursor: default; color: var(--dim); }
+.item.event-bad .toolline { color: var(--alert); }
 .tooldetail pre { margin: 4px 0 0; padding: 8px; background: var(--bg-2); border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 .waiting-line { border: 1px solid var(--alert); color: var(--alert); padding: 8px; font-weight: 700; overflow-wrap: anywhere; }
 .dim { color: var(--dim); }
