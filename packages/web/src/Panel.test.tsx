@@ -20,7 +20,7 @@ import { Panel } from './Panel';
 const view: SessionView = {
   key: '1', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'idle', column: 'idle',
   hooked: true, line: '', since: 0, stateSince: 0, rev: 1,
-  control: 'none', asks: [], awaitingAnswer: false,
+  control: 'none', asks: [], awaitingAnswer: false, color: 0,
 };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.mocked(api.markSeen).mockClear(); vi.mocked(api.jump).mockClear(); });
 

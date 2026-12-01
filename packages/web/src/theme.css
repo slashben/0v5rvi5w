@@ -14,6 +14,15 @@
   --ws-5: #ff5470;
   --ws-6: #3b82ff;
   --ws-7: #ff7a00;
+  /* Colors 8-15 are used once 8 workspaces are on the board; the lowest free color is picked first. */
+  --ws-8: #fff35c;
+  --ws-9: #e5e7eb;
+  --ws-10: #14b8a6;
+  --ws-11: #ffb3d9;
+  --ws-12: #c4b5fd;
+  --ws-13: #c8874a;
+  --ws-14: #6366f1;
+  --ws-15: #be123c;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
   color-scheme: dark;
 }
@@ -34,6 +43,8 @@ h1 { font-size: 20px; }
 .column h2 { font-size: 14px; padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
 .box { position: relative; border: 1px solid var(--border); background: var(--bg-2); padding: 8px 10px 8px 14px; margin-bottom: 10px; cursor: pointer; overflow: hidden; }
 .box::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--stripe, var(--dim)); }
+/* More workspaces than colors: a dashed stripe shows the color is shared with another workspace. */
+.box.color-shared::before { background: repeating-linear-gradient(var(--stripe) 0 6px, transparent 6px 10px); }
 .box:hover, .box:focus-visible, .box.selected { border-color: var(--fg); outline: none; }
 .box-top { display: flex; align-items: center; gap: 8px; }
 .name { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

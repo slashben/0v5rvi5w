@@ -5,7 +5,7 @@ import { ago, boxLine, modelFamily, modelName } from './format';
 
 const v = (o: Partial<SessionView>): SessionView => ({
   key: '1', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'working', column: 'working',
-  hooked: true, line: 'Editing x.ts', since: 0, stateSince: 0, rev: 0, control: 'none', asks: [], awaitingAnswer: false, ...o,
+  hooked: true, line: 'Editing x.ts', since: 0, stateSince: 0, rev: 0, control: 'none', asks: [], awaitingAnswer: false, color: 0, ...o,
 });
 const NOW = 10_000_000;
 
