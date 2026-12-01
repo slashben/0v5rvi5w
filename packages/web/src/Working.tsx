@@ -21,7 +21,9 @@ export function Working({ label, startedAt }: { label: string; startedAt: number
   return (
     <div class="item working" role="status">
       <span class="glyph" aria-hidden="true">{still ? STATIC_GLYPH : glyphAt(step)}</span>
-      {` ${label} · ${elapsed(Date.now() - startedAt)}`}
+      {` ${label} · `}
+      {/* Changes every second: inside the status region it would be read out each time. */}
+      <span class="elapsed" aria-hidden="true">{elapsed(Date.now() - startedAt)}</span>
     </div>
   );
 }

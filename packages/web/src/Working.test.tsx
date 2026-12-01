@@ -17,6 +17,13 @@ describe('Working', () => {
     expect(s.textContent).toContain('12s');
   });
 
+  it('the ticking time is hidden from screen readers, so the status is not announced every second', () => {
+    const { container } = render(<Working label="Thinking…" startedAt={T0 - 12_000} />);
+    const time = container.querySelector('.elapsed');
+    expect(time?.textContent).toBe('12s');
+    expect(time?.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('elapsed time follows the clock, not the tick count', () => {
     render(<Working label="x" startedAt={T0 - 12_000} />);
     vi.setSystemTime(T0 + 60_000);
