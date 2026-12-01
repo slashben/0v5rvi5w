@@ -59,6 +59,8 @@ export function planWrap(
     setup: { cmd: tmuxPath, args: [
       'new-session', '-d', '-s', name, '-c', esc(cwd), 'cat', ';',
       ...opt('mouse', 'on'), ...opt('status', 'off'), ...opt('history-limit', '50000'),
+      // the terminal title carries the session name: a launched terminal never runs a prompt that would title it
+      ...opt('set-titles', 'on'), ...opt('set-titles-string', '#T · #{b:pane_current_path} [#S]'),
       'new-window', '-t', `${name}:`, '-c', esc(cwd),
       '/bin/sh', '-c', PANE_SCRIPT, 'sh',
       ...pairs.map(esc), claude, ...claudeArgs.map(esc), ';',

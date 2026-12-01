@@ -114,6 +114,18 @@ describe('jump', () => {
       expect(calls.show).toEqual([]);
       expect(log).toEqual(['list', 'activate 9']);
     });
+    it('a terminal titled with the tmux session name is found even when the title lacks the folder', async () => {
+      const { jump, log } = setup({ parents, comms: { 3900: 'gnome-terminal-' }, tmux: { name: '0v5-77', clients: [4100] },
+        wins: [{ id: 3, wmClass: 'gnome-terminal-server', title: 'Terminal' }, { id: 9, wmClass: 'gnome-terminal-server', title: '✳ x [0v5-77]' }] });
+      expect(await jump('k')).toEqual({ ok: true });
+      expect(log).toEqual(['list', 'activate 9']);
+    });
+    it('two sessions in one folder: the tmux session name picks the window', async () => {
+      const { jump, log } = setup({ parents, comms: { 3900: 'gnome-terminal-' }, tmux: { name: '0v5-77', clients: [4100] },
+        wins: [{ id: 8, wmClass: 'gnome-terminal-server', title: 'a · proj [0v5-76]' }, { id: 9, wmClass: 'gnome-terminal-server', title: 'b · proj [0v5-77]' }] });
+      expect(await jump('k')).toEqual({ ok: true });
+      expect(log).toEqual(['list', 'activate 9']);
+    });
     it('the first matching client wins', async () => {
       const { jump, calls } = setup({ parents, windowPids: [4140], comms: { 3900: 'gnome-terminal-' },
         tmux: { name: 'workspace-alpha', clients: [4100, 4200] }, wins: [{ id: 9, wmClass: 'Gnome-terminal', title: 'x: /a/proj' }] });

@@ -37,9 +37,14 @@ export function makeJump(deps: JumpDeps): (key: string) => Promise<JumpResult> {
         break;
       }
       if (isGnome(chain)) {
+        // The wrapper titles its terminal with `[<tmux session>]` (see planWrap); other terminals by folder.
+        const byName = tmux ? (wins: Win[]) => matchTerminal(wins, `[${tmux.name}]`) : undefined;
         const folder = basename(e.cwd);
-        if (folder === '') return fail('window not found');
-        match = wins => matchTerminal(wins, folder);
+        if (folder === '' && !byName) return fail('window not found');
+        match = wins => {
+          const named = byName?.(wins) ?? 'none';
+          return named !== 'none' || folder === '' ? named : matchTerminal(wins, folder);
+        };
         break;
       }
     }

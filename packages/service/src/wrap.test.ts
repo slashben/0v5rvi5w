@@ -105,6 +105,9 @@ describe.skipIf(!tmux)('real tmux', () => {
     expect(t('list-windows', '-t', s).trim().split('\n')).toHaveLength(1);
     expect(t('show-options', '-t', s, 'mouse').trim()).toBe('mouse on');
     expect(t('show-options', '-t', s, 'status').trim()).toBe('status off');
+    // the terminal's title names the tmux session, so a jump can find the window
+    expect(t('show-options', '-t', s, 'set-titles').trim()).toBe('set-titles on');
+    expect(t('show-options', '-v', '-t', s, 'set-titles-string').trim()).toBe('#T · #{b:pane_current_path} [#S]');
     expect(t('show-options', '-w', '-t', s, 'remain-on-exit').trim()).toBe('remain-on-exit off');
     expect(t('show-options', '-g', 'history-limit').trim()).not.toBe('history-limit 50000');
   });
