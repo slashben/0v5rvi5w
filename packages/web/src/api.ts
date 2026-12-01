@@ -3,6 +3,7 @@ import type { CommandList } from '@0v5rvi5w/service/commands';
 import type { JumpResult } from '@0v5rvi5w/service/http';
 import type { BrowseResult, LaunchOptions } from '@0v5rvi5w/service/launch';
 import type { SessionView } from '@0v5rvi5w/service/store';
+import type { DiffView, FileView, GitSummary, Resolved, TreeEntry } from '@0v5rvi5w/service/workspaces';
 
 export function subscribe(onViews: (v: SessionView[]) => void, onStatus: (up: boolean) => void): () => void {
   const es = new EventSource('/api/events');
@@ -109,3 +110,38 @@ export const launchSession = (req: LaunchRequest): Promise<JumpResult> => launch
  */
 export const browseFolder = (start: string, signal?: AbortSignal): Promise<BrowseResult> =>
   launchPost<BrowseResult>('/api/launch/browse', { start }, signal);
+
+/** GET on a workspace route. The header marks the request as coming from the dashboard's own page. */
+async function wsGet<T>(what: string, params: Record<string, string>): Promise<T | undefined> {
+  try {
+    const r = await fetch(`/api/workspaces/${what}?${new URLSearchParams(params).toString()}`, { headers: { 'X-0v5rvi5w': '1' } });
+    if (!r.ok) return undefined;
+    return (await r.json()) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+export const fetchGit = async (root: string): Promise<GitSummary> => (await wsGet<GitSummary>('git', { root })) ?? { repo: false };
+export const fetchTree = (root: string, dir: string, all: boolean): Promise<{ entries: TreeEntry[]; more: number } | undefined> =>
+  wsGet('tree', { root, dir, all: all ? '1' : '0' });
+export const fetchFile = async (root: string, path: string): Promise<FileView> =>
+  (await wsGet<FileView>('file', { root, path })) ?? { kind: 'error', reason: 'Could not read the file' };
+export const fetchDiff = async (root: string, path: string): Promise<DiffView> =>
+  (await wsGet<DiffView>('diff', { root, path })) ?? { kind: 'error', reason: 'Could not read the file' };
+
+/** Which of these texts name a file or folder of the session's workspace; all null when the service cannot be asked. */
+export async function resolveFiles(key: string, candidates: string[]): Promise<Resolved[]> {
+  try {
+    const r = await fetch(`${base(key)}/resolve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-0v5rvi5w': '1' },
+      body: JSON.stringify({ candidates }),
+    });
+    if (r.ok) {
+      const j = (await r.json()) as { results?: Resolved[] };
+      if (Array.isArray(j.results) && j.results.length === candidates.length) return j.results;
+    }
+  } catch { /* fall through */ }
+  return candidates.map(() => null);
+}
