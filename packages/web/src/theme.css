@@ -172,3 +172,34 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .tree-row.ignored { color: var(--dim); }
 .tree-mark { width: 1.2ch; flex: none; color: var(--dim); }
 .tree-note { color: var(--dim); padding: 2px 10px; }
+
+/* File viewer */
+.viewer { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.viewer-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--border); }
+.viewer-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.viewer-actions { display: flex; gap: 10px; flex: none; }
+.viewer-actions button { padding: 2px 8px; }
+.seg { display: inline-flex; }
+.seg button[aria-pressed="true"] { color: var(--bg); background: var(--fg); }
+.viewer-body { flex: 1; overflow: auto; min-height: 0; }
+.viewer-md { padding: 12px 20px; max-width: 100ch; }
+.code { font-family: var(--mono); min-width: max-content; padding: 6px 0; }
+.code-row, .diff-row { display: flex; white-space: pre; line-height: 1.45; }
+.code .ln { flex: none; width: 6ch; padding-right: 1ch; text-align: right; color: var(--dim); user-select: none; }
+.code .lc { flex: 1; tab-size: 4; }
+.code-row.marked { background: var(--alert-bg); outline: 1px solid var(--alert); outline-offset: -1px; }
+.diff .ln { width: 5ch; }
+.diff .sign { flex: none; width: 2ch; color: var(--dim); user-select: none; }
+.diff-row.add { background: rgba(51, 255, 102, 0.12); }
+.diff-row.del { background: rgba(255, 80, 80, 0.14); color: #ff9a9a; }
+.diff-row.hunk, .diff-row.note { color: var(--dim); padding: 2px 1ch; }
+.diff-row.hunk { background: var(--bg-2); margin-top: 6px; }
+.disabled-link { color: var(--dim); text-decoration: line-through dotted; cursor: not-allowed; }
+.hljs-comment, .hljs-quote { color: var(--dim); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in, .hljs-type { color: #7fd4ff; }
+.hljs-string, .hljs-regexp, .hljs-attr, .hljs-symbol, .hljs-bullet { color: #ffd479; }
+.hljs-number, .hljs-meta { color: #ff9e64; }
+.hljs-title, .hljs-section, .hljs-name, .hljs-function { color: #c8ff9a; }
+.hljs-deletion { color: #ff9a9a; }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 700; }

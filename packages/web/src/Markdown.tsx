@@ -18,57 +18,69 @@ export function safeHref(href: string): string | null {
   }
 }
 
-function link(href: string, title: string | null | undefined, children: ComponentChildren, raw: string) {
+/** What a caller makes of a link or code span that is not a web address: a link into the dashboard, a disabled one, or nothing. */
+export type LinkState = { state: 'link'; onClick: () => void; title?: string } | { state: 'disabled'; title: string };
+interface Ctx { fileLink?: (href: string) => LinkState | undefined }
+
+function local(s: LinkState, children: ComponentChildren) {
+  if (s.state === 'disabled') return <span class="disabled-link" title={s.title}>{children}</span>;
+  return <a href="#" class="file-link" title={s.title} onClick={e => { e.preventDefault(); s.onClick(); }}>{children}</a>;
+}
+
+function link(ctx: Ctx, href: string, title: string | null | undefined, children: ComponentChildren, raw: string) {
   const safe = safeHref(href);
-  if (!safe) return raw;
+  if (!safe) {
+    const s = ctx.fileLink?.(href);
+    return s ? local(s, children) : raw;
+  }
   return <a href={safe} title={title ?? undefined} target="_blank" rel="noopener noreferrer">{children}</a>;
 }
 
-function inline(tokens: Token[] | undefined): ComponentChildren {
+function inline(ctx: Ctx, tokens: Token[] | undefined): ComponentChildren {
   return (tokens ?? []).map(tok => {
     const t = tok as Tokens.Generic;
     switch (t.type) {
-      case 'strong': return <strong>{inline(t.tokens)}</strong>;
-      case 'em': return <em>{inline(t.tokens)}</em>;
-      case 'del': return <del>{inline(t.tokens)}</del>;
+      case 'strong': return <strong>{inline(ctx, t.tokens)}</strong>;
+      case 'em': return <em>{inline(ctx, t.tokens)}</em>;
+      case 'del': return <del>{inline(ctx, t.tokens)}</del>;
       case 'codespan': return <code>{t.text}</code>;
       case 'br': return <br />;
-      case 'link': return link(t.href, t.title, inline(t.tokens), t.raw);
+      case 'link': return link(ctx, t.href, t.title, inline(ctx, t.tokens), t.raw);
       // Images are not fetched: loading them would call out to whatever host the transcript names.
-      case 'image': return link(t.href, t.title, t.text || t.href, t.raw);
+      case 'image': return link(ctx, t.href, t.title, t.text || t.href, t.raw);
       case 'escape': return t.text;
       case 'html': return t.raw;
-      case 'text': return t.tokens ? inline(t.tokens) : decode(t.text);
+      case 'text': return t.tokens ? inline(ctx, t.tokens) : decode(t.text);
       default: return t.raw;
     }
   });
 }
 
-function cell(c: Tokens.TableCell, head: boolean) {
+function cell(ctx: Ctx, c: Tokens.TableCell, head: boolean) {
   const style = c.align ? { textAlign: c.align } : undefined;
-  return head ? <th style={style}>{inline(c.tokens)}</th> : <td style={style}>{inline(c.tokens)}</td>;
+  return head ? <th style={style}>{inline(ctx, c.tokens)}</th> : <td style={style}>{inline(ctx, c.tokens)}</td>;
 }
 
-function blocks(tokens: Token[]): ComponentChildren {
+function blocks(ctx: Ctx, tokens: Token[]): ComponentChildren {
   return tokens.map(tok => {
     const t = tok as Tokens.Generic;
     switch (t.type) {
       case 'space': return null;
       case 'heading': {
         const H = `h${Math.min(6, Math.max(1, t.depth))}` as 'h1';
-        return <H>{inline(t.tokens)}</H>;
+        return <H>{inline(ctx, t.tokens)}</H>;
       }
-      case 'paragraph': return <p>{inline(t.tokens)}</p>;
-      case 'text': return t.tokens ? inline(t.tokens) : decode(t.text);
+      case 'paragraph': return <p>{inline(ctx, t.tokens)}</p>;
+      case 'text': return t.tokens ? inline(ctx, t.tokens) : decode(t.text);
       case 'code': return <pre><code>{t.text}</code></pre>;
-      case 'blockquote': return <blockquote>{blocks(t.tokens ?? [])}</blockquote>;
+      case 'blockquote': return <blockquote>{blocks(ctx, t.tokens ?? [])}</blockquote>;
       case 'hr': return <hr />;
       case 'list': {
         const l = t as Tokens.List;
         const items = l.items.map(i => (
           <li class={i.task ? 'task' : undefined}>
             {i.task && <input type="checkbox" checked={!!i.checked} disabled />}
-            {blocks(i.tokens.filter(x => x.type !== 'checkbox'))}
+            {blocks(ctx, i.tokens.filter(x => x.type !== 'checkbox'))}
           </li>
         ));
         return l.ordered ? <ol start={typeof l.start === 'number' ? l.start : undefined}>{items}</ol> : <ul>{items}</ul>;
@@ -78,8 +90,8 @@ function blocks(tokens: Token[]): ComponentChildren {
         return (
           <div class="md-table">
             <table>
-              <thead><tr>{tb.header.map(c => cell(c, true))}</tr></thead>
-              <tbody>{tb.rows.map(r => <tr>{r.map(c => cell(c, false))}</tr>)}</tbody>
+              <thead><tr>{tb.header.map(c => cell(ctx, c, true))}</tr></thead>
+              <tbody>{tb.rows.map(r => <tr>{r.map(c => cell(ctx, c, false))}</tr>)}</tbody>
             </table>
           </div>
         );
@@ -90,14 +102,22 @@ function blocks(tokens: Token[]): ComponentChildren {
   });
 }
 
-export function Markdown({ text }: { text: string }) {
+export interface MarkdownProps {
+  text: string;
+  /** Asked for every link that is not http, https or mailto. */
+  fileLink?: Ctx['fileLink'];
+  /** A single newline is a line break (chat text). Off for a Markdown file, where it is not. */
+  breaks?: boolean;
+}
+
+export function Markdown({ text, fileLink, breaks = true }: MarkdownProps) {
   const tokens = useMemo(() => {
     try {
-      return marked.lexer(text, { gfm: true, breaks: true });
+      return marked.lexer(text, { gfm: true, breaks });
     } catch {
       return null;
     }
-  }, [text]);
+  }, [text, breaks]);
   if (!tokens) return <div class="text">{text}</div>;
-  return <div class="text md">{blocks(tokens)}</div>;
+  return <div class="text md">{blocks({ fileLink }, tokens)}</div>;
 }

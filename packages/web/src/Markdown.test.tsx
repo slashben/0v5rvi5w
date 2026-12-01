@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render } from '@testing-library/preact';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render } from '@testing-library/preact';
 import { Markdown, safeHref } from './Markdown';
 
 afterEach(cleanup);
@@ -65,5 +65,35 @@ describe('Markdown', () => {
     expect(safeHref('JaVaScRiPt:alert(1)')).toBeNull();
     expect(safeHref('file:///etc/passwd')).toBeNull();
     expect(safeHref('/relative')).toBeNull();
+  });
+});
+
+describe('file links', () => {
+  const md = '[doc](docs/a.md) and [web](https://e.example/x)';
+  it('shows a file link as its raw text when nothing handles it', () => {
+    const { container } = render(<Markdown text={md} />);
+    expect(container.textContent).toContain('[doc](docs/a.md)');
+    expect(container.querySelectorAll('a')).toHaveLength(1);
+  });
+  it('lets the caller turn it into a link, a disabled link, or leave it', () => {
+    const onClick = vi.fn();
+    const seen: string[] = [];
+    const states = { link: { state: 'link' as const, onClick }, disabled: { state: 'disabled' as const, title: 'why' }, none: undefined };
+    for (const k of ['link', 'disabled', 'none'] as const) {
+      const { container, unmount } = render(<Markdown text={md} fileLink={href => { seen.push(href); return states[k]; }} />);
+      if (k === 'link') {
+        const a = [...container.querySelectorAll('a')].find(e => e.textContent === 'doc')!;
+        fireEvent.click(a);
+        expect(onClick).toHaveBeenCalledTimes(1);
+      } else if (k === 'disabled') {
+        const sp = container.querySelector('.disabled-link')!;
+        expect(sp.textContent).toBe('doc');
+        expect(sp.getAttribute('title')).toBe('why');
+      } else {
+        expect(container.textContent).toContain('[doc](docs/a.md)');
+      }
+      unmount();
+    }
+    expect(new Set(seen)).toEqual(new Set(['docs/a.md']));
   });
 });

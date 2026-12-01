@@ -4,6 +4,7 @@ import type { GitSummary } from '@0v5rvi5w/service/workspaces';
 import { fetchGit } from './api';
 import { navigate, type Route } from './route';
 import { Tree } from './Tree';
+import { Viewer } from './Viewer';
 
 export interface WorkspacesProps {
   views: SessionView[];
@@ -97,7 +98,7 @@ export function Workspaces({ views, route, hidden, onOpenSession }: WorkspacesPr
   const list = workspacesOf(views);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [gits, setGits] = useState<Record<string, GitSummary>>({});
-  const [refresh] = useState(0);
+  const [refresh, setRefresh] = useState(0);
   const root = route.tab === 'workspaces' ? route.root : undefined;
   const known = root !== undefined && list.some(w => w.cwd === root);
 
@@ -140,7 +141,20 @@ export function Workspaces({ views, route, hidden, onOpenSession }: WorkspacesPr
       <div class="ws-view">
         {root !== undefined && !known
           ? <div class="viewer-empty">This workspace has no running session any more.</div>
-          : <div class="viewer-empty">Choose a file.</div>}
+          : route.tab === 'workspaces' && root !== undefined && route.path
+            ? (() => {
+                const g = gits[root];
+                const repo = g?.repo ? g : undefined;
+                return (
+                  <Viewer
+                    key={`${root}\0${route.path}`}
+                    root={root} path={route.path} line={route.line} endLine={route.endLine} view={route.view}
+                    changed={repo?.changed.find(c => c.path === route.path)?.status} hasHead={repo?.head ?? false}
+                    refresh={refresh} onRefresh={() => setRefresh(n => n + 1)}
+                  />
+                );
+              })()
+            : <div class="viewer-empty">Choose a file.</div>}
       </div>
     </div>
   );

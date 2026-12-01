@@ -25,6 +25,8 @@ beforeEach(() => {
   for (const f of Object.values(api)) vi.mocked(f as never as ReturnType<typeof vi.fn>).mockReset();
   vi.mocked(api.fetchGit).mockResolvedValue(GIT);
   vi.mocked(api.fetchTree).mockResolvedValue({ entries: [{ name: 'f.ts', type: 'file' }], more: 0 });
+  vi.mocked(api.fetchFile).mockResolvedValue({ kind: 'text', text: 'hello\n', size: 6 });
+  vi.mocked(api.fetchDiff).mockResolvedValue({ diff: '@@ -1 +1 @@\n-a\n+b\n', truncated: false });
   Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); history.replaceState(null, '', '#/'); });
@@ -136,6 +138,30 @@ describe('Workspaces', () => {
     r.rerender(<Workspaces views={VIEWS.slice(0, 2)} route={route} hidden={false} onOpenSession={() => {}} />);
     expect(screen.queryByText('alpha')).toBeNull();
     expect(screen.getByText('This workspace has no running session any more.')).toBeTruthy();
+  });
+
+  it('opens the file named in the address, with the Diff switch when it is changed', async () => {
+    show({ tab: 'workspaces', root: '/w/repo', path: 'src/a.ts', line: 1 });
+    await waitFor(() => expect(screen.getByText('hello')).toBeTruthy());
+    expect(api.fetchFile).toHaveBeenCalledWith('/w/repo', 'src/a.ts');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Diff' })).toBeTruthy());
+    cleanup();
+    show({ tab: 'workspaces', root: '/w/repo', path: 'f.ts' });
+    await waitFor(() => expect(screen.getByText('hello')).toBeTruthy());
+    await screen.findByText('Changed (2)');
+    expect(screen.queryByRole('button', { name: 'Diff' })).toBeNull();
+  });
+
+  it('Refresh re-reads the file, the changed list and the tree', async () => {
+    show({ tab: 'workspaces', root: '/w/repo', path: 'f.ts' });
+    await waitFor(() => expect(screen.getByText('hello')).toBeTruthy());
+    await screen.findByText('Changed (2)');
+    const before = [api.fetchFile, api.fetchGit, api.fetchTree].map(f => vi.mocked(f).mock.calls.length);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => {
+      const after = [api.fetchFile, api.fetchGit, api.fetchTree].map(f => vi.mocked(f).mock.calls.length);
+      expect(after.every((n, k) => n > before[k])).toBe(true);
+    });
   });
 
   it('is hidden without being unmounted', () => {

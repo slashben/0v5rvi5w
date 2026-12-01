@@ -8,6 +8,7 @@
     "build": "tsc -p . --noEmit && vite build"
   },
   "dependencies": {
+    "lowlight": "^3.3.0",
     "marked": "^18.4.0",
     "preact": "^10.24.0"
   },
