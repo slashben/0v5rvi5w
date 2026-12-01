@@ -8,7 +8,7 @@ import { Box } from './Box';
 
 const view: SessionView = {
   key: '1', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'idle', column: 'idle',
-  hooked: true, line: '', since: 0, stateSince: 0, rev: 1, control: 'none', asks: [], awaitingAnswer: false,
+  hooked: true, line: '', since: 0, stateSince: 0, rev: 1, control: 'none', asks: [], awaitingAnswer: false, color: 0,
 };
 const box = (v: SessionView) => render(<Box view={v} now={0} selected={false} onOpen={() => {}} />).container;
 afterEach(cleanup);
@@ -31,5 +31,18 @@ describe('Box model label', () => {
 
   it('shows no label when the model is unknown', () => {
     expect(box(view).querySelector('.model')).toBeNull();
+  });
+});
+
+describe('Box workspace color', () => {
+  it('the stripe uses the color the service assigned', () => {
+    const el = box({ ...view, color: 11 }).querySelector('.box') as HTMLElement;
+    expect(el.style.getPropertyValue('--stripe')).toBe('var(--ws-11)');
+    expect(el.classList.contains('color-shared')).toBe(false);
+  });
+
+  it('a color shared with another workspace is marked', () => {
+    const el = box({ ...view, color: 3, colorShared: true }).querySelector('.box')!;
+    expect(el.classList.contains('color-shared')).toBe(true);
   });
 });

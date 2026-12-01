@@ -1,8 +1,11 @@
 import { describeTool } from './describe.js';
 
 export interface PanelItem {
-  /** `output` is what a slash or `!` command printed; it is not part of the conversation with the model. */
-  kind: 'user' | 'assistant' | 'tool' | 'output'; id: string; at: number; text?: string;
+  /**
+   * `output` is what a slash or `!` command printed; it is not part of the conversation with the model.
+   * `marker` is a divider for an event in the session, such as a compaction.
+   */
+  kind: 'user' | 'assistant' | 'tool' | 'output' | 'marker'; id: string; at: number; text?: string;
   tool?: { name: string; summary: string; input: unknown; result?: string };
   /** Model ID that wrote an assistant item. */
   model?: string;
@@ -73,7 +76,13 @@ export function parseLine(line: string): Parsed | null {
   let o: any;
   try { o = JSON.parse(line); } catch { return null; }
   if (!o || typeof o !== 'object') return null;
+  if (o.type === 'system' && o.subtype === 'compact_boundary' && o.isSidechain !== true) {
+    const text = o.compactMetadata?.trigger === 'auto' ? 'Conversation compacted automatically' : 'Conversation compacted';
+    return { items: [{ kind: 'marker', id: String(o.uuid ?? ''), at: Date.parse(o.timestamp), text }], results: [] };
+  }
   if ((o.type !== 'user' && o.type !== 'assistant') || o.isSidechain === true || o.isMeta === true) return null;
+  // The compaction summary is context Claude Code wrote for itself; it only shows in the full (ctrl+o) transcript.
+  if (o.isCompactSummary === true || o.isVisibleInTranscriptOnly === true) return null;
   const at = Date.parse(o.timestamp);
   const uuid = String(o.uuid ?? '');
   const content = o.message?.content;

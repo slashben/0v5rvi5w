@@ -12,7 +12,7 @@ import { Workspaces } from './Workspaces';
 
 const view: SessionView = {
   key: '1', name: 'n', cwd: '/w/repo', folder: 'repo', kind: 'interactive', state: 'idle', column: 'idle',
-  hooked: true, line: '', since: 5, stateSince: 5, rev: 1, control: 'none', asks: [], awaitingAnswer: false,
+  hooked: true, line: '', since: 5, stateSince: 5, rev: 1, control: 'none', asks: [], awaitingAnswer: false, color: 0,
 };
 const route: Route = { tab: 'workspaces', root: '/w/repo', path: 'a.ts' };
 const git = () => ({ repo: true as const, branch: 'main', head: true, changed: [{ path: 'a.ts', status: 'M' as const }], more: 0 });

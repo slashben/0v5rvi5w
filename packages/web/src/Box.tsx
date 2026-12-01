@@ -1,6 +1,5 @@
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { markSeen } from './api';
-import { colorIndex } from './color';
 import { boxLine, modelFamily, modelName } from './format';
 import { useJump } from './useJump';
 
@@ -12,8 +11,8 @@ export function Box({ view, now, selected, onOpen }: { view: SessionView; now: n
 
   return (
     <div
-      class={`box state-${view.state}${selected ? ' selected' : ''}`}
-      style={{ '--stripe': `var(--ws-${colorIndex(view.cwd)})` }}
+      class={`box state-${view.state}${selected ? ' selected' : ''}${view.colorShared ? ' color-shared' : ''}`}
+      style={{ '--stripe': `var(--ws-${view.color})` }}
       role="button"
       tabIndex={0}
       onClick={open}

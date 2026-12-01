@@ -6,6 +6,7 @@ import type { RegistryEntry } from './registry.js';
 import { SeenFile } from './seen.js';
 import type { AskView } from '@0v5rvi5w/core';
 import { Store } from './store.js';
+import { hashColor } from './colors.js';
 
 let dir: string;
 let seenPath: string;
@@ -43,6 +44,27 @@ test('session appears from registry, disappears when entry goes away', () => {
   entries = [];
   s.refresh();
   expect(s.views()).toEqual([]);
+});
+
+test('workspace colors: sessions in one workspace share a color, different workspaces never do', () => {
+  // Two workspace paths whose hashes collide.
+  const paths: string[] = [];
+  for (let i = 0; paths.length < 2; i++) if (hashColor(`/w/${i}`) === hashColor('/w/0')) paths.push(`/w/${i}`);
+  entries = [
+    entry({ pid: 1, sessionId: 's-1', cwd: paths[0] }),
+    entry({ pid: 2, sessionId: 's-2', cwd: paths[0] }),
+    entry({ pid: 3, sessionId: 's-3', cwd: paths[1] }),
+  ];
+  const s = mk();
+  s.refresh();
+  const color = (key: string) => s.views().find(v => v.key === key)!.color;
+  expect(color('1')).toBe(color('2'));
+  expect(color('3')).not.toBe(color('1'));
+  expect(s.views().some(v => v.colorShared)).toBe(false);
+  const kept = color('3');
+  entries = entries.slice(2);
+  s.refresh();
+  expect(color('3')).toBe(kept);
 });
 
 test('first run: already-finished sessions are idle, not done-unseen', () => {

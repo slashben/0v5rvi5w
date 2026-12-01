@@ -12,7 +12,7 @@ import { Workspaces, workspacesOf } from './Workspaces';
 
 const mk = (key: string, name: string, cwd: string, state: SessionView['state'] = 'idle'): SessionView => ({
   key, name, cwd, folder: cwd.split('/').pop()!, kind: 'interactive', state, column: 'idle',
-  hooked: true, line: '', since: 5, stateSince: 5, rev: 1, control: 'none', asks: [], awaitingAnswer: false,
+  hooked: true, line: '', since: 5, stateSince: 5, rev: 1, control: 'none', asks: [], awaitingAnswer: false, color: 0,
 });
 const VIEWS = [mk('1', 'fix-quit', '/w/repo', 'working'), mk('2', 'review', '/w/repo'), mk('3', 'solo', '/w/alpha')];
 const GIT = { repo: true as const, branch: 'main', head: true, changed: [{ path: 'src/a.ts', status: 'M' as const }, { path: 'newdir/', status: '?' as const }], more: 0 };

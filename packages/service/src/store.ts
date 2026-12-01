@@ -4,6 +4,7 @@ import {
   columnOf, initial, lastAssistantText, lastModel, lastToolSummary, reduce,
   type AskView, type Column, type ControlRoute, type Ev, type HookPayload, type PanelItem, type State, type Tracked,
 } from '@0v5rvi5w/core';
+import { ColorMap, type WorkspaceColor } from './colors.js';
 import { transcriptPathFor, type RegistryEntry } from './registry.js';
 import type { SeenFile } from './seen.js';
 import { tailItems } from './tail.js';
@@ -23,11 +24,17 @@ export interface SessionView {
   awaitingAnswer: boolean;
   /** Raw model ID of the main session; absent until a source has one. */
   model?: string;
+  /** Workspace color index (--ws-N); unique per workspace while the palette lasts. */
+  color: number;
+  /** Set when another workspace on the board has the same color. */
+  colorShared?: true;
 }
 export interface StoreDeps { scan(): RegistryEntry[]; seen: SeenFile; now(): number; tail?: typeof tailItems;
   asks?: (key: string) => AskView[]; control?: (entry: RegistryEntry) => ControlRoute;
   /** Time of the last successful panel answer for a session. */
-  answeredAt?: (key: string) => number | undefined }
+  answeredAt?: (key: string) => number | undefined;
+  /** Workspace color assignment; in-memory when absent. */
+  colors?: ColorMap }
 
 interface Rec {
   entry: RegistryEntry;
@@ -48,11 +55,13 @@ export class Store {
   private listeners = new Set<() => void>();
   private signature = '[]';
   private tail: typeof tailItems;
+  private colors: ColorMap;
   /** One-shot: the first-run baseline covers only the first sweep after construction. */
   private baseline: boolean;
 
   constructor(private deps: StoreDeps) {
     this.tail = deps.tail ?? tailItems;
+    this.colors = deps.colors ?? new ColorMap();
     this.baseline = deps.seen.firstRun;
   }
 
@@ -148,7 +157,8 @@ export class Store {
   }
 
   views(): SessionView[] {
-    return [...this.recs].map(([key, r]) => this.view(key, r));
+    const colors = this.colors.assign([...this.recs.values()].map(r => r.entry.cwd), this.deps.now());
+    return [...this.recs].map(([key, r]) => this.view(key, r, colors.get(r.entry.cwd)!));
   }
 
   entry(key: string): (RegistryEntry & { transcriptPath?: string }) | undefined {
@@ -234,7 +244,7 @@ export class Store {
     return items;
   }
 
-  private view(key: string, rec: Rec): SessionView {
+  private view(key: string, rec: Rec, wc: WorkspaceColor): SessionView {
     const { entry: e, tracked: t } = rec;
     const folder = basename(e.cwd);
     const asks = this.deps.asks?.(key) ?? [];
@@ -257,6 +267,7 @@ export class Store {
       since, stateSince: t.stateSince, rev: this.mtimeOf(this.pathOf(rec)),
       control: this.deps.control?.(e) ?? 'none', asks,
       ...(t.model ? { model: t.model } : {}),
+      color: wc.color, ...(wc.shared ? { colorShared: true as const } : {}),
       awaitingAnswer: asks.length > 0 || (t.state === 'blocked' && !(answered !== undefined && answered >= t.stateSince)),
     };
   }

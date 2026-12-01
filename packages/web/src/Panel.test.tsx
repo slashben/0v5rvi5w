@@ -22,7 +22,7 @@ import { formatHash, parseHash } from './route';
 const view: SessionView = {
   key: '1', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'idle', column: 'idle',
   hooked: true, line: '', since: 0, stateSince: 0, rev: 1,
-  control: 'none', asks: [], awaitingAnswer: false,
+  control: 'none', asks: [], awaitingAnswer: false, color: 0,
 };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.mocked(api.markSeen).mockClear(); vi.mocked(api.jump).mockClear(); });
 
@@ -110,6 +110,17 @@ describe('Panel', () => {
     expect(out.querySelector('.who')!.textContent).toBe('output');
     expect(out.querySelector('.text')!.textContent).toBe('Set model to `Fable 5.2` **now**');
     expect(out.querySelector('code, strong')).toBeNull();
+  });
+
+  it('a compaction marker is a divider line without a speaker', async () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([
+      { kind: 'marker', id: 'm', at: 1, text: 'Conversation compacted' },
+    ]);
+    const { container } = render(<Panel view={view} now={0} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText('Conversation compacted')).toBeTruthy());
+    const m = container.querySelector('.item.marker')!;
+    expect(m.textContent).toBe('Conversation compacted');
+    expect(m.querySelector('.who')).toBeNull();
   });
 
   it('shows the model name in the header, with the raw ID as its title', () => {

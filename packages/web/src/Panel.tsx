@@ -159,6 +159,8 @@ export function Panel({ view, now, onClose, active = true }: { view: SessionView
         {items.map(i =>
           i.kind === 'tool'
             ? <ToolLine key={i.id} item={i} cwd={view.cwd} />
+            : i.kind === 'marker'
+            ? <div key={i.id} class="item marker">{i.text}</div>
             : (
               <div key={i.id} class={`item ${i.kind}`}>
                 <span class="who">{i.kind === 'user' ? 'you' : i.kind === 'output' ? 'output' : 'claude'}</span>
