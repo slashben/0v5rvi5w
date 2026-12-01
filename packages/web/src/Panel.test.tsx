@@ -110,6 +110,17 @@ describe('Panel', () => {
     expect(out.querySelector('code, strong')).toBeNull();
   });
 
+  it('a compaction marker is a divider line without a speaker', async () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([
+      { kind: 'marker', id: 'm', at: 1, text: 'Conversation compacted' },
+    ]);
+    const { container } = render(<Panel view={view} now={0} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText('Conversation compacted')).toBeTruthy());
+    const m = container.querySelector('.item.marker')!;
+    expect(m.textContent).toBe('Conversation compacted');
+    expect(m.querySelector('.who')).toBeNull();
+  });
+
   it('shows the model name in the header, with the raw ID as its title', () => {
     vi.mocked(api.fetchTranscript).mockResolvedValue([]);
     const { container } = render(<Panel view={{ ...view, model: 'claude-opus-5-5' }} now={0} onClose={() => {}} />);
