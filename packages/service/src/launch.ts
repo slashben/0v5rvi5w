@@ -3,6 +3,7 @@ import { statSync } from 'node:fs';
 import { basename, isAbsolute, join } from 'node:path';
 import type { JumpResult } from './http.js';
 import { shouldWrap } from './wrap.js';
+import { RECORDED_MODEL, type ResumeTarget } from './history.js';
 
 export const MODELS = ['opus', 'fable', 'sonnet', 'haiku'] as const;
 export const DEFAULT_MODEL = 'opus';
@@ -88,14 +89,41 @@ export function planLaunch(body: unknown, env: LaunchEnv): Plan {
   // The wrapper runs claude without tmux for these, and the window would close as soon as claude exits.
   if (!shouldWrap(extra, { stdinTTY: true, stdoutTTY: true })) return refuse('not an interactive session');
 
+  return { ok: true, cmd: 'gnome-terminal', args: terminalArgs(env, configDir, dir, [
+    ...(model ? [`--model=${model}`] : []), ...(name ? [`--name=${name}`] : []), ...extra,
+  ]) };
+}
+
+/**
+ * The terminal's argv: an interactive shell in `cwd` that execs the wrapper with these claude arguments,
+ * under `configDir`. Every value is its own argv element; the only script text is the fixed `exec "$@"`.
+ */
+export function terminalArgs(env: LaunchEnv, configDir: string, cwd: string, claude: string[]): string[] {
   const shell = env.shell && ['bash', 'zsh'].includes(basename(env.shell)) ? env.shell : '/bin/bash';
   // ~/.claude is Claude Code's default; naming it explicitly would move its global config file, so unset instead.
   const configEnv = configDir.replace(/\/+$/, '') === join(env.home, '.claude') ? ['-u', 'CLAUDE_CONFIG_DIR'] : [`CLAUDE_CONFIG_DIR=${configDir}`];
-  return { ok: true, cmd: 'gnome-terminal', args: [
-    `--working-directory=${dir}`, '--', shell, '-ic', 'exec "$@"', '_', 'env', ...configEnv,
-    env.node, env.cli, 'claude',
-    ...(model ? [`--model=${model}`] : []), ...(name ? [`--name=${name}`] : []), ...extra,
-  ] };
+  return [
+    `--working-directory=${cwd}`, '--', shell, '-ic', 'exec "$@"', '_', 'env', ...configEnv,
+    env.node, env.cli, 'claude', ...claude,
+  ];
+}
+
+/**
+ * Validates a resume request. The request names only a session and a model; the folder and config folder come
+ * from the scanned session (`find`), never from the request.
+ */
+export function planResume(body: unknown, find: (id: unknown) => ResumeTarget, env: LaunchEnv): Plan {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return refuse('bad request');
+  const { sessionId, model } = body as Record<string, unknown>;
+  if (typeof sessionId !== 'string' || typeof model !== 'string') return refuse('bad request');
+  if (model !== '' && !(MODELS as readonly string[]).includes(model)) return refuse('unknown model');
+  const t = find(sessionId);
+  if (!t.ok) return refuse(t.reason);
+  const { entry } = t;
+  const m = model || (entry.model && RECORDED_MODEL.test(entry.model) ? entry.model : '');
+  return { ok: true, cmd: 'gnome-terminal', args: terminalArgs(env, entry.configDir, entry.cwd, [
+    ...(m ? [`--model=${m}`] : []), '--resume', entry.sessionId,
+  ]) };
 }
 
 export interface LaunchDeps {
@@ -117,6 +145,7 @@ const isMissing = (err: unknown): boolean => (err as NodeJS.ErrnoException | und
 
 export class Launcher {
   private browsing = false;
+  private resuming = false;
   constructor(private env: LaunchEnv, private deps: LaunchDeps) {}
 
   options(recent: string[]): LaunchOptions {
@@ -137,7 +166,22 @@ export class Launcher {
    */
   async launch(body: unknown): Promise<JumpResult> {
     const plan = planLaunch(body, this.env);
-    if (!plan.ok) return plan;
+    return plan.ok ? this.start(plan) : plan;
+  }
+
+  /** Resumes a closed session in a new terminal window. One at a time, so a double click cannot start it twice. */
+  async resume(body: unknown, find: (id: unknown) => ResumeTarget): Promise<JumpResult> {
+    if (this.resuming) return refuse('a resume is already starting');
+    this.resuming = true;
+    try {
+      const plan = planResume(body, find, this.env);
+      return plan.ok ? await this.start(plan) : plan;
+    } finally {
+      this.resuming = false;
+    }
+  }
+
+  private async start(plan: Plan & { ok: true }): Promise<JumpResult> {
     const before = new Set(await this.wrapperSessions());
     try {
       await this.deps.run(plan.cmd, plan.args, LAUNCH_TIMEOUT_MS);

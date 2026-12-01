@@ -9,6 +9,7 @@ import { claudePathFor, type Commands } from './commands.js';
 import type { Config } from './config.js';
 import type { Control } from './control.js';
 import type { Launcher } from './launch.js';
+import type { ResumeList } from './history.js';
 import { ancestors as realAncestors, comm as realComm } from './proctree.js';
 import { logEvent } from './spool.js';
 import { cleanPrompt, MAX_PROMPT } from './tmux.js';
@@ -30,6 +31,8 @@ export interface ServerDeps {
   workspaces?: Pick<Workspaces, 'git' | 'tree' | 'file' | 'diff' | 'resolve'>;
   /** Starts new sessions in a terminal window; without it the launch routes do not exist. */
   launcher?: Pick<Launcher, 'options' | 'launch' | 'browse'>;
+  /** Lists closed sessions and resumes one in a terminal window; without it the resume routes do not exist. */
+  resume?: { list(): ResumeList; resume(body: unknown): Promise<JumpResult> };
   claudePath?: (pid: number) => string;
   onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
   ancestors?: (pid: number) => number[];
@@ -331,6 +334,15 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
       if (!res.destroyed) sendJson(res, 200, r);
       return;
     }
+  }
+  if (deps.resume && method === 'GET' && rawPath === '/api/resume/sessions') return sendJson(res, 200, deps.resume.list());
+  if (deps.resume && method === 'POST' && rawPath === '/api/resume') {
+    // Starts a process: same-origin page requests only.
+    if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
+    const raw = await readBody(req);
+    let body: unknown;
+    if (raw !== 'too-large') { try { body = JSON.parse(raw.toString('utf8')); } catch { body = undefined; } }
+    return sendJson(res, 200, await deps.resume.resume(body));
   }
   if (deps.workspaces && method === 'GET' && rawPath.startsWith('/api/workspaces/')) {
     // File contents: only the dashboard's own page may read them. A page on another origin cannot send this

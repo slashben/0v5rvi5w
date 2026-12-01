@@ -103,6 +103,12 @@ extra `claude` arguments. It opens a new GNOME Terminal window that runs the wra
 interactive shell, so the session has the same environment as one you typed, and its own tmux session.
 It needs `gnome-terminal`, and `zenity` for "Browse…".
 
+"Resume…" brings back a closed session: choose the workspace (newest activity first; each workspace in the
+Workspaces tab has its own "Resume…"), then one of its closed sessions, shown by its `/rename` name or
+Claude's title, last activity, config folder and last prompt. It opens in a new terminal window the same
+way, under the session's own config folder, with the session's own model unless you pick another. Running
+sessions and sessions whose folder no longer exists are not listed.
+
 Jump selects the terminal tab in VS Code and raises its window. For GNOME Terminal it raises the
 window only, not the tab. Background sessions have no terminal; use `claude attach <name>`.
 

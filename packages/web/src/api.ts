@@ -2,6 +2,7 @@ import type { Answer, PanelItem } from '@0v5rvi5w/core';
 import type { CommandList } from '@0v5rvi5w/service/commands';
 import type { JumpResult } from '@0v5rvi5w/service/http';
 import type { BrowseResult, LaunchOptions } from '@0v5rvi5w/service/launch';
+import type { ResumeList } from '@0v5rvi5w/service/history';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import type { DiffView, FileView, GitSummary, Resolved, TreeEntry } from '@0v5rvi5w/service/workspaces';
 
@@ -110,6 +111,21 @@ export const launchSession = (req: LaunchRequest): Promise<JumpResult> => launch
  */
 export const browseFolder = (start: string, signal?: AbortSignal): Promise<BrowseResult> =>
   launchPost<BrowseResult>('/api/launch/browse', { start }, signal);
+
+/** Closed sessions the "Resume" dialog offers, by workspace; undefined when the service cannot be asked. */
+export async function fetchResumeList(): Promise<ResumeList | undefined> {
+  try {
+    const r = await fetch('/api/resume/sessions');
+    if (!r.ok) return undefined;
+    const l = (await r.json()) as ResumeList;
+    return Array.isArray(l.workspaces) && Array.isArray(l.models) ? l : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Resumes a closed session in a new terminal window; the service takes its folder and config folder from its own scan. */
+export const resumeSession = (req: { sessionId: string; model: string }): Promise<JumpResult> => launchPost<JumpResult>('/api/resume', req);
 
 /** GET on a workspace route. The header marks the request as coming from the dashboard's own page. */
 async function wsGet<T>(what: string, params: Record<string, string>): Promise<T | undefined> {

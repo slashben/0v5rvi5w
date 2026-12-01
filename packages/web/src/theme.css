@@ -170,6 +170,16 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .ns-row input { flex: 1; min-width: 0; }
 .ns-row button { padding: 2px 10px; white-space: nowrap; }
 .dialog .failure { margin-top: 12px; overflow-wrap: anywhere; }
+.rs-list { margin-top: 10px; max-height: 45vh; overflow-y: auto; border: 1px solid var(--border); }
+.rs-none { padding: 8px; color: var(--dim); }
+.dialog label.rs-row { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 6px 8px; color: var(--fg); cursor: pointer; }
+.rs-row + .rs-row { border-top: 1px solid var(--border); }
+.dialog .rs-row input { width: auto; margin-top: 3px; }
+.rs-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.rs-line { display: flex; gap: 8px; align-items: baseline; }
+.rs-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.rs-when, .rs-config { color: var(--dim); font-size: 12px; white-space: nowrap; }
+.rs-prompt { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ns-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .ns-actions button { padding: 4px 14px; }
 
@@ -190,6 +200,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .ws-head:hover, .ws-session:hover, .ws-change:hover, .tree-row:hover { background: var(--bg-2); }
 .ws-branch { color: var(--dim); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-body { padding: 0 0 10px 14px; }
+.ws-resume { margin: 2px 10px 6px; padding: 2px 10px; }
 .ws-state { color: var(--dim); width: 7ch; flex: none; }
 .ws-session.state-blocked .ws-state { color: var(--alert); }
 .ws-label { display: flex; justify-content: space-between; align-items: center; color: var(--dim); padding: 8px 10px 2px; }

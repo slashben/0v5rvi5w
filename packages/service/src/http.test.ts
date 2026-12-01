@@ -757,6 +757,47 @@ describe('launch routes', () => {
   });
 });
 
+describe('resume routes', () => {
+  type R = NonNullable<Parameters<typeof createServer>[0]['resume']>;
+  let posted: unknown[];
+  const list = { workspaces: [{ cwd: '/w/a', lastActive: 5, sessions: [] }], models: ['opus'], home: '/h' };
+  async function startResume(withResume = true) {
+    posted = [];
+    entries = [entry()];
+    store = new Store({ scan: () => entries, seen: new SeenFile(join(dir, 'seen.json')), now: () => 100_000, tail: () => [] });
+    store.refresh();
+    const resume: R = { list: () => list, resume: async body => { posted.push(body); return { ok: false, reason: 'session not found' }; } };
+    server = createServer({ store, config: { configDirs: [], port: 0, stateDir: dir }, ...(withResume ? { resume } : {}) });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    port = (server.address() as AddressInfo).port;
+  }
+  const ctl = () => ({ origin: `http://127.0.0.1:${port}`, 'x-0v5rvi5w': '1', 'content-type': 'application/json' });
+
+  test('GET sessions returns the list', async () => {
+    await startResume();
+    const r = await req('GET', '/api/resume/sessions');
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual(list);
+  });
+  test('POST without the control headers is refused', async () => {
+    await startResume();
+    expect((await req('POST', '/api/resume', { headers: { 'content-type': 'application/json' }, body: '{}' })).status).toBe(403);
+    expect(posted).toHaveLength(0);
+  });
+  test('POST hands the parsed body over and returns the result', async () => {
+    await startResume();
+    const r = await req('POST', '/api/resume', { headers: ctl(), body: JSON.stringify({ sessionId: 'x', model: '' }) });
+    expect(JSON.parse(r.body)).toEqual({ ok: false, reason: 'session not found' });
+    await req('POST', '/api/resume', { headers: ctl(), body: '{oops' });
+    expect(posted).toEqual([{ sessionId: 'x', model: '' }, undefined]);
+  });
+  test('without resume deps the routes do not exist', async () => {
+    await startResume(false);
+    expect((await req('GET', '/api/resume/sessions')).status).toBe(404);
+    expect((await req('POST', '/api/resume', { headers: ctl(), body: '{}' })).status).toBe(404);
+  });
+});
+
 describe('quit route', () => {
   const quit = vi.fn(async (_key: string) => ({ ok: false, reason: 'already quitting' }) as { ok: boolean; reason?: string });
   async function startQuit(withQuitter = true) {
