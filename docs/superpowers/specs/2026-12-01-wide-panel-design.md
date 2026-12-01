@@ -45,6 +45,10 @@ The panel should widen while you are working in it and return to normal when you
   screenshots), boxes hide the folder line and the model tag and keep the name and status line. This
   follows the actual space: a wide monitor keeps full boxes even with the panel expanded, and a
   narrow window gets compact boxes even with the panel at normal width.
+  *As built:* the query is on each `.column` (`max-width: 210px`, about a third of a 700px board), so
+  the single full-width column under 900px never goes compact. Checked with screenshots: at 1440 and
+  1920 wide (panel expanded) columns are 147px and 203px and compact; with the panel normal they are
+  305px and 465px and full.
 - *Rejected (A):* compact only while `panel-wide` is set. Ties detail to panel state instead of
   available space.
 

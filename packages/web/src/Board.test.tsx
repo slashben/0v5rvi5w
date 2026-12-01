@@ -106,14 +106,14 @@ describe('Board', () => {
   });
 
   describe('wide panel', () => {
-    const isWide = (c: HTMLElement) => c.querySelector('.app')!.classList.contains('panel-wide');
+    const isWide = (c: Element) => c.querySelector('.app')!.classList.contains('panel-wide');
     const openAlpha = () => {
       const r = render(<Board />);
       fireEvent.click(screen.getByText('alpha'));
       return r.container;
     };
-    const textarea = (c: HTMLElement) => c.querySelector('textarea')!;
-    const widen = (c: HTMLElement) => { fireEvent.mouseDown(c.querySelector('.panel-body')!); expect(isWide(c)).toBe(true); };
+    const textarea = (c: Element) => c.querySelector('textarea')!;
+    const widen = (c: Element) => { fireEvent.mouseDown(c.querySelector('.panel-body')!); expect(isWide(c)).toBe(true); };
 
     it('opens narrow', () => {
       expect(isWide(openAlpha())).toBe(false);

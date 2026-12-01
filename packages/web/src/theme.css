@@ -40,6 +40,8 @@ h1 { font-size: 20px; }
 .main { flex: 1; display: flex; min-height: 0; position: relative; }
 .board { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 16px; align-items: start; transition: opacity .2s; }
 .down .board { opacity: .35; }
+/* Each column is a size container: narrow columns get compact boxes (see the @container rule below). */
+.column { container-type: inline-size; }
 .column h2 { font-size: 14px; padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
 .box { position: relative; border: 1px solid var(--border); background: var(--bg-2); padding: 8px 10px 8px 14px; margin-bottom: 10px; cursor: pointer; overflow: hidden; }
 .box::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--stripe, var(--dim)); }
@@ -113,6 +115,8 @@ h1 { font-size: 20px; }
 .tooldetail pre { margin: 4px 0 0; padding: 8px; background: var(--bg-2); border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 .waiting-line { border: 1px solid var(--alert); color: var(--alert); padding: 8px; font-weight: 700; overflow-wrap: anywhere; }
 .dim { color: var(--dim); }
+/* Compact boxes when a column is narrow (e.g. beside the wide panel): name and status line only. */
+@container (max-width: 210px) { .box .folder, .box .line .model { display: none; } }
 @media (max-width: 900px) {
   .board { grid-template-columns: 1fr; }
   .panel { position: fixed; inset: 0; width: auto; max-height: none; z-index: 10; border-left: none; }

@@ -61,6 +61,10 @@ meanwhile); or when its terminal tab is active in a focused VS Code window for a
 GNOME Terminal sessions cannot be observed, so they need a click on the board. A blocked session
 leaves Waiting only when the session moves on.
 
+While you work in the panel (click in it, or focus or type in its fields) it widens to about two
+thirds of the screen. It returns to its normal width when you click the board or a box, or press
+Escape when no field has text in it. When a column gets narrow, its boxes hide the folder and model.
+
 "Quit session" in a session's panel ends it by typing `/quit` into its terminal, after you confirm.
 A running turn is interrupted first. It is offered for sessions the dashboard can type into, and not
 while a request is waiting for your answer. A VS Code terminal tab stays open after its session ends.
