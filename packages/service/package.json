@@ -29,6 +29,9 @@
     "./launch": {
       "types": "./dist/launch.d.ts"
     },
+    "./history": {
+      "types": "./dist/history.d.ts"
+    },
     "./workspaces": {
       "types": "./dist/workspaces.d.ts"
     }
