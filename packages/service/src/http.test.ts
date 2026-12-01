@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi, describe } from 'vitest';
 import * as http from 'node:http';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -618,4 +618,37 @@ test('M3: a held ask is released when its key gets another session id', async ()
   store.refresh();
   reconcileAsks(asks, store);
   expect((await pending).status).toBe(204);
+});
+
+// --- command list ---
+describe('GET /api/sessions/:key/commands', () => {
+  async function startCommands(get?: (claude: string, cwd: string, dir: string) => Promise<unknown>) {
+    await start();
+    await new Promise(r => server.close(r));
+    server = createServer({
+      store, config: { configDirs: [], port: 0, stateDir: dir }, asks,
+      commands: get ? { get: get as any } : undefined, claudePath: pid => `/bin/claude-${pid}`,
+    });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    port = (server.address() as AddressInfo).port;
+  }
+  test("looks up with the session's binary, folder and config directory", async () => {
+    const get = vi.fn(async () => ({ commands: [{ name: 'compact', description: 'd', argumentHint: '', builtin: true }], available: true }));
+    await startCommands(get);
+    const r = await req('GET', '/api/sessions/11/commands');
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ commands: [{ name: 'compact', description: 'd', argumentHint: '', builtin: true }], available: true });
+    expect(get).toHaveBeenCalledWith('/bin/claude-11', '/w/proj', dir);
+  });
+  test('404 for an unknown session, unavailable when lookups are not wired, refused for a foreign origin', async () => {
+    const get = vi.fn(async () => ({ commands: [], available: true }));
+    await startCommands(get);
+    expect((await req('GET', '/api/sessions/999/commands')).status).toBe(404);
+    expect((await req('GET', '/api/sessions/11/commands', { headers: { origin: 'https://evil.example' } })).status).toBe(403);
+    expect((await req('POST', '/api/sessions/11/commands')).status).toBe(404);
+    expect(get).not.toHaveBeenCalled();
+    await new Promise(r => server.close(r));
+    await startCommands(undefined);
+    expect(JSON.parse((await req('GET', '/api/sessions/11/commands')).body)).toEqual({ commands: [], available: false });
+  });
 });

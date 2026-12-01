@@ -1,13 +1,44 @@
 import { describeTool } from './describe.js';
 
 export interface PanelItem {
-  kind: 'user' | 'assistant' | 'tool'; id: string; at: number; text?: string;
+  /** `output` is what a slash or `!` command printed; it is not part of the conversation with the model. */
+  kind: 'user' | 'assistant' | 'tool' | 'output'; id: string; at: number; text?: string;
   tool?: { name: string; summary: string; input: unknown; result?: string };
 }
 export interface Parsed { items: PanelItem[]; results: { toolUseId: string; text: string }[] }
 
 const RESULT_MAX = 2000;
 const INPUT_STRING_MAX = 2000;
+const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
+const tag = (text: string, name: string): string | undefined =>
+  new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text)?.[1];
+/** True when `text` is nothing but the given tags, so tag-like text inside an ordinary message is left alone. */
+const onlyTags = (text: string, names: string[]): boolean =>
+  text.replace(new RegExp(`<(${names.join('|')})>[\\s\\S]*?</\\1>`, 'g'), '').trim() === '';
+
+/**
+ * Claude Code records slash commands, `!` shell lines and what they printed as user messages wrapped in tags.
+ * Returns how such a message should be shown, or undefined for an ordinary message.
+ */
+export function commandEntry(text: string): { kind: 'user' | 'output'; text: string } | undefined {
+  if (!text.startsWith('<')) return undefined;
+  if (onlyTags(text, ['command-name', 'command-message', 'command-args'])) {
+    const name = tag(text, 'command-name')?.trim();
+    if (!name) return undefined;
+    const args = tag(text, 'command-args')?.trim();
+    return { kind: 'user', text: args ? `${name} ${args}` : name };
+  }
+  if (onlyTags(text, ['bash-input'])) return { kind: 'user', text: `! ${(tag(text, 'bash-input') ?? '').trim()}` };
+  if (onlyTags(text, ['local-command-stdout', 'local-command-stderr', 'bash-stdout', 'bash-stderr'])) {
+    const parts = ['local-command-stdout', 'local-command-stderr', 'bash-stdout', 'bash-stderr']
+      .map(n => (tag(text, n) ?? '').replace(ANSI, '').trim()).filter(Boolean);
+    return { kind: 'output', text: parts.join('\n').slice(0, RESULT_MAX) };
+  }
+  return undefined;
+}
+
+/** Claude Code wraps pasted text in this tag; the text inside is what the user pasted. */
+const PASTE_WRAPPER = /<\/?pasted_content(?: id="[^"]*")?>/g;
 const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 
 type Block = { type?: string; text?: string; id?: string; name?: string; input?: unknown;
@@ -52,8 +83,10 @@ export function parseLine(line: string): Parsed | null {
     const id = `${uuid}:${i}`;
     if (b.type === 'text' && typeof b.text === 'string') {
       if (o.type === 'user') {
-        const text = b.text.replace(REMINDER, '').trim();
-        if (text) out.items.push({ kind: 'user', id, at, text });
+        const text = b.text.replace(REMINDER, '').replace(PASTE_WRAPPER, '').trim();
+        const cmd = commandEntry(text);
+        if (cmd) { if (cmd.text) out.items.push({ kind: cmd.kind, id, at, text: cmd.text }); }
+        else if (text) out.items.push({ kind: 'user', id, at, text });
       } else {
         out.items.push({ kind: 'assistant', id, at, text: b.text });
       }

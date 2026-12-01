@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { assemble, lastAssistantText, parseLine } from './transcript.js';
+import { assemble, commandEntry, lastAssistantText, parseLine } from './transcript.js';
 
 const L = (obj: unknown) => JSON.stringify(obj);
 
@@ -37,4 +37,36 @@ test('B5: long string values in tool input are truncated to 2000 chars + …, on
   expect(input.content).toBe('y'.repeat(2000) + '…');
   expect(input.nested).toEqual({text:'y'.repeat(2000) + '…', n:1});
   expect(input.list).toEqual(['y'.repeat(2000) + '…']);
+});
+
+test('slash commands, ! lines and their output are shown without the wrapping tags', () => {
+  const user = (content: string) => parseLine(JSON.stringify({ type: 'user', uuid: 'u', timestamp: '2026-11-30T08:00:00Z', message: { content } }))!.items;
+  expect(user('<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>fable</command-args>'))
+    .toMatchObject([{ kind: 'user', text: '/model fable' }]);
+  expect(user('<command-message>superpowers:brainstorming</command-message>\n<command-name>/superpowers:brainstorming</command-name>\n<command-args>build\nit</command-args>'))
+    .toMatchObject([{ kind: 'user', text: '/superpowers:brainstorming build\nit' }]);
+  expect(user('<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>'))
+    .toMatchObject([{ kind: 'user', text: '/compact' }]);
+  expect(user('<local-command-stdout>\x1b[2mCompacted (ctrl+o to see full summary)\x1b[22m</local-command-stdout>'))
+    .toMatchObject([{ kind: 'output', text: 'Compacted (ctrl+o to see full summary)' }]);
+  expect(user('<bash-input> ls -la</bash-input>')).toMatchObject([{ kind: 'user', text: '! ls -la' }]);
+  expect(user('<bash-stdout>a\nb</bash-stdout><bash-stderr>oops\n</bash-stderr>')).toMatchObject([{ kind: 'output', text: 'a\nb\noops' }]);
+  expect(user('<local-command-stdout></local-command-stdout>')).toEqual([]);
+  expect(user('<local-command-stdout>' + 'x'.repeat(5000) + '</local-command-stdout>')[0].text).toHaveLength(2000);
+});
+
+test('tag-like text inside an ordinary message is left as typed', () => {
+  const pasted = 'look:\n<command-name>/model</command-name>\n<local-command-stdout>x</local-command-stdout>';
+  expect(commandEntry(pasted)).toBeUndefined();
+  expect(commandEntry('<command-name>/model</command-name> and then some words')).toBeUndefined();
+  expect(commandEntry('<command-args>only args</command-args>')).toBeUndefined();
+  expect(commandEntry('<b>hello</b>')).toBeUndefined();
+  expect(parseLine(JSON.stringify({ type: 'user', uuid: 'u', timestamp: '2026-11-30T08:00:00Z', message: { content: pasted } }))!.items)
+    .toMatchObject([{ kind: 'user', text: pasted }]);
+});
+
+test('the wrapper around pasted text is dropped, its content kept', () => {
+  const items = parseLine(JSON.stringify({ type: 'user', uuid: 'u', timestamp: '2026-11-30T08:00:00Z',
+    message: { content: '\n\n<pasted_content id="d1c5">\nlooks good <b>x</b>\n</pasted_content id="d1c5">' } }))!.items;
+  expect(items).toMatchObject([{ kind: 'user', text: 'looks good <b>x</b>' }]);
 });

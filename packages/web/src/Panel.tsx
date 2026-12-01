@@ -92,8 +92,8 @@ export function Panel({ view, now, onClose }: { view: SessionView; now: number; 
             ? <ToolLine key={i.id} item={i} />
             : (
               <div key={i.id} class={`item ${i.kind}`}>
-                <span class="who">{i.kind === 'user' ? 'you' : 'claude'}</span>
-                {i.kind === 'user' ? <div class="text">{i.text}</div> : <Markdown text={i.text ?? ''} />}
+                <span class="who">{i.kind === 'user' ? 'you' : i.kind === 'output' ? 'output' : 'claude'}</span>
+                {i.kind === 'assistant' ? <Markdown text={i.text ?? ''} /> : <div class="text">{i.text}</div>}
               </div>
             ),
         )}

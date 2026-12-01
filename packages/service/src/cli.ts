@@ -7,6 +7,7 @@ import { loadConfig } from './config.js';
 import { install, uninstall } from './install/install.js';
 import { Asks } from './asks.js';
 import { reconcileAsks } from './asktick.js';
+import { Commands } from './commands.js';
 import { Control } from './control.js';
 import { ExtHub, focusSeenDue } from './exthub.js';
 import { applyHook, createServer } from './http.js';
@@ -28,10 +29,12 @@ async function serve(): Promise<void> {
   const hub = new ExtHub();
   const asks = new Asks();
   const panes = new TmuxPanes(tmuxPath);
+  const commands = new Commands();
   // Control needs the store and the store needs Control's routes: bind late.
   let control: Control | undefined;
   const store = new Store({
-    scan: () => scanRegistry(config.configDirs),
+    // A command lookup is a short-lived claude of our own: it is not a session to show.
+    scan: () => scanRegistry(config.configDirs).filter(e => !commands.ownPid(e.pid)),
     seen: new SeenFile(join(config.stateDir, 'seen.json')),
     now: Date.now,
     asks: k => asks.views(k),
@@ -70,7 +73,7 @@ async function serve(): Promise<void> {
 
   const staticDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
   const server = createServer({
-    store, config, staticDir, asks, control,
+    store, config, staticDir, asks, control, commands,
     jump: makeJump({ store, hub, raiser: new WindowCallsRaiser(), ancestors, comm, ttyOf, panes }),
     onUpgrade: (req, socket, head) => hub.handleUpgrade(req, socket, head),
   });

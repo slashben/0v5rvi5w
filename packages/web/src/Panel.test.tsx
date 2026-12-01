@@ -10,6 +10,7 @@ vi.mock('./api', () => ({
   jump: vi.fn(async () => ({ ok: true })),
   answerAsk: vi.fn(async () => ({ ok: true })),
   sendPrompt: vi.fn(async () => ({ ok: true })),
+  fetchCommands: vi.fn(async () => ({ commands: [], available: false })),
   interrupt: vi.fn(async () => ({ ok: true })),
 }));
 import * as api from './api';
@@ -94,5 +95,17 @@ describe('Panel', () => {
     expect(screen.getByText('Permission: Edit')).toBeTruthy();
     expect(screen.getByRole('textbox')).toBeTruthy();
     expect(screen.getByText('control: tmux')).toBeTruthy();
+  });
+  it('command output is labelled as output and shown as plain text', async () => {
+    vi.mocked(api.fetchTranscript).mockResolvedValue([
+      { kind: 'user', id: 'u', at: 1, text: '/model fable' },
+      { kind: 'output', id: 'o', at: 2, text: 'Set model to `Fable 5.2` **now**' },
+    ]);
+    const { container } = render(<Panel view={view} now={0} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText('/model fable')).toBeTruthy());
+    const out = container.querySelector('.item.output')!;
+    expect(out.querySelector('.who')!.textContent).toBe('output');
+    expect(out.querySelector('.text')!.textContent).toBe('Set model to `Fable 5.2` **now**');
+    expect(out.querySelector('code, strong')).toBeNull();
   });
 });

@@ -5,6 +5,7 @@ import type { SessionView } from '@0v5rvi5w/service/store';
 
 vi.mock('./api', () => ({
   sendPrompt: vi.fn(async () => ({ ok: true })),
+  fetchCommands: vi.fn(async () => ({ commands: [], available: false })),
   interrupt: vi.fn(async () => ({ ok: true })),
 }));
 import * as api from './api';
@@ -106,5 +107,89 @@ describe('PromptBox', () => {
     render(<PromptBox view={{ ...view, control: 'none' }} />);
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.getByText('No remote input for this terminal. Start the session with "0v5rvi5w claude" or in a VS Code terminal.')).toBeTruthy();
+  });
+
+  describe('slash commands', () => {
+    const cmds = ['copy', 'compact', 'context', 'clear'].map(name => ({ name, description: `does ${name}`, argumentHint: name === 'compact' ? '<instructions>' : '', builtin: true }));
+    const ready = async () => {
+      vi.mocked(api.fetchCommands).mockResolvedValue({ commands: cmds, available: true });
+      render(<PromptBox view={view} />);
+      await waitFor(() => expect(api.fetchCommands).toHaveBeenCalledWith('k'));
+      type('/');
+      await waitFor(() => expect(screen.getByRole('listbox')).toBeTruthy());
+    };
+    const names = () => screen.getAllByRole('option').map(o => o.querySelector('.slash-name')!.textContent);
+    afterEach(() => { vi.mocked(api.fetchCommands).mockReset(); vi.mocked(api.fetchCommands).mockResolvedValue({ commands: [], available: false }); });
+
+    it('suggests matching commands with their descriptions while a name is being typed', async () => {
+      await ready();
+      type('/co');
+      expect(names()).toEqual(['/copy', '/compact', '/context']);
+      expect(screen.getByText('does compact')).toBeTruthy();
+      expect(screen.getByText('<instructions>')).toBeTruthy();
+      type('/compact keep');
+      expect(screen.queryByRole('listbox')).toBeNull();
+    });
+    it('Enter on a partial name completes the picked command instead of sending; arrows move the pick', async () => {
+      await ready();
+      type('/co');
+      fireEvent.keyDown(box(), { key: 'ArrowDown' });
+      expect(screen.getByRole('option', { selected: true }).textContent).toContain('/compact');
+      fireEvent.keyDown(box(), { key: 'ArrowUp' });
+      fireEvent.keyDown(box(), { key: 'ArrowUp' });
+      expect(screen.getByRole('option', { selected: true }).textContent).toContain('/context');
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(box().value).toBe('/context ');
+      expect(api.sendPrompt).not.toHaveBeenCalled();
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      await waitFor(() => expect(api.sendPrompt).toHaveBeenCalledWith('k', '/context '));
+    });
+    it('Enter on a complete name sends it; Tab completes; clicking an option completes', async () => {
+      await ready();
+      type('/cle');
+      fireEvent.keyDown(box(), { key: 'Tab' });
+      expect(box().value).toBe('/clear ');
+      type('/co');
+      fireEvent.mouseDown(screen.getByText('/compact'));
+      expect(box().value).toBe('/compact ');
+      type('/copy');
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      await waitFor(() => expect(api.sendPrompt).toHaveBeenCalledWith('k', '/copy'));
+    });
+    it('Escape closes the menu; an unknown command is refused once, then sent on the second try', async () => {
+      await ready();
+      type('/co');
+      fireEvent.keyDown(box(), { key: 'Escape' });
+      expect(screen.queryByRole('listbox')).toBeNull();
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(api.sendPrompt).not.toHaveBeenCalled();
+      expect(screen.getByText(/\/co is not in this session's command list/)).toBeTruthy();
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      await waitFor(() => expect(api.sendPrompt).toHaveBeenCalledWith('k', '/co'));
+    });
+    it('editing after a refusal asks again; a path is not treated as a command', async () => {
+      await ready();
+      type('/nope now');
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(screen.getByText(/\/nope is not in/)).toBeTruthy();
+      type('/nope then');
+      expect(screen.queryByText(/is not in/)).toBeNull();
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(api.sendPrompt).not.toHaveBeenCalled();
+      type('/home/ben/x is broken');
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      await waitFor(() => expect(api.sendPrompt).toHaveBeenCalledWith('k', '/home/ben/x is broken'));
+    });
+    it('without a command list nothing is suggested or refused', async () => {
+      render(<PromptBox view={view} />);
+      type('/whatever');
+      expect(screen.queryByRole('listbox')).toBeNull();
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      await waitFor(() => expect(api.sendPrompt).toHaveBeenCalledWith('k', '/whatever'));
+    });
+    it('does not fetch commands for a session without remote input', () => {
+      render(<PromptBox view={{ ...view, control: 'none' }} />);
+      expect(api.fetchCommands).not.toHaveBeenCalled();
+    });
   });
 });

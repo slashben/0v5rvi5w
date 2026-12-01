@@ -20,6 +20,9 @@
     "./store": {
       "types": "./dist/store.d.ts"
     },
+    "./commands": {
+      "types": "./dist/commands.d.ts"
+    },
     "./http": {
       "types": "./dist/http.d.ts"
     }

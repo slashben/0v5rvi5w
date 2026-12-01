@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { DIALOG_NOTIFICATIONS, holdable, type Answer, type HookPayload } from '@0v5rvi5w/core';
 import type { Asks } from './asks.js';
+import { claudePathFor, type Commands } from './commands.js';
 import type { Config } from './config.js';
 import type { Control } from './control.js';
 import { ancestors as realAncestors, comm as realComm } from './proctree.js';
@@ -18,6 +19,8 @@ export interface ServerDeps {
   jump?: (key: string) => Promise<JumpResult>;
   asks?: Asks;
   control?: Pick<Control, 'typistFor'>;
+  commands?: Pick<Commands, 'get'>;
+  claudePath?: (pid: number) => string;
   onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
   ancestors?: (pid: number) => number[];
   comm?: (pid: number) => string | undefined;
@@ -235,13 +238,19 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
     return;
   }
 
-  const m = /^\/api\/sessions\/([^/]+)\/(transcript|seen|jump|answer|prompt|interrupt)$/.exec(rawPath);
+  const m = /^\/api\/sessions\/([^/]+)\/(transcript|commands|seen|jump|answer|prompt|interrupt)$/.exec(rawPath);
   if (m) {
     let key: string;
     try { key = decodeURIComponent(m[1]); } catch { res.writeHead(404).end(); return; }
     if (m[2] === 'transcript' && method === 'GET') {
       if (!deps.store.entry(key)) { res.writeHead(404).end(); return; }
       return sendJson(res, 200, { items: deps.store.transcript(key) });
+    }
+    if (m[2] === 'commands' && method === 'GET') {
+      const e = deps.store.entry(key);
+      if (!e) { res.writeHead(404).end(); return; }
+      if (!deps.commands || !e.cwd) return sendJson(res, 200, { commands: [], available: false });
+      return sendJson(res, 200, await deps.commands.get((deps.claudePath ?? claudePathFor)(e.pid), e.cwd, e.configDir));
     }
     if (m[2] === 'seen' && method === 'POST') { deps.store.markSeen(key); res.writeHead(204).end(); return; }
     if (m[2] === 'answer' && method === 'POST') {

@@ -1,4 +1,5 @@
 import type { Answer, PanelItem } from '@0v5rvi5w/core';
+import type { CommandList } from '@0v5rvi5w/service/commands';
 import type { JumpResult } from '@0v5rvi5w/service/http';
 import type { SessionView } from '@0v5rvi5w/service/store';
 
@@ -18,6 +19,18 @@ export async function fetchTranscript(key: string): Promise<PanelItem[]> {
   const r = await fetch(`${base(key)}/transcript`);
   if (!r.ok) throw new Error(`transcript ${r.status}`);
   return ((await r.json()) as { items: PanelItem[] }).items;
+}
+
+/** The session's slash commands; `available: false` when the list could not be fetched. */
+export async function fetchCommands(key: string): Promise<CommandList> {
+  try {
+    const r = await fetch(`${base(key)}/commands`);
+    if (r.ok) {
+      const j = (await r.json()) as CommandList;
+      if (Array.isArray(j.commands)) return { commands: j.commands, available: j.available === true };
+    }
+  } catch { /* fall through */ }
+  return { commands: [], available: false };
 }
 
 export async function markSeen(key: string): Promise<void> {
