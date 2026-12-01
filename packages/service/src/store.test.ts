@@ -389,3 +389,55 @@ test('a turn that ends without a reply does not bring back an older transcript m
   s.hook(hook('StopFailure'), clock + 2);
   expect(s.views()[0].model).toBe('claude-opus-5-5');
 });
+
+const startHook = (over: Record<string, unknown> = {}) =>
+  ({ session_id: 's-11', hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-5-5', ...over }) as any;
+
+test('a SessionStart that arrives before the session is registered is applied when it appears', () => {
+  const s = mk();
+  s.refresh();
+  expect(s.hook(startHook(), clock)).toBe(false);
+  clock += 3000;
+  entries = [entry()];
+  s.refresh();
+  expect(s.views()[0]).toMatchObject({ hooked: true, model: 'claude-opus-5-5' });
+});
+
+test('an early SessionStart is matched by pid when the registered session id differs', () => {
+  const s = mk();
+  s.refresh();
+  s.hook(startHook({ session_id: 'other' }), clock, 11);
+  entries = [entry()];
+  s.refresh();
+  expect(s.views()[0].hooked).toBe(true);
+});
+
+test('an early SessionStart is forgotten after a minute, and is used only once', () => {
+  const s = mk();
+  s.refresh();
+  s.hook(startHook(), clock);
+  clock += 61_000;
+  entries = [entry()];
+  s.refresh();
+  expect(s.views()[0].hooked).toBe(false);
+
+  const t = mk();
+  t.refresh();
+  t.hook(startHook({ session_id: 'x' }), clock, 11);
+  entries = [entry()];
+  t.refresh();
+  entries = [];
+  t.refresh();
+  entries = [entry({ sessionId: 's-new' })]; // the pid was reused by a later session
+  t.refresh();
+  expect(t.views()[0].hooked).toBe(false);
+});
+
+test('other early events are not kept', () => {
+  const s = mk();
+  s.refresh();
+  s.hook({ session_id: 's-11', hook_event_name: 'UserPromptSubmit' } as any, clock);
+  entries = [entry()];
+  s.refresh();
+  expect(s.views()[0].hooked).toBe(false);
+});

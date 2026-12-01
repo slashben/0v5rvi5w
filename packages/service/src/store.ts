@@ -37,9 +37,14 @@ interface Rec {
 }
 
 const THINKING = 'Thinking…';
+/** How long a SessionStart for a session not yet in the registry is kept. */
+const EARLY_START_MS = 60_000;
+const MAX_EARLY_STARTS = 50;
 
 export class Store {
   private recs = new Map<string, Rec>();
+  /** SessionStart hooks that arrived before Claude Code wrote the session's registry file. */
+  private early: { p: HookPayload; at: number; pid?: number }[] = [];
   private listeners = new Set<() => void>();
   private signature = '[]';
   private tail: typeof tailItems;
@@ -79,7 +84,13 @@ export class Store {
   /** Applies a hook event; `pid` is the nearest `claude` process above the hook, used when session_id is unknown. */
   hook(p: HookPayload, at: number, pid?: number): boolean {
     const m = this.find(p.session_id, pid);
-    if (!m) return false;
+    if (!m) {
+      if (p.hook_event_name === 'SessionStart') {
+        this.early.push({ p, at, pid });
+        if (this.early.length > MAX_EARLY_STARTS) this.early.shift();
+      }
+      return false;
+    }
     const { key, rec, bySession } = m;
     if (p.hook_event_name === 'SessionEnd') {
       // A pid match is only a guess; only an end matched by session_id removes the box (the scan drops dead ones).
@@ -174,7 +185,20 @@ export class Store {
       seen.set(e.sessionId, rec.tracked.lastTurnEndedAt ?? at);
     }
     rec.tracked = reduce(rec.tracked, this.registryEv(e, at));
+    this.applyEarlyStart(rec, at);
     this.readModel(rec);
+  }
+
+  /** Without this a new session shows as untracked until its first prompt: its start hook came before its registry file. */
+  private applyEarlyStart(rec: Rec, now: number): void {
+    this.early = this.early.filter(x => now - x.at <= EARLY_START_MS);
+    const { sessionId, pid } = rec.entry;
+    const i = this.early.findIndex(x => x.p.session_id === sessionId);
+    const j = i >= 0 ? i : this.early.findIndex(x => x.pid === pid);
+    if (j < 0) return;
+    const [{ p, at }] = this.early.splice(j, 1);
+    if (typeof p.transcript_path === 'string' && p.transcript_path) rec.path = p.transcript_path;
+    rec.tracked = reduce(rec.tracked, { t: 'hook', at, p });
   }
 
   /** Takes the model from the transcript; a transcript without one leaves the known model alone. */
