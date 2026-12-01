@@ -7,7 +7,8 @@ import { useFailure } from './useFailure';
 
 const NO_COMMANDS: CommandList = { commands: [], available: false };
 
-export function PromptBox({ view }: { view: SessionView }) {
+/** `onSent` and `onInterrupt` are called only when the send or the interrupt went through. */
+export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; onSent?: () => void; onInterrupt?: () => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [known, setKnown] = useState<CommandList>(NO_COMMANDS);
@@ -63,12 +64,14 @@ export function PromptBox({ view }: { view: SessionView }) {
     setBusy(false);
     // Text typed but not submitted is already in the terminal: keeping it here would paste a duplicate on retry.
     if (r.ok || r.reason?.startsWith('session started waiting')) setText('');
-    if (!r.ok) show(r.reason ?? 'send failed');
+    if (r.ok) onSent?.();
+    else show(r.reason ?? 'send failed');
   };
   const stop = async () => {
     clear();
     const r = await interrupt(view.key);
-    if (!r.ok) show(r.reason ?? 'interrupt failed');
+    if (r.ok) onInterrupt?.();
+    else show(r.reason ?? 'interrupt failed');
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing) return;

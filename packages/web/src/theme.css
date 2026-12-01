@@ -119,6 +119,8 @@ h1 { font-size: 20px; }
 .item.event-bad .toolline { color: var(--alert); }
 .tooldetail pre { margin: 4px 0 0; padding: 8px; background: var(--bg-2); border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 .waiting-line { border: 1px solid var(--alert); color: var(--alert); padding: 8px; font-weight: 700; overflow-wrap: anywhere; }
+.item.working { color: var(--dim); overflow-wrap: anywhere; }
+.working .glyph { display: inline-block; width: 1.2em; text-align: center; color: var(--fg); }
 .dim { color: var(--dim); }
 /* Compact boxes when a column is narrow (e.g. beside the wide panel): name and status line only. */
 @container (max-width: 210px) { .box .folder, .box .line .model { display: none; } }

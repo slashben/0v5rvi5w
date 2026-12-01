@@ -65,6 +65,10 @@ While you work in the panel (click in it, or focus or type in its fields) it wid
 thirds of the screen. It returns to its normal width when you click the board or a box, or press
 Escape when no field has text in it. When a column gets narrow, its boxes hide the folder and model.
 
+While the session works, a spinner line at the bottom of the transcript shows what it is doing and for
+how long. It appears as soon as you send a prompt from the panel, and goes away when the turn ends, the
+session asks for something, or you interrupt it.
+
 "Quit session" in a session's panel ends it by typing `/quit` into its terminal, after you confirm.
 A running turn is interrupted first. It is offered for sessions the dashboard can type into, and not
 while a request is waiting for your answer. A VS Code terminal tab stays open after its session ends.
