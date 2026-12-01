@@ -2,7 +2,9 @@
 
 0v5rvi5w ("Overview") is a local dashboard for Claude Code. It shows every running
 session in three columns (Waiting, Working, Idle), a transcript panel for the one you
-select, and a button that jumps to the terminal hosting it. It listens on loopback only.
+select, and a button that jumps to the terminal hosting it. From that panel you can also
+answer a session's permission requests and questions, send it a prompt, or interrupt it
+(see [Control from the panel](#control-from-the-panel)). It listens on loopback only.
 
 ![0v5rvi5w dashboard](docs/images/dashboard.png)
 
@@ -12,6 +14,7 @@ select, and a button that jumps to the terminal hosting it. It listens on loopba
 - The "Window Calls" GNOME Shell extension (`window-calls@domandoman.xyz`), used to raise windows
 - VS Code, for jumping into integrated terminals
 - Node and npm
+- Optional: `tmux`, for sending prompts to sessions outside VS Code
 
 ## Install
 
@@ -69,10 +72,15 @@ window only, not the tab. Background sessions have no terminal; use `claude atta
 
 ## Control from the panel
 
-Besides watching, you can act on a session from its panel:
+Besides watching, you can act on a session from its panel. Answering works for every session
+started after install, in any terminal; sending a prompt or an interrupt needs tmux or VS Code
+(see the table below).
 
-- **Answer** a blocked session: Allow / Deny for a permission request, or pick the option(s) for a
-  question. The dashboard only answers what you click; nothing is approved automatically.
+- **Answer** a blocked session: Allow / Deny for a permission request (Deny can carry a message,
+  and "Always allow" appears when Claude Code suggests a rule), or pick the option(s) or type your
+  own answer for a question. The terminal keeps its own dialog and whichever answer comes first
+  wins. The dashboard only answers what you click; nothing is approved automatically, and if the
+  service is stopped the prompt behaves as it does without the dashboard.
 - **Send a prompt**: type into the panel's prompt box (also slash commands such as `/status`).
 - **Interrupt**: sends Esc, like pressing it in the terminal.
 
