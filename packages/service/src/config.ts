@@ -2,13 +2,17 @@ import { readFileSync } from 'node:fs';
 import * as os from 'node:os';
 import { join } from 'node:path';
 
-export interface Config { configDirs: string[]; port: number; stateDir: string }
+export interface Config {
+  configDirs: string[]; port: number; stateDir: string;
+  /** The folder the "New session" form starts with. */
+  defaultWorkspace?: string;
+}
 
 const expand = (p: string, home: string) =>
   p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : p;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): Config {
-  let file: { port?: unknown; configDirs?: unknown } = {};
+  let file: { port?: unknown; configDirs?: unknown; defaultWorkspace?: unknown } = {};
   try {
     const raw = JSON.parse(readFileSync(join(env.XDG_CONFIG_HOME || join(home, '.config'), '0v5rvi5w', 'config.json'), 'utf8'));
     if (raw && typeof raw === 'object') file = raw;
@@ -22,5 +26,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, home: string = 
     configDirs: dirs.map(d => expand(d, home)),
     port,
     stateDir: join(env.XDG_STATE_HOME || join(home, '.local', 'state'), '0v5rvi5w'),
+    ...(typeof file.defaultWorkspace === 'string' && file.defaultWorkspace
+      ? { defaultWorkspace: expand(file.defaultWorkspace, home) } : {}),
   };
 }

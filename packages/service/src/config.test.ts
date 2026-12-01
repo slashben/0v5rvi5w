@@ -38,3 +38,18 @@ test('invalid configured port falls back to 4777', () => {
     expect(loadConfig({}, home).port).toBe(4777);
   }
 });
+
+const writeCfg = (obj: unknown) => {
+  mkdirSync(join(home, '.config', '0v5rvi5w'), { recursive: true });
+  writeFileSync(join(home, '.config', '0v5rvi5w', 'config.json'), JSON.stringify(obj));
+};
+test('defaultWorkspace is read and ~ is expanded', () => {
+  writeCfg({ defaultWorkspace: '~/work' });
+  expect(loadConfig({}, home).defaultWorkspace).toBe(join(home, 'work'));
+});
+test('defaultWorkspace of the wrong type, or missing, is absent', () => {
+  writeCfg({ defaultWorkspace: 7 });
+  expect('defaultWorkspace' in loadConfig({}, home)).toBe(false);
+  writeCfg({});
+  expect(loadConfig({}, home).defaultWorkspace).toBeUndefined();
+});

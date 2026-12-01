@@ -133,6 +133,8 @@ Optional file `~/.config/0v5rvi5w/config.json` (honors `XDG_CONFIG_HOME`):
 
 - `configDirs`: Claude config directories to read. Default `["~/.claude", "~/.claude-personal"]`.
 - `port`: default `4777`.
+- `defaultWorkspace`: the folder the "New session" form starts with. The first entry of `configDirs` is
+  the form's default config folder. No default.
 
 Invalid values fall back to the defaults. Re-run `install` after changing the port (the hook script
 embeds it), and set the VS Code setting `0v5rvi5w.port` to match.
