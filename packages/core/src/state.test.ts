@@ -148,7 +148,7 @@ test('A3: events still move a registry-blocked session on', () => {
 test('SessionStart with a model sets it without changing the state', () => {
   const before = run(hook('UserPromptSubmit', 10));
   const s = reduce(before, hook('SessionStart', 20, { model: 'claude-fable-5-2' }));
-  expect(s).toEqual({ ...before, model: 'claude-fable-5-2' });
+  expect(s).toEqual({ ...before, model: 'claude-fable-5-2', modelAt: 20 });
 });
 test('SessionStart without a model keeps the known one', () => {
   const s = run(hook('SessionStart', 10, { model: 'claude-fable-5-2' }), hook('SessionStart', 20), hook('SessionStart', 30, { model: '' }));
@@ -156,6 +156,11 @@ test('SessionStart without a model keeps the known one', () => {
 });
 test('a model event replaces the model and nothing else', () => {
   const before = run(hook('SessionStart', 10, { model: 'claude-fable-5-2' }), hook('Stop', 20));
-  expect(reduce(before, { t: 'model', at: 30, model: 'claude-opus-5-5' })).toEqual({ ...before, model: 'claude-opus-5-5' });
+  expect(reduce(before, { t: 'model', at: 30, model: 'claude-opus-5-5' })).toEqual({ ...before, model: 'claude-opus-5-5', modelAt: 30 });
   expect(reduce(initial(0), { t: 'model', at: 30, model: 'claude-opus-5-5' }).hooked).toBe(false);
+});
+test('a model observed before the known one was learned does not replace it', () => {
+  const s = run(hook('SessionStart', 100, { model: 'claude-opus-5-5' }));
+  expect(reduce(s, { t: 'model', at: 50, model: 'claude-sonnet-5-5' }).model).toBe('claude-opus-5-5');
+  expect(reduce(s, { t: 'model', at: 150, model: 'claude-sonnet-5-5' }).model).toBe('claude-sonnet-5-5');
 });

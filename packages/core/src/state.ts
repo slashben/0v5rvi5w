@@ -64,7 +64,7 @@ function reduceHook(s: Tracked, at: number, p: HookPayload, describe: Describe):
   const b = s.blocked;
   switch (p.hook_event_name) {
     case 'SessionStart':
-      return typeof p.model === 'string' && p.model ? { ...s, model: p.model } : s;
+      return typeof p.model === 'string' && p.model ? { ...s, model: p.model, modelAt: at } : s;
     case 'UserPromptSubmit':
       return working(s, at, { turnStartedAt: at, activity: undefined });
     case 'PreToolUse': {
@@ -162,7 +162,8 @@ export function reduce(s: Tracked, e: Ev, describe: Describe = describeTool): Tr
       return s.state === 'done-unseen' ? enter(seen, 'idle', e.at) : seen;
     }
     case 'model':
-      return { ...s, model: e.model };
+      // An older transcript entry must not replace what a later hook reported.
+      return s.modelAt !== undefined && e.at < s.modelAt ? s : { ...s, model: e.model, modelAt: e.at };
     case 'tick':
       return s.hooked ? reconcile(s, e.at) : s;
   }

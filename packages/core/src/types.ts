@@ -21,11 +21,14 @@ export interface Tracked {
   registry?: { status: string; since: number; waitingFor?: string };
   /** Raw model ID of the main session, from the latest source that had one. */
   model?: string;
+  /** When `model` was observed: the hook's time, or the time of the transcript entry it came from. */
+  modelAt?: number;
 }
 export type Ev =
   | { t: 'hook'; at: number; p: HookPayload }
   | { t: 'registry'; at: number; status: string; since: number; waitingFor?: string }
   | { t: 'seen'; at: number }
+  /** `at` is when the model was observed (the transcript entry's time), not when it was read. */
   | { t: 'model'; at: number; model: string }
   | { t: 'tick'; at: number };
 export const columnOf = (s: State): Column =>

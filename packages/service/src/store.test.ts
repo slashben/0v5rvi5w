@@ -379,3 +379,13 @@ test('a session with no model source has no model on its view', () => {
   s.refresh();
   expect('model' in s.views()[0]).toBe(false);
 });
+test('a turn that ends without a reply does not bring back an older transcript model', () => {
+  modelTranscript('s-11', 'claude-sonnet-5-5'); // written at t=5000, before the resume below
+  const s = mk();
+  entries = [entry()];
+  s.refresh();
+  s.hook(hook('SessionStart', { model: 'claude-opus-5-5' }), clock);
+  s.hook(hook('UserPromptSubmit'), clock + 1);
+  s.hook(hook('StopFailure'), clock + 2);
+  expect(s.views()[0].model).toBe('claude-opus-5-5');
+});

@@ -131,9 +131,12 @@ export function assemble(lines: string[]): PanelItem[] {
   return items;
 }
 
-/** Model of the newest assistant item that has one. */
-export function lastModel(items: PanelItem[]): string | undefined {
-  for (let i = items.length - 1; i >= 0; i--) if (items[i].model) return items[i].model;
+/** Model of the newest assistant item that has one, and that item's time. */
+export function lastModel(items: PanelItem[]): { model: string; at: number } | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const { model, at } = items[i];
+    if (model) return { model, at };
+  }
   return undefined;
 }
 

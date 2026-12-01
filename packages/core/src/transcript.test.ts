@@ -84,6 +84,6 @@ test('synthetic and non-string models are dropped', () => {
 test('lastModel is the newest real model; an API error entry does not hide it', () => {
   const items = assemble([asst('a1', 'claude-sonnet-5-5'), asst('a2', 'claude-opus-5-5'),
     L({type:'user', uuid:'u1', timestamp:'2026-11-30T08:00:02Z', message:{content:'next'}}), asst('a3', '<synthetic>')]);
-  expect(lastModel(items)).toBe('claude-opus-5-5');
+  expect(lastModel(items)).toEqual({ model: 'claude-opus-5-5', at: Date.parse('2026-11-30T08:00:01Z') });
   expect(lastModel([])).toBeUndefined();
 });
