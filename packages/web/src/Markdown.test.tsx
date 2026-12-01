@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render } from '@testing-library/preact';
+import { Markdown, safeHref } from './Markdown';
+
+afterEach(cleanup);
+const md = (text: string) => render(<Markdown text={text} />).container;
+
+describe('Markdown', () => {
+  it('renders headings, emphasis, inline code and lists as elements', () => {
+    const c = md('## Title\n\nsome **bold** and *it* and `x<y`\n\n- one\n- two\n\n1. a\n2. b\n');
+    expect(c.querySelector('h2')!.textContent).toBe('Title');
+    expect(c.querySelector('strong')!.textContent).toBe('bold');
+    expect(c.querySelector('em')!.textContent).toBe('it');
+    expect(c.querySelector('p code')!.textContent).toBe('x<y');
+    expect([...c.querySelectorAll('ul > li')].map(l => l.textContent)).toEqual(['one', 'two']);
+    expect(c.querySelectorAll('ol > li')).toHaveLength(2);
+    expect(c.textContent).not.toContain('**');
+  });
+
+  it('keeps fenced code verbatim, including markup and markdown characters', () => {
+    const c = md('```html\n<b>*not em*</b>\n  indented\n```\n');
+    expect(c.querySelector('pre code')!.textContent).toBe('<b>*not em*</b>\n  indented');
+    expect(c.querySelector('pre b, pre em')).toBeNull();
+  });
+
+  it('renders tables inside a scroll box', () => {
+    const c = md('| a | b |\n|---|--:|\n| 1 | 2 |\n');
+    expect(c.querySelector('.md-table table')).not.toBeNull();
+    expect([...c.querySelectorAll('th')].map(t => t.textContent)).toEqual(['a', 'b']);
+    expect([...c.querySelectorAll('td')].map(t => t.textContent)).toEqual(['1', '2']);
+  });
+
+  it('never turns raw HTML into elements', () => {
+    const evil = '<script>alert(1)</script><b>x</b>\n\ninline <img src=x onerror=alert(1)> here\n\n<div onclick="x()">hi</div>\n';
+    const c = md(evil);
+    expect(c.querySelector('script, b, img, [onclick]')).toBeNull();
+    expect(c.textContent).toContain('<script>alert(1)</script><b>x</b>');
+    expect(c.textContent).toContain('<img src=x onerror=alert(1)>');
+  });
+
+  it('opens http links in a new tab and leaves other schemes as text', () => {
+    const c = md('[ok](https://example.com/a) [bad](javascript:alert(1)) [data](data:text/html,x) ![pic](https://example.com/p.png)');
+    const links = [...c.querySelectorAll('a')];
+    expect(links.map(a => a.getAttribute('href'))).toEqual(['https://example.com/a', 'https://example.com/p.png']);
+    for (const a of links) {
+      expect(a.getAttribute('target')).toBe('_blank');
+      expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    }
+    expect(c.querySelector('img')).toBeNull();
+    expect(c.textContent).toContain('[bad](javascript:alert(1))');
+  });
+
+  it('keeps single line breaks and shows task list state', () => {
+    const c = md('line one\nline two\n\n- [x] done\n- [ ] todo\n');
+    expect(c.querySelector('p br')).not.toBeNull();
+    const boxes = [...c.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[];
+    expect(boxes.map(b => b.checked)).toEqual([true, false]);
+    expect(boxes.every(b => b.disabled)).toBe(true);
+  });
+
+  it('safeHref allows only http, https and mailto', () => {
+    expect(safeHref('https://a.example/x')).toBe('https://a.example/x');
+    expect(safeHref('mailto:a@example.com')).toBe('mailto:a@example.com');
+    expect(safeHref('JaVaScRiPt:alert(1)')).toBeNull();
+    expect(safeHref('file:///etc/passwd')).toBeNull();
+    expect(safeHref('/relative')).toBeNull();
+  });
+});

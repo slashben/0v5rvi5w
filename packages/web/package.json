@@ -8,6 +8,7 @@
     "build": "tsc -p . --noEmit && vite build"
   },
   "dependencies": {
+    "marked": "^18.4.0",
     "preact": "^10.24.0"
   },
   "devDependencies": {

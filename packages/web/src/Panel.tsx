@@ -4,6 +4,7 @@ import type { SessionView } from '@0v5rvi5w/service/store';
 import { fetchTranscript, markSeen } from './api';
 import { boxLine } from './format';
 import { AskCard } from './AskCard';
+import { Markdown } from './Markdown';
 import { PromptBox } from './PromptBox';
 import { useJump } from './useJump';
 
@@ -89,7 +90,12 @@ export function Panel({ view, now, onClose }: { view: SessionView; now: number; 
         {items.map(i =>
           i.kind === 'tool'
             ? <ToolLine key={i.id} item={i} />
-            : <div key={i.id} class={`item ${i.kind}`}><span class="who">{i.kind === 'user' ? 'you' : 'claude'}</span><div class="text">{i.text}</div></div>,
+            : (
+              <div key={i.id} class={`item ${i.kind}`}>
+                <span class="who">{i.kind === 'user' ? 'you' : 'claude'}</span>
+                {i.kind === 'user' ? <div class="text">{i.text}</div> : <Markdown text={i.text ?? ''} />}
+              </div>
+            ),
         )}
         {view.state === 'blocked' && view.asks.length === 0 && <div class="item waiting-line">{boxLine(view, now)}</div>}
       </div>
