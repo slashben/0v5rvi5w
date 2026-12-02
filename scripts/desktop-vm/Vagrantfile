@@ -1,0 +1,15 @@
+# A clean Ubuntu desktop for the by-hand install check. It never sees the repo: the default synced
+# folder is off, and only the tarball is copied in, with `vagrant upload`. See CHECKLIST.md.
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/ubuntu-24.04"
+  config.vm.hostname = "clean-desktop"
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+  config.vm.provider "virtualbox" do |vb|
+    vb.name = "0v5rvi5w-clean-desktop"
+    vb.gui = true
+    vb.cpus = 4
+    vb.memory = 6144
+    vb.customize ["modifyvm", :id, "--graphicscontroller", "vmsvga", "--vram", "128", "--clipboard-mode", "bidirectional"]
+  end
+  config.vm.provision "shell", path: "provision.sh"
+end

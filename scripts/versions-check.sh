@@ -34,7 +34,7 @@ node_v=$(node --version)
 echo "$(. /etc/os-release && echo "$PRETTY_NAME"), $tmux_v, node $node_v"
 
 mkdir ~/work
-tar -C /src --exclude=./.git --exclude=./.worktrees --exclude=./build --exclude='./*.tgz' -cf - . | tar -C ~/work -xf -
+tar -C /src --exclude=./.git --exclude=./.worktrees --exclude=./scripts/desktop-vm/.vagrant --exclude=./build --exclude='./*.tgz' -cf - . | tar -C ~/work -xf -
 cd ~/work
 export TERM=xterm LANG=C.UTF-8   # a desktop session has a UTF-8 locale; a bare container has none
 

@@ -78,6 +78,29 @@ describe('install', () => {
     expect(unit).toContain('WantedBy=default.target');
   });
 
+  it('does not back up a settings.json that already carries our hooks: it would not be the user\'s original', async () => {
+    const one = { ...config, configDirs: [cfgA] };
+    await inst(one, { home, exec, vsixPath: vsix, tmuxPath: null }); // creates settings.json: nothing to back up
+    await inst(one, { home, exec, vsixPath: vsix, tmuxPath: null }); // an upgrade: the file now exists, with our hooks
+    expect(existsSync(join(cfgA, 'settings.json.0v5rvi5w-bak'))).toBe(false);
+  });
+
+  it('backs up a file with an empty hooks object: it has none of ours', async () => {
+    const one = { ...config, configDirs: [cfgA] };
+    writeFileSync(join(cfgA, 'settings.json'), '{"hooks":{"Stop":[]},"x":1}');
+    await inst(one, { home, exec, vsixPath: vsix, tmuxPath: null });
+    expect(readFileSync(join(cfgA, 'settings.json.0v5rvi5w-bak'), 'utf8')).toBe('{"hooks":{"Stop":[]},"x":1}');
+  });
+
+  it('promises a backup only when it makes one', async () => {
+    const one = { ...config, configDirs: [cfgA] };
+    writeFileSync(join(cfgA, 'settings.json'), '{"x":1}');
+    const first = await inst(one, { home, exec, vsixPath: vsix, tmuxPath: null });
+    expect(first).toContain(`add hooks to ${join(cfgA, 'settings.json')} (backup at settings.json.0v5rvi5w-bak)`);
+    const second = await inst(one, { home, exec, vsixPath: vsix, tmuxPath: null });
+    expect(second).toContain(`add hooks to ${join(cfgA, 'settings.json')}`);
+  });
+
   it('creates settings.json when the dir exists without one; keeps first backup', async () => {
     await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     expect(existsSync(join(cfgA, 'settings.json'))).toBe(true);
@@ -224,6 +247,29 @@ describe('node path for the unit', () => {
     expect(text).not.toContain('__PORT__');
   });
 
+  it('records the claude path in the unit; writes no OVERVIEW_CLAUDE_FOUND line when claude is missing', async () => {
+    const unit = join(home, '.config/systemd/user/0v5rvi5w.service');
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null, claudePath: '/home/u/.local/bin/claude' });
+    expect(readFileSync(unit, 'utf8')).toContain('Environment="OVERVIEW_CLAUDE_FOUND=/home/u/.local/bin/claude"\n');
+    expect(readFileSync(unit, 'utf8')).not.toContain('PATH=');
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null, claudePath: null });
+    expect(readFileSync(unit, 'utf8')).not.toContain('OVERVIEW_CLAUDE_FOUND');
+  });
+
+  it('doubles a percent sign in a recorded path, as systemd needs', async () => {
+    const unit = join(home, '.config/systemd/user/0v5rvi5w.service');
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: '/opt/100%/tmux', claudePath: '/opt/100%/claude' });
+    expect(readFileSync(unit, 'utf8')).toContain('Environment="OVERVIEW_CLAUDE_FOUND=/opt/100%%/claude"\n');
+    expect(readFileSync(unit, 'utf8')).toContain('Environment="OVERVIEW_TMUX=/opt/100%%/tmux"\n');
+  });
+
+  it('leaves out a path that cannot be written inside the unit, and says so', async () => {
+    const unit = join(home, '.config/systemd/user/0v5rvi5w.service');
+    const actions = await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null, claudePath: '/a "b"/claude' });
+    expect(readFileSync(unit, 'utf8')).not.toContain('OVERVIEW_CLAUDE_FOUND');
+    expect(actions).toContain('warning: the path /a "b"/claude cannot be recorded for the service (it contains a quote, a backslash or a line break); the service will search its own PATH for claude');
+  });
+
   it('records the tmux path in the unit; writes no OVERVIEW_TMUX line when tmux is missing', async () => {
     const unit = join(home, '.config/systemd/user/0v5rvi5w.service');
     await inst(config, { home, exec, vsixPath: vsix, tmuxPath: '/opt/tmux' });
@@ -280,12 +326,44 @@ describe('uninstall', () => {
     expect(tree(root).map(f => [f, readFileSync(f, 'utf8')])).toEqual(before);
     expect(calls).toEqual([]);
   });
+
+  it('names the state folder it keeps and how to delete it', async () => {
+    mkdirSync(config.stateDir, { recursive: true });
+    writeFileSync(join(config.stateDir, 'colors.json'), '{}');
+    const actions = await uninstall(config, { home, exec });
+    expect(actions.at(-1)).toBe(`kept ${config.stateDir} (workspace colours, seen marks, event log). To delete it: rm -r "${config.stateDir}"`);
+    expect(existsSync(join(config.stateDir, 'colors.json'))).toBe(true);
+  });
+
+  it('names the configured state folder, wherever it is, with the path quoted', async () => {
+    const elsewhere = join(root, 'my state', '0v5rvi5w');
+    mkdirSync(elsewhere, { recursive: true });
+    const actions = await uninstall({ ...config, stateDir: elsewhere }, { dryRun: true, home, exec });
+    expect(actions.at(-1)).toBe(`kept ${elsewhere} (workspace colours, seen marks, event log). To delete it: rm -r "${elsewhere}"`);
+  });
+
+  it('says nothing about a state folder that does not exist', async () => {
+    const actions = await uninstall(config, { home, exec });
+    expect(actions.some(a => a.startsWith('kept '))).toBe(false);
+  });
+});
+
+describe('uninstall and the backup', () => {
+  it('says the backup is kept only when there is one', async () => {
+    const one = { ...config, configDirs: [cfgA] };
+    await inst(one, { home, exec, vsixPath: vsix, tmuxPath: null }); // creates settings.json: no backup
+    expect(await uninstall(one, { home, exec })).toContain(`remove hooks from ${join(cfgA, 'settings.json')}`);
+    writeFileSync(join(cfgB, 'settings.json'), '{"x":1}');
+    const two = { ...config, configDirs: [cfgB] };
+    await inst(two, { home, exec, vsixPath: vsix, tmuxPath: null });
+    expect(await uninstall(two, { home, exec })).toContain(`remove hooks from ${join(cfgB, 'settings.json')} (backup kept at settings.json.0v5rvi5w-bak)`);
+  });
 });
 
 describe('macOS', () => {
   const LABEL = 'io.github.slashben.0v5rvi5w';
   const mac = (over: InstallOpts = {}): InstallOpts => ({
-    platform: 'darwin', uid: 777, home, vsixPath: vsix, tmuxPath: '/opt/homebrew/bin/tmux', nodePath: '/opt/homebrew/bin/node',
+    platform: 'darwin', uid: 777, home, vsixPath: vsix, tmuxPath: '/opt/homebrew/bin/tmux', claudePath: null, nodePath: '/opt/homebrew/bin/node',
     codePath: '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code', sleep: async () => {},
     // nothing is loaded: print fails
     exec: async (cmd, args) => { calls.push([cmd, ...args].join(' ')); if (args[0] === 'print') throw new Error('not loaded'); return { stdout: '' }; },

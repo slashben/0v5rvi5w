@@ -147,3 +147,17 @@ it('systemd needs no user id', async () => {
   await createServiceManager('linux', noUid).install(spec);
   expect(lines).toHaveLength(1);
 });
+
+it('records where claude was found, in the agent and in the unit', async () => {
+  const withClaude = { ...spec, claude: '/Users/alpha/.local/bin/claude' };
+  expect(launchdPlist(withClaude, '/Users/alpha')).toContain('<key>OVERVIEW_CLAUDE_FOUND</key><string>/Users/alpha/.local/bin/claude</string>');
+  await createServiceManager('linux', deps()).install(withClaude);
+  expect(readFileSync(join(home, '.config/systemd/user/0v5rvi5w.service'), 'utf8')).toContain('Environment="OVERVIEW_CLAUDE_FOUND=/Users/alpha/.local/bin/claude"');
+});
+it('a path the unit file cannot hold is left out with a warning; the plist takes it', async () => {
+  const odd = { ...spec, tmux: '/w/a"b/tmux' };
+  await createServiceManager('linux', deps()).install(odd);
+  expect(readFileSync(join(home, '.config/systemd/user/0v5rvi5w.service'), 'utf8')).not.toContain('OVERVIEW_TMUX');
+  expect(lines.some(l => l.startsWith('warning: the path /w/a"b/tmux cannot be recorded'))).toBe(true);
+  expect(launchdPlist(odd, home)).toContain('<key>OVERVIEW_TMUX</key><string>/w/a"b/tmux</string>');
+});

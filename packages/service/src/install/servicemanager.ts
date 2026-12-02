@@ -3,7 +3,13 @@ import { dirname, join } from 'node:path';
 import { LAUNCHD_LABEL, paths, type Exec } from './plan.js';
 
 /** What the service definition needs: absolute paths found by `install`. */
-export interface ServiceSpec { node: string; cliJs: string; tmux?: string }
+export interface ServiceSpec { node: string; cliJs: string; tmux?: string; claude?: string }
+
+/** The programs whose place `install` records for the service: variable name, path, program name. */
+const recordedPrograms = (spec: ServiceSpec): [string, string, string][] => [
+  ...(spec.claude ? [['OVERVIEW_CLAUDE_FOUND', spec.claude, 'claude'] as [string, string, string]] : []),
+  ...(spec.tmux ? [['OVERVIEW_TMUX', spec.tmux, 'tmux'] as [string, string, string]] : []),
+];
 
 export interface ManagerDeps {
   home: string;
@@ -60,17 +66,26 @@ function helpers(deps: ManagerDeps, reason: (err: unknown) => string = firstLine
   return { would, step, attempt };
 }
 
+/** Whether a path can be written inside the quotes of a unit's `Environment="NAME=…"` line. */
+const unitSafe = (path: string): boolean => !/["\\\n]/.test(path);
+/** One `Environment=` line; `%` starts a specifier in a unit file, so it is doubled. */
+const unitEnv = (name: string, path: string): string => `Environment="${name}=${path.replaceAll('%', '%%')}"`;
+
 function systemd(deps: ManagerDeps): ServiceManager {
   const { would, step, attempt } = helpers(deps);
   const unit = paths(deps.home).unit;
   return {
     async install(spec) {
       deps.emit(`${would}write ${unit}, then systemctl --user daemon-reload, enable and restart 0v5rvi5w`);
+      const wanted = recordedPrograms(spec);
+      for (const [, path, program] of wanted.filter(([, path]) => !unitSafe(path))) {
+        deps.emit(`warning: the path ${path} cannot be recorded for the service (it contains a quote, a backslash or a line break); the service will search its own PATH for ${program}`);
+      }
       if (deps.dry) return;
       writeAtomic(unit, [
         '[Unit]', 'Description=0v5rvi5w Claude Code session dashboard', '',
         '[Service]', `ExecStart="${spec.node}" "${spec.cliJs}" serve`,
-        ...(spec.tmux ? [`Environment="OVERVIEW_TMUX=${spec.tmux}"`] : []), 'Restart=on-failure', '',
+        ...wanted.filter(([, path]) => unitSafe(path)).map(([name, path]) => unitEnv(name, path)), 'Restart=on-failure', '',
         '[Install]', 'WantedBy=default.target', '',
       ].join('\n'));
       await step('daemon-reload', 'systemctl', ['--user', 'daemon-reload']);
@@ -115,7 +130,7 @@ export function launchdPlist(spec: ServiceSpec, home: string): string {
     '  <key>EnvironmentVariables</key>',
     '  <dict>',
     `    <key>PATH</key>${str(agentPath(home))}`,
-    ...(spec.tmux ? [`    <key>OVERVIEW_TMUX</key>${str(spec.tmux)}`] : []),
+    ...recordedPrograms(spec).map(([name, path]) => `    <key>${name}</key>${str(path)}`),
     '  </dict>',
     `  <key>StandardOutPath</key>${str(log)}`,
     `  <key>StandardErrorPath</key>${str(log)}`,

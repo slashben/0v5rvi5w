@@ -11,6 +11,8 @@ describe('planWrap', () => {
   });
   it('runs claude directly when tmux is missing', () => {
     expect(planWrap(['-c'], {}, '/w', undefined, 7)).toEqual({ run: { cmd: 'claude', args: ['-c'] } });
+    // the claude that `install` recorded for the service wins over the PATH, as long as the file is there
+    expect(planWrap(['-c'], { OVERVIEW_CLAUDE_FOUND: process.execPath, PATH: '/nonexistent' }, '/w', undefined, 7)).toEqual({ run: { cmd: process.execPath, args: ['-c'] } });
   });
   it('plans one tmux command with session name, cwd and the whole caller environment', () => {
     const env = { CLAUDE_CONFIG_DIR: '/c', ANTHROPIC_X: '1', HOME: '/h', TMUX_PANE: '%9', TERM: 'caller-term' };

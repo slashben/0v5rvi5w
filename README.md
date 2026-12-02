@@ -61,7 +61,7 @@ requests and sending prompts from the panel use the same code as on Linux. Not a
 - launchd gives an agent a short PATH, so the agent gets a fixed one:
   `~/.local/bin`, `/opt/homebrew/bin`, `/opt/homebrew/sbin`, `/usr/local/bin`, `/opt/local/bin` and
   the system folders. `tmux`, `claude` and `git` are found there; a program in another folder is not.
-  The `tmux` found at install is also recorded (`OVERVIEW_TMUX`), as on Linux.
+  The `tmux` and `claude` found at install are also recorded for the service, as on Linux.
 - If `code` is not on your PATH, the copy inside `Visual Studio Code.app` (in `/Applications` or
   `~/Applications`) is used to install the extension.
 - Get tmux with `brew install tmux`.

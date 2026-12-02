@@ -7,9 +7,10 @@ import { locate, type Layout } from '../locate.js';
 import { findCode, formatCheck, realProbe, type Check } from '../checks.js';
 import { collectChecks, realFetchHealth } from '../doctor.js';
 import { resolveTmux } from '../tmuxpath.js';
+import { findOnPath } from '../wrap.js';
 import { paths, planSettings, type Exec } from './plan.js';
 import { createServiceManager, writeAtomic, type ServiceManager } from './servicemanager.js';
-import { addHooks, removeHooks } from './settings.js';
+import { addHooks, hasOurHooks, removeHooks } from './settings.js';
 
 export type { Exec };
 /** How long `install` waits for the restarted service before reporting it down. */
@@ -37,6 +38,8 @@ export interface InstallOpts {
   sleep?: (ms: number) => Promise<void>;
   /** `node` for the service definition (default: the first `node` on PATH, symlinks kept; see findNode). */
   nodePath?: string;
+  /** `claude` for the service (default: the first `claude` on PATH). `null` means not found. */
+  claudePath?: string | null;
   /** `tmux` for the service (default: the first `tmux` on PATH). `null` means not found. */
   tmuxPath?: string | null;
   /** The dependency lines printed last; the argument is whether this is a dry run. Defaults to the real checks. */
@@ -107,6 +110,8 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
   const hookSrc = readFileSync(join(layout.assetsDir, 'hook.sh'), 'utf8');
   const askSrc = readFileSync(join(layout.assetsDir, 'ask.sh'), 'utf8');
   const tmux = opts.tmuxPath === undefined ? resolveTmux() : opts.tmuxPath;
+  // The service starts before the desktop session has put ~/.local/bin on the PATH: tell it where claude was found.
+  const claude = opts.claudePath === undefined ? findOnPath('claude') : opts.claudePath;
   const would = dry ? 'would ' : '';
   const planned = planSettings(config).map(plan => {
     if ('skip' in plan) return { plan, next: undefined as string | undefined };
@@ -128,17 +133,19 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
 
   for (const { plan, next } of planned) {
     if ('skip' in plan) { emit(`skipped ${plan.dir}: ${plan.skip}`); continue; }
-    emit(`${would}add hooks to ${plan.file}${plan.exists ? ` (backup at settings.json${BAK} if none yet)` : ' (new file)'}`);
-    if (dry) continue;
     const bak = plan.file + BAK;
-    if (plan.exists && !existsSync(bak)) { copyFileSync(plan.file, bak); chmodSync(bak, plan.mode); }
+    // Only a file that has none of our hooks yet is the user's original; the first such copy is kept for good.
+    const backUp = plan.exists && !hasOurHooks(plan.settings) && !existsSync(bak);
+    emit(`${would}add hooks to ${plan.file}${backUp ? ` (backup at settings.json${BAK})` : plan.exists ? '' : ' (new file)'}`);
+    if (dry) continue;
+    if (backUp) { copyFileSync(plan.file, bak); chmodSync(bak, plan.mode); }
     writeAtomic(plan.file, next!, plan.mode);
   }
 
   emit(`${would}run ${code} --install-extension ${vsix}`);
   await step('extension install', code, ['--install-extension', vsix]);
 
-  await manager.install({ node: opts.nodePath ?? findNode(), cliJs: layout.cliJs, ...(tmux ? { tmux } : {}) });
+  await manager.install({ node: opts.nodePath ?? findNode(), cliJs: layout.cliJs, ...(tmux ? { tmux } : {}), ...(claude ? { claude } : {}) });
 
   // What is missing and how to fix it. These lines never change the outcome: a VS Code-only user is fine without tmux.
   const report = opts.report ?? ((dryRun: boolean) => collectChecks(
@@ -168,7 +175,7 @@ export async function uninstall(config: Config, opts: InstallOpts = {}): Promise
   for (const plan of planSettings(config)) {
     if ('skip' in plan) { emit(`skipped ${plan.dir}: ${plan.skip}`); continue; }
     if (!plan.exists) continue;
-    emit(`${would}remove hooks from ${plan.file} (backup kept)`);
+    emit(`${would}remove hooks from ${plan.file}${existsSync(plan.file + BAK) ? ` (backup kept at settings.json${BAK})` : ''}`);
     if (!dry) writeAtomic(plan.file, JSON.stringify(removeHooks(plan.settings), null, 2) + '\n', plan.mode);
   }
 
@@ -177,6 +184,11 @@ export async function uninstall(config: Config, opts: InstallOpts = {}): Promise
     if (!existsSync(script)) continue;
     emit(`${would}replace ${script} with a no-op stub (running sessions may still call it)`);
     if (!dry) writeAtomic(script, HOOK_STUB, 0o755);
+  }
+
+  // The state folder is the user's: a reinstall gets its colours back. Say that it is there and how to delete it.
+  if (existsSync(config.stateDir)) {
+    emit(`kept ${config.stateDir} (workspace colours, seen marks, event log). To delete it: rm -r "${config.stateDir}"`);
   }
   return actions;
 }

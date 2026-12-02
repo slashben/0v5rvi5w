@@ -2,6 +2,13 @@ export const HOOK_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'P
   'PostToolUseFailure', 'PermissionRequest', 'Notification', 'Stop', 'StopFailure'] as const;
 export const MARKERS = ['0v5rvi5w/hook.sh', '0v5rvi5w/ask.sh'];
 
+/** Whether these settings already carry a hook group of ours. */
+export function hasOurHooks(settings: any): boolean {
+  const hooks = settings?.hooks;
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return false;
+  return Object.values(hooks).some(groups => Array.isArray(groups) && groups.some(isOurs));
+}
+
 const isOurs = (group: any): boolean =>
   Array.isArray(group?.hooks) && group.hooks.some((h: any) => typeof h?.command === 'string' && MARKERS.some(m => h.command.includes(m)));
 
