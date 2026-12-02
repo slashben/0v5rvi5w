@@ -13,6 +13,7 @@ vi.mock('./api', () => ({
   fetchCommands: vi.fn(async () => ({ commands: [], available: false })),
   interrupt: vi.fn(async () => ({ ok: true })),
   quitSession: vi.fn(async () => ({ ok: true })),
+  connectRemote: vi.fn(async () => ({ ok: true })),
   resolveFiles: vi.fn(async (_key: string, c: string[]) => c.map(() => null)),
 }));
 import * as api from './api';
@@ -152,6 +153,106 @@ describe('Panel', () => {
     vi.mocked(api.fetchTranscript).mockResolvedValue([]);
     const { container } = render(<Panel view={view} now={0} onClose={() => {}} />);
     expect(container.querySelector('.model')).toBeNull();
+  });
+
+  describe('Remote Control', () => {
+    const ctl = { ...view, control: 'tmux' as const };
+    const URL = 'https://claude.ai/code/session_abc';
+    const NOT_CONNECTED = 'Remote Control did not connect. Finish in the terminal.';
+    const open = (v: SessionView = ctl) => {
+      vi.mocked(api.fetchTranscript).mockResolvedValue([]);
+      vi.mocked(api.connectRemote).mockReset().mockResolvedValue({ ok: true });
+      return render(<Panel key={v.key} view={v} now={0} onClose={() => {}} />);
+    };
+    const btn = () => screen.getByText('Remote Control') as HTMLButtonElement;
+
+    it('shows no Remote Control button without a control route', () => {
+      open(view);
+      expect(screen.queryByText('Remote Control')).toBeNull();
+    });
+
+    it('shows the link and no button when remoteUrl is set', () => {
+      open({ ...ctl, remoteUrl: URL });
+      expect((screen.getByText('Open on claude.ai') as HTMLAnchorElement).href).toBe(URL);
+      expect(screen.queryByText('Remote Control')).toBeNull();
+    });
+
+    it('is disabled, with the title, while blocked', () => {
+      open({ ...ctl, state: 'blocked' });
+      expect(btn().disabled).toBe(true);
+      expect(btn().title).toBe('Answer the pending request first');
+    });
+
+    it('is disabled, with the title, while asks are pending', () => {
+      open({ ...ctl, state: 'working', asks: [{} as SessionView['asks'][number]] });
+      expect(btn().disabled).toBe(true);
+      expect(btn().title).toBe('Answer the pending request first');
+    });
+
+    it('is enabled while working', () => {
+      open({ ...ctl, state: 'working' });
+      expect(btn().disabled).toBe(false);
+      expect(btn().title).toBe('');
+    });
+
+    it('a click posts once and shows Connecting…', async () => {
+      open();
+      vi.mocked(api.connectRemote).mockReturnValue(new Promise(() => {}));
+      const b = btn();
+      fireEvent.click(b);
+      fireEvent.click(b); // a double click, before the first render after the click
+      await waitFor(() => expect(screen.getByText('Connecting…')).toBeTruthy());
+      expect(screen.queryByText('Remote Control')).toBeNull();
+      expect(api.connectRemote).toHaveBeenCalledTimes(1);
+      expect(api.connectRemote).toHaveBeenCalledWith('1');
+    });
+
+    it('a refusal shows the reason and brings the button back', async () => {
+      open();
+      vi.mocked(api.connectRemote).mockResolvedValue({ ok: false, reason: NOT_CONNECTED });
+      fireEvent.click(btn());
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(NOT_CONNECTED));
+      expect(btn().disabled).toBe(false);
+      expect(screen.queryByText('Connecting…')).toBeNull();
+    });
+
+    it('Connecting… stays after ok until remoteUrl arrives, then the link shows', async () => {
+      let answer!: (r: { ok: boolean }) => void;
+      const r = open();
+      vi.mocked(api.connectRemote).mockReturnValue(new Promise(res => { answer = res; }));
+      fireEvent.click(btn());
+      await act(async () => { answer({ ok: true }); });
+      expect(screen.getByText('Connecting…')).toBeTruthy();
+      expect(screen.queryByText('Remote Control')).toBeNull();
+      r.rerender(<Panel key="1" view={{ ...ctl, remoteUrl: URL }} now={0} onClose={() => {}} />);
+      expect(screen.getByText('Open on claude.ai')).toBeTruthy();
+      expect(screen.queryByText('Connecting…')).toBeNull();
+    });
+
+    it('a failure is cleared by the next click', async () => {
+      open();
+      vi.mocked(api.connectRemote).mockResolvedValueOnce({ ok: false, reason: NOT_CONNECTED });
+      fireEvent.click(btn());
+      await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+      vi.mocked(api.connectRemote).mockReturnValue(new Promise(() => {}));
+      fireEvent.click(btn());
+      await waitFor(() => expect(screen.getByText('Connecting…')).toBeTruthy());
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('a pending connect does not carry to another session', async () => {
+      let answer!: (r: { ok: boolean; reason?: string }) => void;
+      const r = open();
+      vi.mocked(api.connectRemote).mockReturnValue(new Promise(res => { answer = res; }));
+      fireEvent.click(btn());
+      await waitFor(() => expect(screen.getByText('Connecting…')).toBeTruthy());
+      // Board keys the panel by session, so another session gets a fresh panel.
+      r.rerender(<Panel key="2" view={{ ...ctl, key: '2' }} now={0} onClose={() => {}} />);
+      expect(screen.queryByText('Connecting…')).toBeNull();
+      expect(btn().disabled).toBe(false);
+      await act(async () => { answer({ ok: false, reason: NOT_CONNECTED }); });
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
   });
 
   describe('Quit session', () => {

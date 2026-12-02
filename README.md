@@ -73,6 +73,11 @@ session asks for something, or you interrupt it.
 A running turn is interrupted first. It is offered for sessions the dashboard can type into, and not
 while a request is waiting for your answer. A VS Code terminal tab stays open after its session ends.
 
+"Remote Control" in a session's panel connects it to claude.ai by typing `/remote-control` into its
+terminal; a moment later the button becomes the "Open on claude.ai" link. It works while a turn is
+running. If Claude Code asks something first (the one-time confirmation, or a login), the panel says
+it did not connect and you finish in the terminal. Disconnect in the terminal, with `/remote-control` again.
+
 The "Workspaces" tab lists each folder that has a running session: its sessions, its git branch and
 changed files (when it is a git repository), and its files as a tree. A file opens read-only, with
 syntax highlighting; a Markdown file is rendered; a changed file can be shown as its diff against

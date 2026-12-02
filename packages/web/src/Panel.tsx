@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PanelItem } from '@0v5rvi5w/core';
 import type { SessionView } from '@0v5rvi5w/service/store';
-import { fetchTranscript, markSeen, quitSession } from './api';
+import { connectRemote, fetchTranscript, markSeen, quitSession } from './api';
 import { REMOTE_TITLE, boxLine, modelName } from './format';
 import { AskCard } from './AskCard';
 import { isCandidate, OUTSIDE_TITLE, toolFile } from './links';
@@ -75,6 +75,11 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
   const [quit, setQuit] = useState<'off' | 'confirm' | 'pending'>('off');
   // Unlike a failed jump, a failed quit stays until the next action: the session is still running.
   const [quitFailure, setQuitFailure] = useState<string | undefined>();
+  // 'sent': the service saw the session connected; the link shows once remoteUrl reaches this view.
+  const [remote, setRemote] = useState<'off' | 'pending' | 'sent'>('off');
+  const [remoteFailure, setRemoteFailure] = useState<string | undefined>();
+  // A ref, not the state: a double click arrives before the render that follows the first click.
+  const connecting = useRef(false);
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
 
@@ -88,6 +93,21 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
     if (!mounted.current) return;
     setQuit('off');
     if (!r.ok) setQuitFailure(r.reason ?? 'quit failed');
+  };
+
+  // The prompt rule: the command's Enter would land in whatever dialog is open.
+  const canType = view.state !== 'blocked' && view.asks.length === 0;
+  const doConnect = async () => {
+    if (connecting.current) return;
+    connecting.current = true;
+    setQuitFailure(undefined);
+    setRemoteFailure(undefined);
+    setRemote('pending');
+    const r = await connectRemote(view.key);
+    connecting.current = false;
+    if (!mounted.current) return;
+    setRemote(r.ok ? 'sent' : 'off');
+    if (!r.ok) setRemoteFailure(r.reason ?? 'connect failed');
   };
 
   useEffect(() => {
@@ -169,8 +189,16 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
           <span>
             <span class={`state state-${view.state}`}>{view.state}</span>
             {view.model && <span class="model" title={view.model}>{modelName(view.model)}</span>}
-            {view.remoteUrl && (
+            {view.remoteUrl ? (
               <a class="remote-link" href={view.remoteUrl} target="_blank" rel="noopener noreferrer" title={REMOTE_TITLE}>Open on claude.ai</a>
+            ) : remote !== 'off' ? (
+              <span class="remote-pending" role="status">Connecting…</span>
+            ) : view.control !== 'none' && (
+              <button
+                class="remotebtn" disabled={!canType}
+                title={canType ? undefined : 'Answer the pending request first'}
+                onClick={() => void doConnect()}
+              >Remote Control</button>
             )}
           </span>
           {quit === 'off' && (
@@ -179,10 +207,10 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
                 <button
                   class="quitbtn" disabled={view.awaitingAnswer}
                   title={view.awaitingAnswer ? 'Answer the pending request first' : undefined}
-                  onClick={() => { setQuitFailure(undefined); setQuit('confirm'); }}
+                  onClick={() => { setQuitFailure(undefined); setRemoteFailure(undefined); setQuit('confirm'); }}
                 >Quit session</button>
               )}
-              <button class="jumpbtn" onClick={() => { setQuitFailure(undefined); void run(); }}>Jump to terminal</button>
+              <button class="jumpbtn" onClick={() => { setQuitFailure(undefined); setRemoteFailure(undefined); void run(); }}>Jump to terminal</button>
             </span>
           )}
         </div>
@@ -200,6 +228,7 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
         )}
         {failure && <div class="failure">{failure}</div>}
         {quitFailure && <div class="failure" role="alert">{quitFailure}</div>}
+        {remoteFailure && <div class="failure" role="alert">{remoteFailure}</div>}
       </header>
       <div class="panel-body" ref={scroller} onScroll={onScroll}>
         {error && <div class="item dim">Could not load transcript.</div>}

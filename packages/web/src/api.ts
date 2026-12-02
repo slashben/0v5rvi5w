@@ -71,6 +71,8 @@ export const sendPrompt = (key: string, text: string): Promise<JumpResult> => co
 export const interrupt = (key: string): Promise<JumpResult> => control(key, 'interrupt', {});
 /** Ends the session; answers only once it is gone or the attempt has failed (up to about 20 seconds). */
 export const quitSession = (key: string): Promise<JumpResult> => control(key, 'quit', {});
+/** Turns Remote Control on; answers once the session is connected or the attempt has failed (up to about 10 seconds). */
+export const connectRemote = (key: string): Promise<JumpResult> => control(key, 'remote', {});
 
 /** POST to a route that starts a process: the service accepts it only with these headers, from its own page. */
 async function launchPost<T extends { ok: boolean }>(path: string, body: unknown, signal?: AbortSignal): Promise<T | { ok: false; reason: string }> {
