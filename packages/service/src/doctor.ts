@@ -55,6 +55,14 @@ function compare(shell: Check[], h: Health, layout: Layout): Check[] {
       out.push({ id: 'service-tmux', status: 'warn', text: `tmux: the service uses ${sTmux.path}, this shell finds ${tmux.path}`, fix: '0v5rvi5w install' });
     }
   }
+  // macOS: the agent's PATH is a fixed list, so a claude outside it (under nvm, say) is invisible to the service
+  const claude = mine('claude'), sClaude = theirs('claude');
+  if (claude?.status === 'ok' && claude.path && sClaude && sClaude.status !== 'ok') {
+    out.push({
+      id: 'service-claude', status: 'fail', text: `claude: the service cannot find it; ${dirname(claude.path)} is not on the service's PATH`,
+      fix: `ln -s "${claude.path}" ~/.local/bin/claude`,
+    });
+  }
   for (const id of ['gnome-terminal', 'zenity']) {
     const m = mine(id), s = theirs(id);
     if (m?.status === 'ok' && m.path && s && s.status !== 'ok') {
@@ -74,7 +82,7 @@ function compare(shell: Check[], h: Health, layout: Layout): Check[] {
 export async function collectChecks(deps: DoctorDeps, opts: { skipInstalled?: boolean; serviceWaitMs?: number } = {}): Promise<Check[]> {
   const { probe, config, layout, home } = deps;
   const checks: Check[] = probe.platform === 'darwin'
-    ? [checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), checkCode(probe, home, deps.appDirs), checkDesktop()]
+    ? [checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), checkProgram('claude', probe), checkCode(probe, home, deps.appDirs), checkDesktop()]
     : [
       checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), await checkWindowCalls(probe),
       checkCode(probe, home), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe),

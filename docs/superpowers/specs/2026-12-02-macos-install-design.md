@@ -134,10 +134,14 @@ still tries plain `code` and warns, as today.
 | `tmux` | fix is `brew install tmux` |
 | `code` | uses `findCode`; fix is "install VS Code" |
 | `window-calls`, `gnome-terminal`, `zenity` | not run |
+| `claude` (new, macOS only) | `warn` when not on PATH: the prompt box cannot list slash commands |
 | `desktop` (new, macOS only) | always `warn`: "jump, New session and the folder picker are not available on macOS yet". *(My call: without it doctor is all "ok" while three features do nothing. Items 8 to 10 replace it with real checks.)* |
 | `service` | when down, the fix is `0v5rvi5w install, or see ~/Library/Logs/0v5rvi5w.log` |
 
-The service's own view (`/api/health`) reports only `tmux` on macOS, and `doctor` compares only that.
+The service's own view (`/api/health`) reports `tmux` and `claude` on macOS. When the shell finds `claude`
+and the service does not, `doctor` prints a fail line naming the folder, with the fix
+`ln -s "<path>" ~/.local/bin/claude`. *(Added after review: without it doctor was all "ok" while the
+service could not run `claude`.)*
 The comparison text "its PATH differs from this shell" stays correct.
 
 The panel's "tmux is not installed" message names `brew install tmux` on macOS: the service sends the fix

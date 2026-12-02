@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  checkCode, checkCommand, checkDesktop, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, findCode, formatCheck, serviceChecks, tmuxFix, type Probe,
+  checkCode, checkCommand, checkDesktop, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, appDirsFor, findCode, formatCheck, serviceChecks, tmuxFix, type Probe,
 } from './checks.js';
 import type { Config } from './config.js';
 import { paths } from './install/plan.js';
@@ -248,10 +248,13 @@ describe('macOS', () => {
     const onPath = exe('code');
     expect(findCode({ PATH: bin }, home, 'darwin', [apps, userApps])).toBe(onPath);
   });
-  it('findCode: the default app folders include ~/Applications', () => {
-    const inUser = app(join(home, 'Applications'));
-    // /Applications of the real machine comes first, so only a machine without VS Code there shows the temp one
-    expect([inUser, '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code']).toContain(findCode({ PATH: bin }, home, 'darwin'));
+  it('the default app folders are /Applications, then ~/Applications', () => {
+    expect(appDirsFor('/Users/alpha')).toEqual(['/Applications', '/Users/alpha/Applications']);
+  });
+  it('claude is checked for the service: missing is a warn', () => {
+    expect(checkProgram('claude', mac())).toEqual({
+      id: 'claude', status: 'warn', text: 'claude not found: the prompt box cannot list slash commands', fix: 'install Claude Code',
+    });
   });
   it('findCode: ignores the app on Linux and a copy that is not executable', () => {
     const apps = join(root, 'Applications');
@@ -281,7 +284,7 @@ describe('macOS', () => {
       id: 'desktop', status: 'warn', text: 'jump, New session and the folder picker are not available on macOS yet',
     });
   });
-  it('serviceChecks reports only tmux', async () => {
-    expect((await serviceChecks(mac())).map(c => c.id)).toEqual(['tmux']);
+  it('serviceChecks reports tmux and claude', async () => {
+    expect((await serviceChecks(mac())).map(c => c.id)).toEqual(['tmux', 'claude']);
   });
 });

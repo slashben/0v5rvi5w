@@ -12,7 +12,7 @@ import { findOnPath } from './wrap.js';
 
 /** One line of `doctor` and `install` output. `path` is where a program was found. */
 export interface Check { id: string; status: 'ok' | 'warn' | 'fail'; text: string; fix?: string; path?: string }
-/** The service's own view: what it sees from inside its (systemd) environment. */
+/** The service's own view: what it sees from inside its (systemd or launchd) environment. */
 export interface Health { version: string; node: string; checks: Check[] }
 /** Everything a check reads from the machine, so tests can stand in for it. */
 /** `platform` picks the check list and the fix texts; left out, it means Linux. */
@@ -54,7 +54,7 @@ export async function checkTmux(probe: Probe): Promise<Check> {
   return { id: 'tmux', status: 'ok', text: `tmux ${version} at ${path}`, path };
 }
 
-type Program = 'curl' | 'code' | 'gnome-terminal' | 'zenity';
+type Program = 'curl' | 'code' | 'gnome-terminal' | 'zenity' | 'claude';
 const MISSING: Record<Program, { why: string; fix: string; required?: true }> = {
   // hook.sh and ask.sh post to the service with curl; stock Ubuntu desktop does not ship it
   curl: {
@@ -64,6 +64,8 @@ const MISSING: Record<Program, { why: string; fix: string; required?: true }> = 
   code: { why: 'the VS Code extension cannot be installed', fix: 'install VS Code and make sure "code" is on the PATH' },
   'gnome-terminal': { why: '"New session" and "Resume…" cannot open a terminal', fix: 'sudo apt install gnome-terminal' },
   zenity: { why: '"New session" cannot ask for a folder', fix: 'sudo apt install zenity' },
+  // macOS only: there the service cannot read a session's executable, so it needs claude on its own PATH
+  claude: { why: 'the prompt box cannot list slash commands', fix: 'install Claude Code' },
 };
 
 export function checkProgram(id: Program, probe: Probe): Check {
@@ -79,6 +81,8 @@ const MAC_FIX: Partial<Record<Program, string>> = {
 };
 const missingFix = (id: Program, platform?: NodeJS.Platform): string => (platform === 'darwin' ? MAC_FIX[id] : undefined) ?? MISSING[id].fix;
 
+/** Where macOS apps are installed: for everyone, then for this user. */
+export const appDirsFor = (home: string): string[] => ['/Applications', join(home, 'Applications')];
 const CODE_IN_APP = 'Visual Studio Code.app/Contents/Resources/app/bin/code';
 
 /**
@@ -88,7 +92,7 @@ const CODE_IN_APP = 'Visual Studio Code.app/Contents/Resources/app/bin/code';
 export function findCode(env: NodeJS.ProcessEnv, home: string, platform?: NodeJS.Platform, appDirs?: string[]): string | undefined {
   const onPath = findOnPath('code', env.PATH ?? '');
   if (onPath || platform !== 'darwin') return onPath;
-  for (const dir of appDirs ?? ['/Applications', join(home, 'Applications')]) {
+  for (const dir of appDirs ?? appDirsFor(home)) {
     const candidate = join(dir, CODE_IN_APP);
     try {
       if (statSync(candidate).isFile()) { accessSync(candidate, constants.X_OK); return candidate; }
@@ -168,7 +172,7 @@ export function checkCommand(layout: Layout, env: NodeJS.ProcessEnv): Check | un
 
 /** The checks whose answer depends on the environment the service runs in. */
 export async function serviceChecks(probe: Probe): Promise<Check[]> {
-  if (probe.platform === 'darwin') return [await checkTmux(probe)];
+  if (probe.platform === 'darwin') return [await checkTmux(probe), checkProgram('claude', probe)];
   return [await checkTmux(probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe)];
 }
 

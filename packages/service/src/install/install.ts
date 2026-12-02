@@ -29,7 +29,7 @@ export interface InstallOpts {
   vsixDir?: string;
   /** Picks the service manager: launchd on `darwin`, systemd otherwise (default: this machine's platform). */
   platform?: NodeJS.Platform;
-  /** The user's numeric id, for the launchd domain (default: the real one). */
+  /** The user's numeric id, for the launchd domain (default: this process's). */
   uid?: number;
   /** The `code` command to run (default: `code`; on macOS the one found on PATH or inside the app, see findCode). */
   codePath?: string;
@@ -91,7 +91,7 @@ function setup(opts: InstallOpts, emit: (line: string) => void): { home: string;
   const platform = opts.platform ?? process.platform;
   // Linux keeps plain `code`, resolved by PATH when it runs; macOS rarely has it on PATH, so it is looked up.
   const code = opts.codePath ?? (platform === 'darwin' ? findCode(process.env, home, platform) : undefined) ?? 'code';
-  const manager = createServiceManager(platform, { home, exec, uid: opts.uid ?? os.userInfo().uid, dry, emit, sleep: opts.sleep });
+  const manager = createServiceManager(platform, { home, exec, uid: opts.uid, dry, emit, sleep: opts.sleep });
   return { home, exec, dry, code, manager };
 }
 

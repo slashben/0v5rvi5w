@@ -14,7 +14,8 @@ let succeeds: Record<string, number>;
 const exec: Exec = async (cmd, args) => {
   calls.push([cmd, ...args].join(' '));
   const left = succeeds[args[0]] ?? Infinity;
-  if (left <= 0) throw new Error(`${args[0]} failed: 3: No such process\nmore detail`);
+  // the shape execFile gives: the command on the first line, launchctl's own words after it
+  if (left <= 0) throw new Error(`Command failed: ${cmd} ${args.join(' ')}\n\nBootstrap failed: 5: Input/output error\nTry re-running as root\n`);
   succeeds[args[0]] = left - 1;
   return { stdout: '' };
 };
@@ -87,15 +88,16 @@ describe('launchd install', () => {
     expect(calls.map(c => c.split(' ')[1])).toEqual(['bootout', 'print', 'print', 'print', 'enable', 'bootstrap']);
   });
   it('an agent that never goes away: gives up after 5 s and still bootstraps', async () => {
-    succeeds = {};
+    succeeds = { bootstrap: 0 };
     await createServiceManager('darwin', deps()).install(spec);
     expect(sleeps.reduce((a, b) => a + b, 0)).toBe(5000);
     expect(calls.at(-1)).toBe(`launchctl bootstrap gui/777 ${plistFile()}`);
+    expect(lines.at(-1)).toContain('warning: bootstrap failed');
   });
   it('a failing bootstrap is one warning line with the first line of the error', async () => {
     succeeds = { print: 0, bootstrap: 0 };
     await createServiceManager('darwin', deps()).install(spec);
-    expect(lines.at(-1)).toBe(`warning: bootstrap failed (launchctl bootstrap gui/777 ${plistFile()}): bootstrap failed: 3: No such process`);
+    expect(lines.at(-1)).toBe(`warning: bootstrap failed (launchctl bootstrap gui/777 ${plistFile()}): Bootstrap failed: 5: Input/output error`);
   });
   it('dry run writes and runs nothing', async () => {
     await createServiceManager('darwin', deps({ dry: true })).install(spec);
@@ -128,4 +130,20 @@ it('any other platform gets systemd', async () => {
   await createServiceManager('linux', deps()).install(spec);
   expect(calls).toEqual(['systemctl --user daemon-reload', 'systemctl --user enable 0v5rvi5w', 'systemctl --user restart 0v5rvi5w']);
   expect(readFileSync(join(home, '.config/systemd/user/0v5rvi5w.service'), 'utf8')).toContain('Environment="OVERVIEW_TMUX=/opt/homebrew/bin/tmux"');
+});
+
+it('uninstall warnings on macOS carry launchctl\'s reason too', async () => {
+  succeeds = { bootout: 0 };
+  await createServiceManager('darwin', deps()).uninstall();
+  expect(lines).toContain('warning: stop service failed: Bootstrap failed: 5: Input/output error');
+});
+it('systemd warnings keep their text', async () => {
+  succeeds = { '--user': 0 };
+  await createServiceManager('linux', deps()).install(spec);
+  expect(lines.at(-1)).toBe('warning: restart failed (systemctl --user restart 0v5rvi5w): Command failed: systemctl --user restart 0v5rvi5w');
+});
+it('systemd needs no user id', async () => {
+  const { uid: _uid, ...noUid } = deps({ dry: true });
+  await createServiceManager('linux', noUid).install(spec);
+  expect(lines).toHaveLength(1);
 });

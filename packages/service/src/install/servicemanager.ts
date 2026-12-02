@@ -8,8 +8,8 @@ export interface ServiceSpec { node: string; cliJs: string; tmux?: string }
 export interface ManagerDeps {
   home: string;
   exec: Exec;
-  /** The user's numeric id; names the launchd domain (`gui/<uid>`). */
-  uid: number;
+  /** The user's numeric id; names the launchd domain (`gui/<uid>`). Only launchd reads it (default: this process's). */
+  uid?: number;
   dry: boolean;
   /** Receives each action and warning line. */
   emit: (line: string) => void;
@@ -33,21 +33,29 @@ export function writeAtomic(path: string, data: string, mode?: number): void {
 }
 
 const firstLine = (err: unknown): string => (err as Error).message.split('\n')[0];
+/**
+ * What the program itself said. execFile's message starts with "Command failed: <command>", which the warning
+ * line already shows; launchctl's reason ("Bootstrap failed: 5: Input/output error") is on the lines after it.
+ */
+function ownWords(err: unknown): string {
+  const [first, ...rest] = (err as Error).message.split('\n').map(l => l.trim()).filter(Boolean);
+  return (first?.startsWith('Command failed:') ? rest[0] : undefined) ?? first ?? '';
+}
 
-function helpers(deps: ManagerDeps) {
+function helpers(deps: ManagerDeps, reason: (err: unknown) => string = firstLine) {
   const would = deps.dry ? 'would ' : '';
   /** A command of install: runs quietly, a failure is one warning line. */
   const step = async (label: string, cmd: string, args: string[]): Promise<void> => {
     if (deps.dry) return;
     try { await deps.exec(cmd, args); } catch (err) {
-      deps.emit(`warning: ${label} failed (${cmd} ${args.join(' ')}): ${firstLine(err)}`);
+      deps.emit(`warning: ${label} failed (${cmd} ${args.join(' ')}): ${reason(err)}`);
     }
   };
   /** A command of uninstall: announced, then run. */
   const attempt = async (label: string, cmd: string, args: string[]): Promise<void> => {
     deps.emit(`${would}run ${cmd} ${args.join(' ')}`);
     if (deps.dry) return;
-    try { await deps.exec(cmd, args); } catch (err) { deps.emit(`warning: ${label} failed: ${firstLine(err)}`); }
+    try { await deps.exec(cmd, args); } catch (err) { deps.emit(`warning: ${label} failed: ${reason(err)}`); }
   };
   return { would, step, attempt };
 }
@@ -122,9 +130,9 @@ const BOOTOUT_WAIT_MS = 5000;
 const BOOTOUT_POLL_MS = 100;
 
 function launchd(deps: ManagerDeps): ServiceManager {
-  const { would, step, attempt } = helpers(deps);
+  const { would, step, attempt } = helpers(deps, ownWords);
   const plist = paths(deps.home).plist;
-  const domain = `gui/${deps.uid}`;
+  const domain = `gui/${deps.uid ?? process.getuid?.() ?? 0}`;
   const target = `${domain}/${LAUNCHD_LABEL}`;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
   const loaded = async (): Promise<boolean> => {

@@ -225,7 +225,7 @@ describe('realFetchHealth', () => {
 });
 
 describe('macOS', () => {
-  const macDeps = (h: HealthResult = health({ checks: [okCheck('tmux', join(bin, 'tmux'))] })): DoctorDeps & { ran: string[] } => {
+  const macDeps = (h: HealthResult = health({ checks: [okCheck('tmux', join(bin, 'tmux')), okCheck('claude', join(bin, 'claude'))] })): DoctorDeps & { ran: string[] } => {
     const ran: string[] = [];
     return {
       ...deps(h), ran, appDirs: [join(root, 'Applications')],
@@ -233,10 +233,10 @@ describe('macOS', () => {
     };
   };
   it('lists the macOS checks, with one warning for what is not there yet, and never asks GNOME', async () => {
-    for (const n of ['curl', 'tmux', 'code']) exe(n);
+    for (const n of ['curl', 'tmux', 'code', 'claude']) exe(n);
     const d = macDeps();
     const checks = await collectChecks(d);
-    expect(checks.map(c => c.id)).toEqual(['node', 'curl', 'tmux', 'code', 'desktop', `hooks:${cfg}`, 'hook-scripts', 'service']);
+    expect(checks.map(c => c.id)).toEqual(['node', 'curl', 'tmux', 'claude', 'code', 'desktop', `hooks:${cfg}`, 'hook-scripts', 'service']);
     expect(checks.filter(c => c.status !== 'ok').map(c => c.id)).toEqual(['desktop']);
     expect(d.ran).toEqual([join(bin, 'tmux')]);
     expect((await runDoctor(macDeps())).exitCode).toBe(0);
@@ -255,5 +255,12 @@ describe('macOS', () => {
     for (const n of ['curl', 'tmux', 'code']) exe(n);
     const r = await runDoctor(macDeps(health({ checks: [missing('tmux')] })));
     expect(r.lines).toContain('FAIL  tmux: the service cannot find it (its PATH differs from this shell). Fix: 0v5rvi5w install');
+  });
+  it('shell finds claude, the service does not: FAIL names the folder and a fix', async () => {
+    for (const n of ['curl', 'tmux', 'code', 'claude']) exe(n);
+    const r = await runDoctor(macDeps(health({ checks: [okCheck('tmux', join(bin, 'tmux')), missing('claude')] })));
+    expect(r.exitCode).toBe(1);
+    expect(r.lines).toContain(
+      `FAIL  claude: the service cannot find it; ${bin} is not on the service's PATH. Fix: ln -s "${join(bin, 'claude')}" ~/.local/bin/claude`);
   });
 });
