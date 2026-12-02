@@ -547,6 +547,33 @@ describe('working spinner', () => {
     expect(status()?.textContent).toContain('Thinking…');
   });
 
+  const agentTask = { id: 'a1', kind: 'agent' as const, label: 'Review branch', startedAt: T0 - 60_000 };
+
+  it('held: the spinner shows the waiting line and the task list sits above the prompt box', async () => {
+    render(draw({ ...live, state: 'done-unseen', column: 'working', held: true, background: [agentTask],
+      line: 'Waiting on 1 background agent', since: T0 - 30_000 }));
+    await flush();
+    expect(status()?.textContent).toContain('Waiting on 1 background agent');
+    expect(status()?.textContent).toContain('30s');
+    const list = screen.getByRole('list', { name: 'Background tasks' });
+    expect(list.closest('.panel-foot')).not.toBeNull();
+    expect(list.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('not held with a background command: the list shows, the spinner does not', async () => {
+    render(draw({ ...live, background: [{ id: 'b1', kind: 'command', label: 'npm run dev', startedAt: T0 }] }));
+    await flush();
+    expect(status()).toBeNull();
+    expect(screen.getByRole('list', { name: 'Background tasks' })).toBeTruthy();
+  });
+
+  it('held: nothing to interrupt, and a prompt can be sent', async () => {
+    render(draw({ ...live, state: 'idle', column: 'working', held: true, background: [agentTask], line: 'Waiting on 1 background agent' }));
+    await flush();
+    expect((screen.getByLabelText('Interrupt') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false);
+  });
+
   it('backstop: the pending spinner goes 15 s after the send with nothing new', async () => {
     render(draw(live));
     await flush();

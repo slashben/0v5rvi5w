@@ -69,6 +69,16 @@ While the session works, a spinner line at the bottom of the transcript shows wh
 how long. It appears as soon as you send a prompt from the panel, and goes away when the turn ends, the
 session asks for something, or you interrupt it.
 
+A box shows `⧗ 2` when the session has background work running: agents, commands or monitors it started
+in the background. The tooltip lists them, and the panel lists them above the prompt box with how long
+each has run and what each agent is doing. When a turn ends while background agents still run, the
+session stays in Working with "Waiting on 2 background agents", because it will wake up by itself when
+they finish; nothing is expected from you. Background commands and monitors only count in the badge and
+never hold the session, since a dev server never finishes. Limits: a background command that is killed
+from outside the session keeps its badge until the session ends; an agent with no sign of life for 30
+minutes is taken as gone; workflows are not tracked; and background work started before the dashboard
+service (re)started is not shown.
+
 "Quit session" in a session's panel ends it by typing `/quit` into its terminal, after you confirm.
 A running turn is interrupted first. It is offered for sessions the dashboard can type into, and not
 while a request is waiting for your answer. A VS Code terminal tab stays open after its session ends.
