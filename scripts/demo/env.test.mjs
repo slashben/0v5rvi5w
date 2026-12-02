@@ -27,7 +27,8 @@ const until = async (fn, ms) => {
   for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return undefined; await new Promise(r => setTimeout(r, 150)); }
 };
 
-test('refuses a busy port', async () => {
+// The build is checked before the port, so without a build this would get the other message.
+test.skipIf(!existsSync(join(repoRoot, 'packages/service/dist/cli.js')))('refuses a busy port', async () => {
   const s = await listen();
   const { port } = s.address();
   await expect(startDemo({ repoRoot, port })).rejects.toThrow(`demo: port ${port} is in use`);
