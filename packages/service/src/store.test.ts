@@ -547,3 +547,12 @@ test('background: a change of views is published when a task ends', () => {
   s.refresh();
   expect(n).toBe(1);
 });
+
+test('background: a launch applied late (replayed from the spool) still finds an end already in the transcript', () => {
+  const s = mk(); entries = [entry()]; transcript('s-11', 500); s.refresh();
+  const then = clock - 60_000;
+  appendFileSync(tpath(), enqueue('a1'));          // the agent finished while the service was down
+  s.hook(hook('UserPromptSubmit'), then); s.hook(agentLaunch('a1'), then); s.hook(hook('Stop', { last_assistant_message: 'Launched.' }), then + 10);
+  s.refresh();
+  expect(s.views()[0]).toMatchObject({ background: [], held: false, column: 'waiting' });
+});

@@ -49,6 +49,14 @@ describe('Workspaces', () => {
     expect(screen.getByText('Choose a file.')).toBeTruthy();
   });
 
+  it('a session held by its background agents reads as working, not done', async () => {
+    show(WS, [{ ...mk('1', 'fix-quit', '/w/repo', 'done-unseen'), column: 'working', held: true }, mk('2', 'review', '/w/repo', 'done-unseen')]);
+    fireEvent.click(screen.getByText('repo'));
+    await waitFor(() => expect(screen.getByText('fix-quit')).toBeTruthy());
+    expect(screen.getByText('fix-quit').closest('.ws-session')!.querySelector('.ws-state')!.textContent).toBe('working');
+    expect(screen.getByText('review').closest('.ws-session')!.querySelector('.ws-state')!.textContent).toBe('done');
+  });
+
   it('an expanded workspace shows sessions, branch, changes and files', async () => {
     show(WS);
     fireEvent.click(screen.getByText('repo'));

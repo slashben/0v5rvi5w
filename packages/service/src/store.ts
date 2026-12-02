@@ -59,6 +59,8 @@ interface Rec {
 }
 
 const THINKING = 'Thinking…';
+/** A launch hook older than this when it is applied did not arrive live. */
+const LATE_LAUNCH_MS = 5000;
 /** How long a SessionStart for a session not yet in the registry is kept. */
 const EARLY_START_MS = 60_000;
 const MAX_EARLY_STARTS = 50;
@@ -236,7 +238,10 @@ export class Store {
     if (!rec.tracked.background) { rec.bg = undefined; return; }
     if (rec.bg) return;
     const path = this.pathOf(rec);
-    rec.bg = { offset: path ? sizeOf(path) : 0, mtimes: new Map() };
+    // A launch applied late (replayed from the spool after the service was down) may already have its end in
+    // the transcript: read it all. Re-reading is safe, since ends of unknown tasks are ignored.
+    const late = rec.tracked.background.some(t => this.deps.now() - t.startedAt > LATE_LAUNCH_MS);
+    rec.bg = { offset: path && !late ? sizeOf(path) : 0, mtimes: new Map() };
   }
 
   /**

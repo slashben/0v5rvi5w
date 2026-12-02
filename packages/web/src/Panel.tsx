@@ -223,7 +223,7 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
       </div>
       <div class="panel-foot">
         {view.asks.map(a => <AskCard key={a.id} sessionKey={view.key} ask={a} />)}
-        <Background tasks={view.background} now={now} />
+        <Background tasks={view.background} />
         <PromptBox view={view} onSent={working.onSent} onInterrupt={working.onInterrupt} />
       </div>
     </aside>

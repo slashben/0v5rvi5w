@@ -54,8 +54,9 @@ function Section({ ws, git, open, route, refresh, onToggle, onOpenSession, onRes
         <div class="ws-body">
           {onResume && <button class="ws-resume" onClick={() => onResume(ws.cwd)}>Resume…</button>}
           {ws.sessions.map(s => (
-            <button class={`ws-session state-${s.state}`} key={s.key} onClick={() => onOpenSession(s.key)}>
-              <span class="ws-state">{s.state === 'done-unseen' ? 'done' : s.state}</span>
+            <button class={`ws-session state-${s.held ? 'working' : s.state}`} key={s.key} onClick={() => onOpenSession(s.key)}>
+              {/* Held: the turn is over but its background agents still run, so it is not done. */}
+              <span class="ws-state">{s.held ? 'working' : s.state === 'done-unseen' ? 'done' : s.state}</span>
               <span class="ws-session-name">{s.name}</span>
             </button>
           ))}
