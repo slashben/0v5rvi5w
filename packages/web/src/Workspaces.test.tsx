@@ -12,7 +12,7 @@ import { Workspaces, workspacesOf } from './Workspaces';
 
 const mk = (key: string, name: string, cwd: string, state: SessionView['state'] = 'idle'): SessionView => ({
   key, name, cwd, folder: cwd.split('/').pop()!, kind: 'interactive', state, column: 'idle',
-  hooked: true, line: '', since: 5, stateSince: 5, rev: 1, control: 'none', asks: [], awaitingAnswer: false, color: 0,
+  hooked: true, line: '', since: 5, stateSince: 5, rev: 1, control: 'none', asks: [], awaitingAnswer: false, color: 0, background: [], held: false,
 });
 const VIEWS = [mk('1', 'fix-quit', '/w/repo', 'working'), mk('2', 'review', '/w/repo'), mk('3', 'solo', '/w/alpha')];
 const GIT = { repo: true as const, branch: 'main', head: true, changed: [{ path: 'src/a.ts', status: 'M' as const }, { path: 'newdir/', status: '?' as const }], more: 0 };
@@ -47,6 +47,14 @@ describe('Workspaces', () => {
     expect(screen.getByText('repo').getAttribute('title') ?? screen.getByText('repo').closest('[title]')!.getAttribute('title')).toBe('/w/repo');
     expect(api.fetchGit).not.toHaveBeenCalled();
     expect(screen.getByText('Choose a file.')).toBeTruthy();
+  });
+
+  it('a session held by its background agents reads as working, not done', async () => {
+    show(WS, [{ ...mk('1', 'fix-quit', '/w/repo', 'done-unseen'), column: 'working', held: true }, mk('2', 'review', '/w/repo', 'done-unseen')]);
+    fireEvent.click(screen.getByText('repo'));
+    await waitFor(() => expect(screen.getByText('fix-quit')).toBeTruthy());
+    expect(screen.getByText('fix-quit').closest('.ws-session')!.querySelector('.ws-state')!.textContent).toBe('working');
+    expect(screen.getByText('review').closest('.ws-session')!.querySelector('.ws-state')!.textContent).toBe('done');
   });
 
   it('an expanded workspace shows sessions, branch, changes and files', async () => {

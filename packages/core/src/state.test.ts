@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { BLOCK_GRACE_MS, initial, inputKey, reduce, RECONCILE_MS } from './state.js';
-import type { Ev, HookPayload } from './types.js';
+import type { Ev, HookPayload, Tracked } from './types.js';
+import { BG_AGENT_STALE_MS, heldByBackground } from './background.js';
 
 const hook = (name: string, at: number, extra: Partial<HookPayload> = {}): Ev =>
   ({ t: 'hook', at, p: { session_id: 's', hook_event_name: name, ...extra } });
@@ -163,4 +164,85 @@ test('a model observed before the known one was learned does not replace it', ()
   const s = run(hook('SessionStart', 100, { model: 'claude-opus-5-5' }));
   expect(reduce(s, { t: 'model', at: 50, model: 'claude-sonnet-5-5' }).model).toBe('claude-opus-5-5');
   expect(reduce(s, { t: 'model', at: 150, model: 'claude-sonnet-5-5' }).model).toBe('claude-sonnet-5-5');
+});
+
+const NOTE = (id: string, status = 'completed') =>
+  `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n</task-notification>`;
+const agentLaunch = (id: string, at: number) => hook('PostToolUse', at, { tool_name: 'Agent',
+  tool_input: { description: 'Review', subagent_type: 'general-purpose' }, tool_response: { isAsync: true, agentId: id } });
+const cmdLaunch = (id: string, at: number) => hook('PostToolUse', at, { tool_name: 'Bash',
+  tool_input: { command: 'npm run dev' }, tool_response: { backgroundTaskId: id } });
+const ids = (s: Tracked) => (s.background ?? []).map(t => t.id);
+
+test('background: a launch is tracked and survives the end of the turn', () => {
+  const s = run(hook('UserPromptSubmit', 10), agentLaunch('a1', 20), cmdLaunch('b1', 30), hook('Stop', 40));
+  expect(ids(s)).toEqual(['a1', 'b1']);
+  expect(s.state).toBe('done-unseen');
+  expect(heldByBackground(s)).toBe(true);
+});
+test('background: the notification hook removes the task and starts the turn', () => {
+  const s = run(hook('UserPromptSubmit', 10), cmdLaunch('b1', 30), hook('Stop', 40), hook('UserPromptSubmit', 50, { prompt: NOTE('b1') }));
+  expect(s.background).toBeUndefined();
+  expect(s).toMatchObject({ state: 'working', turnStartedAt: 50 });
+});
+test('background: a monitor event (no status) removes nothing', () => {
+  const s = run(cmdLaunch('m1', 30), hook('UserPromptSubmit', 50, { prompt: '<task-notification>\n<task-id>m1</task-id>\n<event>x</event>\n</task-notification>' }));
+  expect(ids(s)).toEqual(['m1']);
+});
+test('background: bg-ended removes the listed tasks', () => {
+  const s = run(agentLaunch('a1', 20), agentLaunch('a2', 21), hook('Stop', 40));
+  const one = reduce(s, { t: 'bg-ended', at: 50, ids: ['a1'] });
+  expect(ids(one)).toEqual(['a2']);
+  expect(heldByBackground(one)).toBe(true);
+  const none = reduce(one, { t: 'bg-ended', at: 60, ids: ['a2'] });
+  expect(none.background).toBeUndefined();
+  expect(none.state).toBe('done-unseen');      // the hold ends; the real state shows
+});
+test('review focus 1: an end for an untracked task changes nothing', () => {
+  const s = run(agentLaunch('a1', 20), hook('Stop', 40));
+  expect(reduce(s, { t: 'bg-ended', at: 50, ids: ['zz'] })).toBe(s);
+  expect(reduce(initial(0), { t: 'bg-ended', at: 50, ids: ['zz'] }).background).toBeUndefined();
+});
+test('review focus 2: duplicate launch and duplicate end', () => {
+  const s = run(agentLaunch('a1', 20), agentLaunch('a1', 21), hook('Stop', 40));
+  expect(ids(s)).toEqual(['a1']);
+  const ended = reduce(reduce(s, { t: 'bg-ended', at: 50, ids: ['a1'] }), hook('UserPromptSubmit', 51, { prompt: NOTE('a1') }));
+  expect(ended.background).toBeUndefined();
+});
+test('background: the stop tool removes its task', () => {
+  const s = run(cmdLaunch('b1', 30), agentLaunch('a1', 31),
+    hook('PostToolUse', 40, { tool_name: 'TaskStop', tool_input: { task_id: 'b1' }, tool_response: { task_id: 'b1' } }));
+  expect(ids(s)).toEqual(['a1']);
+});
+test('background: agent events update its activity and never start a turn', () => {
+  const s = run(agentLaunch('a1', 20), hook('Stop', 40),
+    hook('PreToolUse', 60, { tool_name: 'Read', tool_input: { file_path: '/x/store.ts' }, agent_id: 'a1' }),
+    hook('PostToolUse', 70, { tool_name: 'Read', agent_id: 'a1' }));
+  expect(s.state).toBe('done-unseen');
+  expect(s.background![0]).toMatchObject({ lastEventAt: 70 });
+  expect(s.background![0].activity).toContain('store.ts');
+});
+test('background: bg-alive refreshes lastEventAt', () => {
+  const s = reduce(run(agentLaunch('a1', 20)), { t: 'bg-alive', at: 900, ids: ['a1', 'zz'] });
+  expect(s.background![0].lastEventAt).toBe(900);
+});
+test('background: a silent agent is dropped on tick after 30 minutes, a command never', () => {
+  const s = run(agentLaunch('a1', 20), cmdLaunch('b1', 30), hook('Stop', 40));
+  expect(ids(reduce(s, { t: 'tick', at: 20 + BG_AGENT_STALE_MS }))).toEqual(['a1', 'b1']);
+  expect(ids(reduce(s, { t: 'tick', at: 21 + BG_AGENT_STALE_MS }))).toEqual(['b1']);
+});
+test('background: an agent the session is blocked on is not dropped', () => {
+  const s = run(agentLaunch('a1', 20), hook('Stop', 40),
+    hook('PermissionRequest', 50, { tool_name: 'Bash', tool_input: { command: 'x' }, agent_id: 'a1' }));
+  expect(s.state).toBe('blocked');
+  expect(ids(reduce(s, { t: 'tick', at: 51 + BG_AGENT_STALE_MS }))).toEqual(['a1']);
+});
+test('background: a new turn while an agent runs keeps the task, and the hold returns after it', () => {
+  const s = run(agentLaunch('a1', 20), hook('Stop', 40), hook('UserPromptSubmit', 50, { prompt: 'hi' }));
+  expect(s.state).toBe('working'); expect(heldByBackground(s)).toBe(false); expect(ids(s)).toEqual(['a1']);
+  expect(heldByBackground(reduce(s, hook('Stop', 60)))).toBe(true);
+});
+test('background: a launch by a subagent is not tracked', () => {
+  const s = run(hook('PostToolUse', 20, { tool_name: 'Bash', tool_input: {}, tool_response: { backgroundTaskId: 'b' }, agent_id: 'a9' }));
+  expect(s.background).toBeUndefined();
 });

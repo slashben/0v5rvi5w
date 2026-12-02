@@ -13,7 +13,7 @@ import { PromptBox } from './PromptBox';
 
 const view: SessionView = {
   key: 'k', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'idle', column: 'idle',
-  hooked: true, line: '', since: 0, stateSince: 0, rev: 1, control: 'tmux', asks: [], awaitingAnswer: false, color: 0,
+  hooked: true, line: '', since: 0, stateSince: 0, rev: 1, control: 'tmux', asks: [], awaitingAnswer: false, color: 0, background: [], held: false,
 };
 afterEach(() => { cleanup(); vi.mocked(api.sendPrompt).mockReset(); vi.mocked(api.interrupt).mockReset(); vi.mocked(api.sendPrompt).mockResolvedValue({ ok: true }); vi.mocked(api.interrupt).mockResolvedValue({ ok: true }); });
 const box = () => screen.getByRole('textbox') as HTMLTextAreaElement;

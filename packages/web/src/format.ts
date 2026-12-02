@@ -1,4 +1,4 @@
-import type { SessionView } from '@0v5rvi5w/service/store';
+import type { BgTaskView, SessionView } from '@0v5rvi5w/service/store';
 
 export function ago(ms: number): string {
   const s = Math.max(0, ms) / 1000;
@@ -24,6 +24,8 @@ export function modelFamily(id: string): string {
 }
 
 export function boxLine(v: SessionView, now: number): string {
+  // Held: the turn is over, so the time counts from its end.
+  if (v.held) return `${v.line} · ${ago(now - v.since)}`;
   switch (v.state) {
     case 'working': return `${v.line} · ${ago(now - v.since)}`;
     case 'blocked': return v.blockedKind === 'question' ? `? ${v.line}` : `⚠ Permission: ${v.line}`;
@@ -35,3 +37,8 @@ export function boxLine(v: SessionView, now: number): string {
 
 /** Tooltip for the claude.ai link: the registry only says Remote Control is on, not that it is connected right now. */
 export const REMOTE_TITLE = 'Remote Control on, open on claude.ai (may be reconnecting)';
+
+/** Tooltip of the background badge: one line per running task. */
+export function bgTitle(tasks: BgTaskView[]): string {
+  return tasks.map(t => `${t.kind === 'agent' ? t.agentType ?? 'agent' : t.kind}: ${t.label}`).join('\n');
+}

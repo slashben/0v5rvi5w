@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { SessionView } from '@0v5rvi5w/service/store';
-import { ago, boxLine, modelFamily, modelName } from './format';
+import { ago, bgTitle, boxLine, modelFamily, modelName } from './format';
 
 const v = (o: Partial<SessionView>): SessionView => ({
   key: '1', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'working', column: 'working',
-  hooked: true, line: 'Editing x.ts', since: 0, stateSince: 0, rev: 0, control: 'none', asks: [], awaitingAnswer: false, color: 0, ...o,
+  hooked: true, line: 'Editing x.ts', since: 0, stateSince: 0, rev: 0, control: 'none', asks: [], awaitingAnswer: false, color: 0, background: [], held: false, ...o,
 });
 const NOW = 10_000_000;
 
@@ -53,5 +53,16 @@ describe('model names', () => {
   ])('%s', (id, name, family) => {
     expect(modelName(id)).toBe(name);
     expect(modelFamily(id)).toBe(family);
+  });
+});
+
+describe('bgTitle', () => {
+  it('one line per task, named by its kind', () => {
+    expect(bgTitle([
+      { id: 'a', kind: 'agent', label: 'Review branch', agentType: 'general-purpose', startedAt: 0 },
+      { id: 'b', kind: 'agent', label: 'Explore', startedAt: 0 },
+      { id: 'c', kind: 'command', label: 'npm run dev', startedAt: 0 },
+      { id: 'm', kind: 'monitor', label: 'CI checks', startedAt: 0 },
+    ])).toBe('general-purpose: Review branch\nagent: Explore\ncommand: npm run dev\nmonitor: CI checks');
   });
 });

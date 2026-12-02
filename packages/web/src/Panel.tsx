@@ -6,6 +6,7 @@ import { REMOTE_TITLE, boxLine, modelName } from './format';
 import { AskCard } from './AskCard';
 import { isCandidate, OUTSIDE_TITLE, toolFile } from './links';
 import { Markdown, type LinkState } from './Markdown';
+import { Background } from './Background';
 import { PromptBox } from './PromptBox';
 import { Working } from './Working';
 import { useWorking } from './useWorking';
@@ -222,6 +223,7 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
       </div>
       <div class="panel-foot">
         {view.asks.map(a => <AskCard key={a.id} sessionKey={view.key} ask={a} />)}
+        <Background tasks={view.background} />
         <PromptBox view={view} onSent={working.onSent} onInterrupt={working.onInterrupt} />
       </div>
     </aside>
