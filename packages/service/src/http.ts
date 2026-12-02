@@ -19,6 +19,8 @@ import { MAX_CANDIDATE_LENGTH, MAX_CANDIDATES } from './resolve.js';
 import type { Workspaces } from './workspaces.js';
 import type { SessionView, Store } from './store.js';
 
+import type { Health } from './checks.js';
+
 export interface JumpResult { ok: boolean; reason?: string }
 export interface ServerDeps {
   store: Store; config: Config; staticDir?: string;
@@ -36,6 +38,8 @@ export interface ServerDeps {
   launcher?: Pick<Launcher, 'options' | 'launch' | 'browse'>;
   /** Lists closed sessions and resumes one in a terminal window; without it the resume routes do not exist. */
   resume?: { list(): ResumeList; resume(body: unknown): Promise<JumpResult> };
+  /** The service's own view of its dependencies, computed per request; `doctor` compares it with the shell's. */
+  health?: () => Promise<Health>;
   claudePath?: (pid: number) => string;
   onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
   ancestors?: (pid: number) => number[];
@@ -345,6 +349,7 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
       return;
     }
   }
+  if (deps.health && method === 'GET' && rawPath === '/api/health') return sendJson(res, 200, await deps.health());
   if (deps.resume && method === 'GET' && rawPath === '/api/resume/sessions') return sendJson(res, 200, deps.resume.list());
   if (deps.resume && method === 'POST' && rawPath === '/api/resume') {
     // Starts a process: same-origin page requests only.

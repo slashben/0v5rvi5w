@@ -14,7 +14,7 @@ it('packageJson is exactly the published manifest', () => {
     name: '0v5rvi5w', version: '0.1.0', type: 'module', license: 'MIT',
     bin: { '0v5rvi5w': 'dist/cli.js' },
     dependencies: { ws: '^8.18.0' },
-    engines: { node: '>=20' },
+    engines: { node: '>=18' },
   });
 });
 

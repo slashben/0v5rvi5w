@@ -22,11 +22,14 @@ import { Connector } from './connect.js';
 import { WindowCallsRaiser } from './raiser.js';
 import { procStartOf, scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
+import { realProbe, serviceChecks } from './checks.js';
+import { realFetchHealth, runDoctor } from './doctor.js';
 import { ColorMap } from './colors.js';
 import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
 import { sessionFocused } from './terminal.js';
 import { TmuxPanes } from './tmux.js';
+import { resolveTmux } from './tmuxpath.js';
 import { Workspaces } from './workspaces.js';
 import { findOnPath, planWrap, shouldWrap } from './wrap.js';
 
@@ -34,7 +37,8 @@ async function serve(): Promise<void> {
   const layout = locate();
   const config = loadConfig();
   mkdirSync(config.stateDir, { recursive: true });
-  const tmuxPath = process.env.OVERVIEW_TMUX ?? findOnPath('tmux') ?? 'tmux';
+  // Looked up on each use: a tmux installed after the service started is picked up without a restart.
+  const tmuxPath = (): string | undefined => resolveTmux();
   const hub = new ExtHub();
   const asks = new Asks();
   const panes = new TmuxPanes(tmuxPath);
@@ -50,8 +54,9 @@ async function serve(): Promise<void> {
     asks: k => asks.views(k),
     answeredAt: k => asks.answeredAt(k),
     control: e => control?.routeOf(e) ?? 'none',
+    controlHint: e => control?.hintOf(e),
   });
-  control = new Control({ store, panes, tmuxPath, hub, ancestors, ttyOf });
+  control = new Control({ store, panes, tmuxPath, hub, ancestors, ttyOf, comm });
   asks.onChange(() => store.touch());
   await panes.refresh();
   store.refresh();
@@ -107,6 +112,7 @@ async function serve(): Promise<void> {
     }),
     workspaces: new Workspaces(new Git(realGitRun(findOnPath('git') ?? 'git'))),
     launcher,
+    health: async () => ({ version: layout.version, node: process.versions.node, checks: await serviceChecks(realProbe()) }),
     resume: {
       list: () => history.list(running()),
       resume: body => launcher.resume(body, id => history.find(id, running())),
@@ -141,10 +147,20 @@ async function manage(fn: typeof install): Promise<void> {
   }
 }
 
+/** Reports every dependency, one line each; reads only. Exit status 1 when something is a FAIL. */
+async function doctor(): Promise<void> {
+  const config = loadConfig();
+  const { lines, exitCode } = await runDoctor({
+    config, layout: locate(), home: homedir(), probe: realProbe(), fetchHealth: realFetchHealth(config.port),
+  });
+  for (const line of lines) console.log(line);
+  process.exit(exitCode);
+}
+
 function wrapClaude(): void {
   const args = process.argv.slice(3);
   const tty = { stdinTTY: !!process.stdin.isTTY, stdoutTTY: !!process.stdout.isTTY };
-  const tmuxPath = findOnPath('tmux');
+  const tmuxPath = resolveTmux();
   if (!tmuxPath && !process.env.TMUX && shouldWrap(args, tty)) console.error('0v5rvi5w: tmux not found, running claude directly');
   const plan = planWrap(args, process.env, process.cwd(), tmuxPath, process.pid, tty);
   if (plan.setup) {
@@ -169,8 +185,9 @@ if (cmd === 'serve') await serve();
 else if (cmd === 'claude') wrapClaude();
 else if (cmd === 'install') await manage(install);
 else if (cmd === 'uninstall') await manage(uninstall);
+else if (cmd === 'doctor') await doctor();
 else if (cmd === '--version' || cmd === '-v') console.log(locate().version);
 else {
-  console.error('usage: 0v5rvi5w serve | claude [args…] | install [--dry-run] | uninstall [--dry-run] | --version');
+  console.error('usage: 0v5rvi5w serve | claude [args…] | install [--dry-run] | uninstall [--dry-run] | doctor | --version');
   process.exit(1);
 }

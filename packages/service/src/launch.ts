@@ -3,6 +3,7 @@ import { statSync } from 'node:fs';
 import { basename, isAbsolute, join } from 'node:path';
 import type { JumpResult } from './http.js';
 import { shouldWrap } from './wrap.js';
+import type { TmuxResolver } from './tmuxpath.js';
 import { RECORDED_MODEL, type ResumeTarget } from './history.js';
 
 export const MODELS = ['opus', 'fable', 'sonnet', 'haiku'] as const;
@@ -221,11 +222,13 @@ export function isDir(p: string): 'dir' | 'file' | 'missing' {
 }
 
 /** Real runners. Programs get argv arrays; nothing goes through a shell. */
-export const realLaunchDeps = (tmuxPath: string): LaunchDeps => ({
+export const realLaunchDeps = (tmux: TmuxResolver): LaunchDeps => ({
   run: (cmd, args, timeoutMs) => new Promise((resolve, reject) => {
     execFile(cmd, args, { timeout: timeoutMs }, err => (err ? reject(err) : resolve()));
   }),
   tmuxSessions: () => new Promise((resolve, reject) => {
+    const tmuxPath = tmux();
+    if (!tmuxPath) { reject(new Error('tmux not found')); return; }
     execFile(tmuxPath, ['list-sessions', '-F', '#{session_name}'], { timeout: 5000 }, (err, stdout) =>
       (err ? reject(err) : resolve(String(stdout).split('\n').filter(Boolean))));
   }),
