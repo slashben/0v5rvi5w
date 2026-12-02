@@ -215,7 +215,8 @@ pure function (`packages/core/src/state.ts`) and streams the board to the page (
 Each running session also writes `<config dir>/sessions/<pid>.json`. That registry says which
 sessions exist, their names and pids, and is a safety net: it corrects missed hooks (for example
 an Esc interrupt sends no Stop) and gives state to sessions without hooks. It is an internal Claude
-Code format and may change between versions. Transcript text comes from
+Code format and may change between versions. Whether a session's process is still alive, and which terminal
+it runs in, is read from `/proc` on Linux and from a `ps` snapshot, taken every second, on macOS. Transcript text comes from
 `<config dir>/projects/*/<sessionId>.jsonl`. For jump, the VS Code extension reports each window's
 terminals and selects one on request, then Window Calls raises the window over D-Bus (matched by title).
 
