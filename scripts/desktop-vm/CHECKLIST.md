@@ -11,7 +11,8 @@ write it down, it goes into the README.
 | Step | Expect |
 |---|---|
 | `npm run pack` at the repo root | `0v5rvi5w-<version>.tgz` at the repo root |
-| `vagrant up` | downloads the box the first time; provisioning ends with a `provisioned:` line |
+| `vagrant up` | downloads the box the first time, then ends with "The SSH connection was unexpectedly closed": installing the desktop takes the VM's network down. The install carries on inside the VM |
+| wait ten minutes, then `vagrant reload --provision` | ends with a `provisioned:` line |
 | `vagrant reload` | the VM window shows the GNOME desktop, logged in as `vagrant` |
 | `vagrant upload ../../0v5rvi5w-<version>.tgz /home/vagrant/` | the tarball is in the VM's home folder |
 
