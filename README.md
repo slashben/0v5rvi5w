@@ -55,8 +55,9 @@ requests and sending prompts from the panel use the same code as on Linux. Jump,
 - **Jump** to a session in Terminal.app selects its tab and brings its window to the front. For a
   session in a VS Code terminal, the terminal is shown and that VS Code window comes to the front
   (a window with an unsaved multi-folder workspace, or without the extension connected: VS Code comes
-  to the front, you pick the window). For any other app, such as Ghostty or iTerm2, the app comes to
-  the front and you pick the window.
+  to the front, you pick the window). For another terminal app, such as Ghostty, the app comes to
+  the front and you pick the window; a terminal whose shells do not run under its app is answered
+  with "terminal not recognized".
 - **"New session" and "Resume…"** open a new Terminal.app window, whatever terminal you normally use.
   The window runs your login shell, so `claude` and `tmux` are found as in a window you open yourself.
   When the session ends the window stays open, unless your Terminal profile closes it. A profile
@@ -261,7 +262,8 @@ it runs in, is read from `/proc` on Linux and from a `ps` snapshot, taken every 
 terminals and selects one on request, then Window Calls raises the window over D-Bus (matched by title).
 On macOS, jump uses `osascript` to select the Terminal tab with the session's tty and `open -a` for other
 apps. "New session" writes what to start to a one-use file in `~/.local/state/0v5rvi5w/launch/` and has
-Terminal type only `0v5rvi5w open-session <id>`, so no value from the page is ever part of a command line.
+Terminal type only `exec '<node>' '<cli.js>' open-session <id>`, so no value from the page is ever part of a
+command line.
 
 ## Development
 

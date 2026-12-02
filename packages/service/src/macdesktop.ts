@@ -13,9 +13,13 @@ const OSASCRIPT = '/usr/bin/osascript';
 export const DESKTOP_TIMEOUT_MS = 10_000;
 const POLL_MS = 250;
 
-/** The script is one argument and its values are the next ones: nothing is pasted into the script text. */
+/**
+ * The script is one argument and its values are the next ones: nothing is pasted into the script text.
+ * Killed outright at the limit: the callback only comes once the child is gone, and a child that sat out a
+ * polite signal (a permission prompt is open) would hold the request past the limit.
+ */
 export const realOsa: Osa = (script, args, opts) => new Promise((resolve, reject) => {
-  execFile(OSASCRIPT, ['-e', script, ...args], { timeout: opts.timeoutMs, signal: opts.signal, maxBuffer: 64 * 1024 }, (err, stdout, stderr) => {
+  execFile(OSASCRIPT, ['-e', script, ...args], { timeout: opts.timeoutMs, killSignal: 'SIGKILL', signal: opts.signal, maxBuffer: 64 * 1024 }, (err, stdout, stderr) => {
     if (!err) { resolve({ code: 0, stdout: String(stdout), stderr: String(stderr), timedOut: false }); return; }
     const e = err as NodeJS.ErrnoException & { killed?: boolean };
     if (typeof e.code === 'string' && e.code !== 'ABORT_ERR') { reject(err); return; }
@@ -49,16 +53,21 @@ export const LAUNCH_SCRIPT = `on run argv
   end if
 end run`;
 
-/** Selects the first Terminal tab whose tty is one of the arguments (tried in order) and brings its window to the front. */
+/**
+ * Selects the first Terminal tab whose tty is one of the arguments (tried in order) and brings its window to the
+ * front. The window is held by id: un-minimising or raising it changes its position in the window list.
+ */
 export const JUMP_SCRIPT = `on run argv
   tell application "Terminal"
     repeat with wanted in argv
       repeat with w in windows
         repeat with t in tabs of w
           if (tty of t) is (wanted as text) then
-            if miniaturized of w then set miniaturized of w to false
-            set selected of t to true
-            set frontmost of w to true
+            set wid to id of w
+            set tid to index of t
+            if miniaturized of window id wid then set miniaturized of window id wid to false
+            set selected of tab tid of window id wid to true
+            set frontmost of window id wid to true
             activate
             return "ok"
           end if

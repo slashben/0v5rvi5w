@@ -16,6 +16,7 @@ import { applyHook, createServer } from './http.js';
 import { makeJump } from './jump.js';
 import { macOpen, macPick, realOsa } from './macdesktop.js';
 import { makeMacJump } from './macjump.js';
+import { enterSession } from './opensession.js';
 import { sweepTickets, takeTicket, ticketDir } from './ticket.js';
 import { isDir, Launcher, realLaunchDeps } from './launch.js';
 import { History, realHistoryDeps } from './history.js';
@@ -187,18 +188,13 @@ async function doctor(): Promise<void> {
  * service wrote, so that no value of the request was ever part of a command line.
  */
 function openSession(): void {
-  const spec = takeTicket(ticketDir(homedir()), process.argv[3] ?? '');
-  if (!spec) {
-    console.error('0v5rvi5w: this launch has expired');
+  const dir = ticketDir(homedir());
+  const entered = enterSession(process.argv[3] ?? '', { take: id => takeTicket(dir, id), chdir: d => process.chdir(d), env: process.env });
+  if (!entered.ok) {
+    console.error(`0v5rvi5w: ${entered.message}`);
     process.exit(1);
   }
-  try { process.chdir(spec.cwd); } catch {
-    console.error(`0v5rvi5w: cannot open ${spec.cwd}`);
-    process.exit(1);
-  }
-  if (spec.configDir === null) delete process.env.CLAUDE_CONFIG_DIR;
-  else process.env.CLAUDE_CONFIG_DIR = spec.configDir;
-  wrapClaude(spec.args);
+  wrapClaude(entered.args);
 }
 
 function wrapClaude(args: string[] = process.argv.slice(3)): void {

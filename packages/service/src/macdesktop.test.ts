@@ -134,5 +134,9 @@ test('the scripts are fixed text that reads its values from argv', () => {
   for (const s of [LAUNCH_SCRIPT, JUMP_SCRIPT, PICK_SCRIPT]) expect(s).toMatch(/^on run argv\n[\s\S]*\nend run$/);
   expect(LAUNCH_SCRIPT).toContain('do script (item 1 of argv)');
   expect(JUMP_SCRIPT).toContain('set selected of');
+  // Un-minimising reorders the windows, so the window must be held by id, never by its position in the list.
+  expect(JUMP_SCRIPT).toContain('set wid to id of w');
+  expect(JUMP_SCRIPT).not.toMatch(/set (miniaturized|frontmost) of w /);
+  expect(JUMP_SCRIPT).not.toMatch(/set selected of t /);
   expect(PICK_SCRIPT).toContain('default location (POSIX file (item 1 of argv))');
 });
