@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { resolveTmux } from './tmuxpath.js';
+import { resolveClaude, resolveTmux } from './tmuxpath.js';
 
 let root: string, bin: string, pinned: string;
 const exe = (p: string): string => { writeFileSync(p, '#!/bin/sh\n'); chmodSync(p, 0o755); return p; };
@@ -43,4 +43,12 @@ test('picks up a tmux created after the first call', () => {
   expect(resolveTmux(env)).toBeUndefined();
   const p = exe(join(bin, 'tmux'));
   expect(resolveTmux(env)).toBe(p);
+});
+
+test('claude: OVERVIEW_CLAUDE_FOUND wins while that file exists, else the PATH, else nothing', () => {
+  const onPath = exe(join(bin, 'claude'));
+  const recorded = exe(join(pinned, 'claude'));
+  expect(resolveClaude({ OVERVIEW_CLAUDE_FOUND: recorded, PATH: bin })).toBe(recorded);
+  expect(resolveClaude({ OVERVIEW_CLAUDE_FOUND: join(pinned, 'gone'), PATH: bin })).toBe(onPath);
+  expect(resolveClaude({ PATH: join(root, 'nope') })).toBeUndefined();
 });

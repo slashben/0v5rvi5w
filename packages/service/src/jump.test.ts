@@ -67,10 +67,10 @@ describe('jump', () => {
     expect(await jump('k')).toEqual({ ok: true });
     expect(log).toEqual(['show', 'list', 'activate 5']);
   });
-  it('empty workspace name is window not found', async () => {
+  it('a VS Code window with no folder open says so', async () => {
     const { jump } = setup({ hasWindow: true, show: { ok: true, workspaceName: '' },
       wins: [{ id: 5, wmClass: VS, title: ' - Visual Studio Code' }] });
-    expect(await jump('k')).toEqual({ ok: false, reason: 'window not found' });
+    expect(await jump('k')).toEqual({ ok: false, reason: 'this VS Code window has no folder open, so it cannot be found; open a folder in it' });
   });
   it('gnome-terminal path raises without calling show', async () => {
     const { jump, log } = setup({ chain: [20], comms: { 20: 'gnome-terminal-' },

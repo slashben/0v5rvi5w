@@ -8,7 +8,7 @@ import { addHooks } from './install/settings.js';
 import type { Layout } from './locate.js';
 import { MIN_NODE_MAJOR, MIN_TMUX } from './minimums.js';
 import { resolveTmux } from './tmuxpath.js';
-import { findOnPath } from './wrap.js';
+import { findOnPath, resolveClaude } from './wrap.js';
 
 /** One line of `doctor` and `install` output. `path` is where a program was found. */
 export interface Check { id: string; status: 'ok' | 'warn' | 'fail'; text: string; fix?: string; path?: string }
@@ -68,15 +68,41 @@ export function checkProgram(id: Program, probe: Probe): Check {
     : { id, status: MISSING[id].required ? 'fail' : 'warn', text: `${id} not found: ${MISSING[id].why}`, fix: MISSING[id].fix };
 }
 
-export async function checkWindowCalls(probe: Probe): Promise<Check> {
-  let active = false;
-  try { active = /^\s*State:\s*ACTIVE\s*$/m.test((await probe.exec('gnome-extensions', ['info', WINDOW_CALLS])).stdout); } catch { /* not installed */ }
-  return active
-    ? { id: 'window-calls', status: 'ok', text: 'Window Calls extension is active' }
+/** claude as this process would start it: the path `install` recorded for the service, else the PATH. */
+export function checkClaude(probe: Probe): Check {
+  const path = resolveClaude(probe.env);
+  return path
+    ? { id: 'claude', status: 'ok', text: `claude at ${path}`, path }
     : {
-      id: 'window-calls', status: 'warn', text: 'Window Calls extension is not active: jumping to terminal windows will not work',
-      fix: `install and enable the GNOME extension ${WINDOW_CALLS}`,
+      id: 'claude', status: 'warn', text: 'claude not found: "New session" and "Resume…" cannot start Claude Code',
+      fix: 'install Claude Code (https://code.claude.com/docs/en/setup), then run 0v5rvi5w install',
     };
+}
+
+export async function checkWindowCalls(probe: Probe): Promise<Check> {
+  let state: 'active' | 'inactive' | 'error' | 'missing' | 'unknown';
+  try {
+    const info = (await probe.exec('gnome-extensions', ['info', WINDOW_CALLS])).stdout;
+    state = /^\s*State:\s*ACTIVE\s*$/m.test(info) ? 'active' : /^\s*State:\s*ERROR\s*$/m.test(info) ? 'error' : 'inactive';
+  } catch {
+    // Not installed, or GNOME cannot be asked from here (no desktop session, as over ssh). Only the first
+    // may be answered with "install it": installing on top of an installed extension leaves it in ERROR.
+    try { state = (await probe.exec('gnome-extensions', ['list'])).stdout.split('\n').includes(WINDOW_CALLS) ? 'inactive' : 'missing'; }
+    catch { state = 'unknown'; }
+  }
+  const warn = (text: string, effect: string, fix: string): Check => ({ id: 'window-calls', status: 'warn', text: `${text}: jumping to windows ${effect}`, fix });
+  switch (state) {
+    case 'active': return { id: 'window-calls', status: 'ok', text: 'Window Calls extension is active' };
+    // GNOME Shell's own install call: it shows a dialog, and the extension is active right after, with no
+    // log-out. Asked of the shell itself: the org.gnome.Shell.Extensions helper in front of it exits
+    // before answering, and a second install on top of the first leaves the extension in ERROR.
+    case 'missing': return warn('Window Calls extension is not installed', 'will not work',
+      `run \`gdbus call --session --timeout 120 --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Extensions.InstallRemoteExtension ${WINDOW_CALLS}\` once and choose Install in the dialog that GNOME shows`);
+    case 'error': return warn('Window Calls extension failed to start', 'will not work', 'log out and back in');
+    case 'unknown': return warn('could not ask GNOME about the Window Calls extension', 'may not work', 'run 0v5rvi5w doctor in a terminal on the GNOME desktop');
+    default: return warn('Window Calls extension is not active', 'will not work',
+      `run \`gnome-extensions enable ${WINDOW_CALLS}\`. If it is still not active, log out and back in`);
+  }
 }
 
 /** One line per config folder that exists. Ok exactly when `install` would leave the settings file as it is. */
@@ -129,7 +155,7 @@ export function checkCommand(layout: Layout, env: NodeJS.ProcessEnv): Check | un
 
 /** The checks whose answer depends on the environment the service runs in. */
 export async function serviceChecks(probe: Probe): Promise<Check[]> {
-  return [await checkTmux(probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe)];
+  return [await checkTmux(probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe), checkClaude(probe)];
 }
 
 const LABEL = { ok: 'ok', warn: 'warn', fail: 'FAIL' } as const;

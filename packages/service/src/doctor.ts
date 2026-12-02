@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { dirname } from 'node:path';
 import {
-  checkCommand, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, type Check, type Health, type Probe,
+  checkClaude, checkCommand, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, type Check, type Health, type Probe,
 } from './checks.js';
 import type { Config } from './config.js';
 import type { Layout } from './locate.js';
@@ -62,6 +62,14 @@ function compare(shell: Check[], h: Health, layout: Layout): Check[] {
       });
     }
   }
+  // Claude Code lives in ~/.local/bin, which the service's own PATH lacks after a restart: install records where it is.
+  const claude = mine('claude'), sClaude = theirs('claude');
+  if (claude?.status === 'ok' && sClaude && sClaude.status !== 'ok') {
+    out.push({
+      id: 'service-claude', status: 'fail',
+      text: 'claude: the service cannot find it (it looks at the path install recorded, then its own PATH)', fix: '0v5rvi5w install',
+    });
+  }
   return out;
 }
 
@@ -73,7 +81,7 @@ export async function collectChecks(deps: DoctorDeps, opts: { skipInstalled?: bo
   const { probe, config, layout, home } = deps;
   const checks: Check[] = [
     checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), await checkWindowCalls(probe),
-    checkProgram('code', probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe),
+    checkProgram('code', probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe), checkClaude(probe),
   ];
   if (!opts.skipInstalled) checks.push(...checkHooks(config, home), checkHookScripts(config.port, home, layout.assetsDir));
   const command = checkCommand(layout, probe.env);

@@ -2,7 +2,7 @@ import { spawn as nodeSpawn } from 'node:child_process';
 import * as os from 'node:os';
 import { join } from 'node:path';
 import { linuxExeOf } from './procinfo.js';
-import { findOnPath } from './wrap.js';
+import { findOnPath, resolveClaude } from './wrap.js';
 
 export interface SlashCommand { name: string; description: string; argumentHint: string; builtin: boolean }
 export interface CommandList { commands: SlashCommand[]; available: boolean }
@@ -109,7 +109,7 @@ export function claudePathFor(
   pid: number, pathEnv: string | undefined = process.env.PATH, exeOf: (pid: number) => string | undefined = linuxExeOf,
 ): string {
   if (process.env.OVERVIEW_CLAUDE) return process.env.OVERVIEW_CLAUDE;
-  return exeOf(pid) ?? findOnPath('claude', pathEnv) ?? 'claude';
+  return exeOf(pid) ?? resolveClaude({ ...process.env, PATH: pathEnv }) ?? 'claude';
 }
 
 export type Lookup = (claudePath: string, cwd: string, configDir: string) => Promise<SlashCommand[]>;

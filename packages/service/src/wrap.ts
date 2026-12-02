@@ -48,7 +48,7 @@ export function planWrap(
   claudeArgs: string[], env: NodeJS.ProcessEnv, cwd: string, tmuxPath: string | undefined, pid: number,
   tty: { stdinTTY: boolean; stdoutTTY: boolean } = { stdinTTY: true, stdoutTTY: true },
 ): WrapPlan {
-  const claude = findOnPath('claude', env.PATH ?? '') ?? 'claude';
+  const claude = resolveClaude(env) ?? 'claude';
   if (!tmuxPath || env.TMUX || !shouldWrap(claudeArgs, tty)) return { run: { cmd: claude, args: claudeArgs } };
   const name = `0v5-${pid}`;
   const pairs = Object.entries(env)
@@ -70,6 +70,25 @@ export function planWrap(
     ] },
     run: { cmd: tmuxPath, args: ['attach-session', '-t', name] },
   };
+}
+
+export function isExecutableFile(path: string): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch { return false; }
+}
+
+/**
+ * The claude to start. `OVERVIEW_CLAUDE_FOUND` (written into the unit by `install`) wins while that file exists:
+ * systemd starts the service before the desktop session adds ~/.local/bin, where Claude Code's installer puts
+ * it, to the PATH. Otherwise the first claude on PATH.
+ */
+export function resolveClaude(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const found = env.OVERVIEW_CLAUDE_FOUND;
+  if (found && isExecutableFile(found)) return found;
+  return findOnPath('claude', env.PATH ?? '');
 }
 
 export function findOnPath(name: string, pathEnv: string | undefined = process.env.PATH): string | undefined {

@@ -148,7 +148,10 @@ test('panes: parses list output; missing tmux gives an empty map', async () => {
 });
 
 const hasTmux = (() => { try { execFileSync('tmux', ['-V'], { stdio: 'ignore' }); return true; } catch { return false; } })();
-const sock = `ovtest-${Math.random().toString(36).slice(2)}`;
+// A socket of its own for every test: `kill-server` returns before the server is gone, and a new
+// server started on the same socket in that moment fails with "server exited unexpectedly".
+let sock: string;
+beforeEach(() => { sock = `ovtest-${Math.random().toString(36).slice(2)}`; });
 let tdir: string;
 afterEach(() => {
   try { execFileSync('tmux', ['-L', sock, 'kill-server'], { stdio: 'ignore' }); } catch { /* not started */ }
