@@ -1,4 +1,7 @@
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { MAX_SNAPSHOT_AGE_MS, parsePsLine, PsTable, realPsRunners, type PsRunners } from './psinfo.js';
 
@@ -164,3 +167,19 @@ test.skipIf(process.platform !== 'darwin')('the real ps gives this process a UTC
     expect(table.comm(child.pid!)).toBe('sleep');
   } finally { child.kill(); }
 });
+
+// A stand-in for a ps that hangs and ignores the polite signal, as a stuck process can.
+test('a ps that hangs and ignores SIGTERM is cut off at the timeout, in both runners', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ps-hang-'));
+  const fake = join(dir, 'ps');
+  writeFileSync(fake, "#!/bin/sh\ntrap '' TERM\nwhile :; do :; done\n", { mode: 0o755 });
+  try {
+    const runners = realPsRunners({ ps: fake, snapshotTimeoutMs: 300, lookupTimeoutMs: 300 });
+    let t = Date.now();
+    await expect(runners.all()).rejects.toThrow();
+    expect(Date.now() - t).toBeLessThan(2000);
+    t = Date.now();
+    expect(runners.one(1)).toBeUndefined();
+    expect(Date.now() - t).toBeLessThan(2000);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 4000);

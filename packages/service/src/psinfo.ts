@@ -37,17 +37,24 @@ export interface PsRunners {
 }
 
 /** Runs the real ps. UTC and the C locale, so start times read as the registry writes them. */
-export function realPsRunners(): PsRunners {
+export function realPsRunners(opts: { ps?: string; snapshotTimeoutMs?: number; lookupTimeoutMs?: number } = {}): PsRunners {
+  const ps = opts.ps ?? PS;
   const env = { ...process.env, TZ: 'UTC', LC_ALL: 'C' };
   return {
+    // SIGKILL, and a deadline of our own: a stuck ps can ignore SIGTERM, and execFile reports only once the
+    // child has gone. Without both, a hang would stop the service's tick for as long as it lasts.
     all: () => new Promise((resolve, reject) => {
-      execFile(PS, ['-axo', PS_COLUMNS], { env, timeout: SNAPSHOT_TIMEOUT_MS, maxBuffer: MAX_PS_OUTPUT },
-        (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
+      const timeout = opts.snapshotTimeoutMs ?? SNAPSHOT_TIMEOUT_MS;
+      const child = execFile(ps, ['-axo', PS_COLUMNS], { env, timeout, killSignal: 'SIGKILL', maxBuffer: MAX_PS_OUTPUT },
+        (err, stdout) => { clearTimeout(deadline); if (err) reject(err); else resolve(String(stdout)); });
+      const deadline = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('ps timed out')); }, timeout + 100);
     }),
     one: pid => {
       try {
-        return execFileSync(PS, ['-o', PS_COLUMNS, '-p', String(pid)],
-          { env, timeout: LOOKUP_TIMEOUT_MS, maxBuffer: MAX_PS_OUTPUT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+        return execFileSync(ps, ['-o', PS_COLUMNS, '-p', String(pid)], {
+          env, timeout: opts.lookupTimeoutMs ?? LOOKUP_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: MAX_PS_OUTPUT,
+          encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+        });
       } catch { return undefined; }
     },
     now: Date.now,
