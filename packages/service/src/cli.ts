@@ -22,6 +22,7 @@ import { Connector } from './connect.js';
 import { WindowCallsRaiser } from './raiser.js';
 import { procStartOf, scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
+import { realProbe, serviceChecks } from './checks.js';
 import { ColorMap } from './colors.js';
 import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
@@ -109,6 +110,7 @@ async function serve(): Promise<void> {
     }),
     workspaces: new Workspaces(new Git(realGitRun(findOnPath('git') ?? 'git'))),
     launcher,
+    health: async () => ({ version: layout.version, node: process.versions.node, checks: await serviceChecks(realProbe()) }),
     resume: {
       list: () => history.list(running()),
       resume: body => launcher.resume(body, id => history.find(id, running())),

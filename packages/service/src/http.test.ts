@@ -1046,3 +1046,37 @@ describe('workspace routes', () => {
     expect(asked).toEqual(['src/a.ts']);
   });
 });
+
+describe('health route', () => {
+  let asked: number;
+  const health = { version: '0.1.0', node: '20.11.0', checks: [{ id: 'tmux', status: 'ok' as const, text: 'tmux 3.4 at /usr/bin/tmux', path: '/usr/bin/tmux' }] };
+  async function startHealth(withHealth = true) {
+    asked = 0;
+    entries = [entry()];
+    store = new Store({ scan: () => entries, seen: new SeenFile(join(dir, 'seen.json')), now: () => 100_000, tail: () => [] });
+    store.refresh();
+    server = createServer({
+      store, config: { configDirs: [], port: 0, stateDir: dir },
+      ...(withHealth ? { health: async () => { asked++; return health; } } : {}),
+    });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    port = (server.address() as AddressInfo).port;
+  }
+  test('GET /api/health returns the health object as JSON', async () => {
+    await startHealth();
+    const r = await fetch(`http://127.0.0.1:${port}/api/health`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toContain('application/json');
+    expect(await r.json()).toEqual(health);
+  });
+  test('GET /api/health is 404 without a health dep', async () => {
+    await startHealth(false);
+    expect((await fetch(`http://127.0.0.1:${port}/api/health`)).status).toBe(404);
+  });
+  test('health is computed on each request', async () => {
+    await startHealth();
+    await fetch(`http://127.0.0.1:${port}/api/health`);
+    await fetch(`http://127.0.0.1:${port}/api/health`);
+    expect(asked).toBe(2);
+  });
+});
