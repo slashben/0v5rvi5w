@@ -83,6 +83,15 @@ describe('checkProgram', () => {
     const p = exe('zenity');
     expect(checkProgram('zenity', probe())).toEqual({ id: 'zenity', status: 'ok', text: `zenity at ${p}`, path: p });
   });
+  it('a missing curl is a fail: the hook scripts post with it', () => {
+    expect(checkProgram('curl', probe())).toEqual({
+      id: 'curl', status: 'fail',
+      text: 'curl not found: the hooks cannot reach the service, so sessions update late and requests cannot be answered from the panel',
+      fix: 'sudo apt install curl',
+    });
+    const p = exe('curl');
+    expect(checkProgram('curl', probe())).toEqual({ id: 'curl', status: 'ok', text: `curl at ${p}`, path: p });
+  });
   it('warns with what stops working and the fix', () => {
     expect(checkProgram('code', probe())).toEqual({
       id: 'code', status: 'warn', text: 'code not found: the VS Code extension cannot be installed',

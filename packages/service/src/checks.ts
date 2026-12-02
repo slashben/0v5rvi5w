@@ -48,17 +48,23 @@ export async function checkTmux(probe: Probe): Promise<Check> {
   return { id: 'tmux', status: 'ok', text: `tmux ${version} at ${path}`, path };
 }
 
-const MISSING: Record<'code' | 'gnome-terminal' | 'zenity', { why: string; fix: string }> = {
+type Program = 'curl' | 'code' | 'gnome-terminal' | 'zenity';
+const MISSING: Record<Program, { why: string; fix: string; required?: true }> = {
+  // hook.sh and ask.sh post to the service with curl; stock Ubuntu desktop does not ship it
+  curl: {
+    why: 'the hooks cannot reach the service, so sessions update late and requests cannot be answered from the panel',
+    fix: 'sudo apt install curl', required: true,
+  },
   code: { why: 'the VS Code extension cannot be installed', fix: 'install VS Code and make sure "code" is on the PATH' },
   'gnome-terminal': { why: '"New session" and "Resume…" cannot open a terminal', fix: 'sudo apt install gnome-terminal' },
   zenity: { why: '"New session" cannot ask for a folder', fix: 'sudo apt install zenity' },
 };
 
-export function checkProgram(id: 'code' | 'gnome-terminal' | 'zenity', probe: Probe): Check {
+export function checkProgram(id: Program, probe: Probe): Check {
   const path = findOnPath(id, probe.env.PATH ?? '');
   return path
     ? { id, status: 'ok', text: `${id} at ${path}`, path }
-    : { id, status: 'warn', text: `${id} not found: ${MISSING[id].why}`, fix: MISSING[id].fix };
+    : { id, status: MISSING[id].required ? 'fail' : 'warn', text: `${id} not found: ${MISSING[id].why}`, fix: MISSING[id].fix };
 }
 
 export async function checkWindowCalls(probe: Probe): Promise<Check> {

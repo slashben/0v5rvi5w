@@ -64,7 +64,7 @@ function compare(shell: Check[], h: Health, layout: Layout): Check[] {
 export async function collectChecks(deps: DoctorDeps, opts: { skipInstalled?: boolean; serviceWaitMs?: number } = {}): Promise<Check[]> {
   const { probe, config, layout, home } = deps;
   const checks: Check[] = [
-    checkNode(probe.nodeVersion), await checkTmux(probe), await checkWindowCalls(probe),
+    checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), await checkWindowCalls(probe),
     checkProgram('code', probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe),
   ];
   if (!opts.skipInstalled) checks.push(...checkHooks(config, home));

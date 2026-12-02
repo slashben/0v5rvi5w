@@ -228,3 +228,16 @@ test('panes: refresh resolves tmux each time', async () => {
   await panes.refresh();
   expect(used).toEqual(['/a/tmux', '/b/tmux']);
 });
+
+test.skipIf(!hasTmux)('real tmux: interrupt delivers Escape to the pane', async () => {
+  tdir = mkdtempSync(join(tmpdir(), 'tmux-'));
+  const out = join(tdir, 'out.bin');
+  // raw mode, so the byte reaches the file without waiting for a newline
+  execFileSync('tmux', ['-L', sock, 'new-session', '-d', '-s', 't', `stty raw -echo; cat > ${out}`]);
+  const bound: Run = (cmd, args, input) => execRun(cmd, ['-L', sock, ...args], input);
+  const pane = execFileSync('tmux', ['-L', sock, 'list-panes', '-a', '-F', '#{pane_id}']).toString().trim();
+  await new Promise(r => setTimeout(r, 300));
+  expect(await tmuxTypist('tmux', pane, bound).interrupt()).toEqual({ ok: true });
+  await new Promise(r => setTimeout(r, 400));
+  expect([...readFileSync(out)]).toEqual([0x1b]);
+});

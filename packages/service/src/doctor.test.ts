@@ -30,7 +30,7 @@ const health = (over: Partial<Health> = {}): Health => ({
 const deps = (h: HealthResult | (() => Promise<HealthResult>) = health(), over: Partial<DoctorDeps> = {}): DoctorDeps => ({
   config, layout, home, probe: probe(), fetchHealth: typeof h === 'function' ? h : async () => h, ...over,
 });
-const allPrograms = (): void => { for (const n of ['tmux', 'code', 'gnome-terminal', 'zenity']) exe(n); };
+const allPrograms = (): void => { for (const n of ['curl', 'tmux', 'code', 'gnome-terminal', 'zenity']) exe(n); };
 const missing = (id: string): Check => ({ id, status: 'warn', text: `${id} not found` });
 
 beforeEach(() => {
@@ -50,6 +50,7 @@ describe('runDoctor', () => {
     expect(r.exitCode).toBe(0);
     expect(r.lines).toEqual([
       'ok    Node 22.1.0 (needs 20 or newer)'.replace('20', String((await import('./minimums.js')).MIN_NODE_MAJOR)),
+      `ok    curl at ${join(bin, 'curl')}`,
       `ok    tmux 3.4 at ${join(bin, 'tmux')}`,
       'ok    Window Calls extension is active',
       `ok    code at ${join(bin, 'code')}`,
@@ -60,7 +61,7 @@ describe('runDoctor', () => {
     ]);
   });
   it('a missing optional program is a warn and still exits 0, with no comparison line', async () => {
-    for (const n of ['code', 'gnome-terminal', 'zenity']) exe(n);
+    for (const n of ['curl', 'code', 'gnome-terminal', 'zenity']) exe(n);
     const r = await runDoctor(deps(health({ checks: [missing('tmux'), okCheck('gnome-terminal', join(bin, 'gnome-terminal')), okCheck('zenity', join(bin, 'zenity'))] })));
     expect(r.exitCode).toBe(0);
     expect(r.lines.filter(l => l.includes('tmux'))).toEqual([
@@ -114,7 +115,14 @@ describe('runDoctor', () => {
     allPrograms();
     const r = await runDoctor(deps(health({ checks: [] })));
     expect(r.exitCode).toBe(0);
-    expect(r.lines).toHaveLength(8);
+    expect(r.lines).toHaveLength(9);
+  });
+
+  it('a missing curl is a fail and exits 1', async () => {
+    for (const n of ['tmux', 'code', 'gnome-terminal', 'zenity']) exe(n);
+    const r = await runDoctor(deps());
+    expect(r.exitCode).toBe(1);
+    expect(r.lines[1]).toMatch(/^FAIL  curl not found: .*Fix: sudo apt install curl$/);
   });
 });
 
@@ -123,7 +131,7 @@ describe('collectChecks', () => {
     allPrograms();
     let asked = 0;
     const out = await collectChecks(deps(async () => { asked++; return health(); }), { skipInstalled: true });
-    expect(out.map(c => c.id)).toEqual(['node', 'tmux', 'window-calls', 'code', 'gnome-terminal', 'zenity']);
+    expect(out.map(c => c.id)).toEqual(['node', 'curl', 'tmux', 'window-calls', 'code', 'gnome-terminal', 'zenity']);
     expect(asked).toBe(0);
   });
   it('retries a down service until serviceWaitMs', async () => {
