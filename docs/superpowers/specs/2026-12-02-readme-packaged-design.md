@@ -193,7 +193,7 @@ A script under `scripts/demo/`, run by hand, that:
   when it fails halfway.
 
 Invented names only: folders, session names, prompts, transcript text,
-model names as the real UI shows them. Paths must not show `/home/ben` or a
+model names as the real UI shows them. Paths must not show the real home folder or a
 temporary folder path.
 
 ### Checking the demo

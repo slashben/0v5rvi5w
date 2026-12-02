@@ -15,7 +15,7 @@
 - Ben's install is not started, restarted, upgraded or written to. Port 4777 is his. The demo uses port 4787 and refuses to start if that port is taken.
 - The demo sets `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `TMUX_TMPDIR` to folders under one temporary directory, unsets `TMUX`, and sets `OVERVIEW_CLAUDE` to a stub. No path outside that directory is written except `docs/images/demo.gif`.
 - No change to product behaviour (`packages/*/src`). A bug found on the way is filed, not fixed.
-- Invented names only in the GIF. Nothing in a frame may show `ben`, `/home/`, `/tmp/`, a real workspace or a real session name.
+- Invented names only in the GIF. Nothing in a frame may show the real user name, `/home/<that user>`, `/tmp/`, a real workspace or a real session name.
 - README wording: plain, direct English, short sentences, no em dashes.
 - macOS wording, as Ben gave it: support is partial and full support is coming (#16).
 - Stated minimums: Node 18, tmux 3.2. Install URL: `https://github.com/slashben/0v5rvi5w/releases/download/v0.1.0/0v5rvi5w-0.1.0.tgz`.
@@ -296,6 +296,6 @@ git commit -m "docs: README for the packaged install, with an animated demo (#22
 
 ### Task 6: Scan and hand over
 
-- [ ] **Step 1:** `git diff origin/main...HEAD` scanned for the work address, `/home/ben`, real workspace and session names; read every match. Extract the GIF's frames once more from the committed file and read them.
+- [ ] **Step 1:** `git diff origin/main...HEAD` scanned for the work address, the real home folder, real workspace and session names; read every match. Extract the GIF's frames once more from the committed file and read them.
 - [ ] **Step 2:** Final whole-branch review by a fresh reviewer, as the execution skill says; fix Important findings in one pass.
 - [ ] **Step 3:** Use superpowers:finishing-a-development-branch. Pushing and opening the pull request need Ben's go-ahead.
