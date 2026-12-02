@@ -11,13 +11,16 @@ answer a session's permission requests and questions, send it a prompt, or inter
 ## What works
 
 - **Linux with GNOME on Wayland.** Tested on Ubuntu 24.04 (GNOME 46) with Claude Code 2.1.334.
-- **macOS support is partial.** Sessions are shown on the board, but there is no installer yet.
-  Full support is coming ([#16](https://github.com/slashben/0v5rvi5w/issues/16)).
+- **macOS support is partial.** The board, the panel, `install`, `uninstall` and `doctor` are built
+  for it. Jump, "New session" and "Resume…" are not available yet. Full support is coming
+  ([#16](https://github.com/slashben/0v5rvi5w/issues/16)); see [macOS](#macos).
 - Other desktops and X11 are not supported.
 - It reads Claude Code's session registry, an internal file format that may change between
   Claude Code versions.
 
 ## Requirements
+
+On Linux (for macOS see [macOS](#macos)):
 
 Required:
 
@@ -131,6 +134,29 @@ What is left afterwards:
 - `~/.local/state/0v5rvi5w/` (workspace colours, seen marks, the event log). `uninstall` prints the
   command that deletes it.
 - `~/.vscode/extensions/0v5rvi5w.0v5rvi5w-<version>`, until VS Code is next started.
+
+## macOS
+
+macOS support is in progress (issue #16). The board, transcripts, `install`, `uninstall` and `doctor` are built for it; answering
+requests and sending prompts from the panel use the same code as on Linux. Not available yet: jump,
+"New session", "Resume…" and the folder picker. `doctor` prints one warning line for these.
+
+`install` and `uninstall` are the same commands. On macOS they differ from what [Install](#install) and [Uninstall](#uninstall) describe in this way:
+
+- The service is a launchd agent, `~/Library/LaunchAgents/io.github.slashben.0v5rvi5w.plist`, which
+  starts at login and restarts after a crash. Running `install` again restarts it. There is no
+  systemd unit and no Window Calls check.
+- The service's output goes to `~/Library/Logs/0v5rvi5w.log`. The file is not rotated.
+- launchd gives an agent a short PATH, so the agent gets a fixed one:
+  `~/.local/bin`, `/opt/homebrew/bin`, `/opt/homebrew/sbin`, `/usr/local/bin`, `/opt/local/bin` and
+  the system folders. `tmux`, `claude` and `git` are found there; a program in another folder is not.
+  The `tmux` and `claude` found at install are also recorded for the service, as on Linux.
+- If `code` is not on your PATH, the copy inside `Visual Studio Code.app` (in `/Applications` or
+  `~/Applications`) is used to install the extension.
+- Get tmux with `brew install tmux`.
+
+Stop a `serve` you started by hand before running `install`: the agent cannot start while the port is
+taken.
 
 ## Using it
 
@@ -308,6 +334,8 @@ terminals and selects one on request, then Window Calls raises the window over D
   fix for each problem.
 - Service: `systemctl --user status 0v5rvi5w`, `journalctl --user -u 0v5rvi5w`. "port ... already in use"
   means another instance is running.
+- Service on macOS: `launchctl print gui/$(id -u)/io.github.slashben.0v5rvi5w` shows whether the agent is
+  loaded and its last exit status; its output is in `~/Library/Logs/0v5rvi5w.log`.
 - "VS Code extension not connected": the session runs under VS Code but its window has not
   registered. Check the extension is installed and enabled, reload the window, and check the port setting.
 - "window not found": no window title matched the workspace folder. Titles must contain the folder

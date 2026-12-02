@@ -32,7 +32,7 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
     return (
       <div class="promptbox">
         <div class="dim">
-          tmux is not installed, so this session cannot be typed into from here. Install it (<code>sudo apt install tmux</code>) and start the session again.
+          tmux is not installed, so this session cannot be typed into from here. Install it (<code>{view.controlFix ?? 'sudo apt install tmux'}</code>) and start the session again.
         </div>
       </div>
     );

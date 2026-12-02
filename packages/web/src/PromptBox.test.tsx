@@ -139,6 +139,12 @@ describe('PromptBox', () => {
     expect(container.querySelector('code')!.textContent).toBe('sudo apt install tmux');
     expect(screen.queryByRole('textbox')).toBeNull();
   });
+  it('names the fix the service sent for its platform, as text', () => {
+    const { container } = render(<PromptBox view={{ ...view, control: 'none', controlHint: 'tmux-missing', controlFix: 'brew install <b>tmux</b>' }} />);
+    expect(container.querySelector('code')!.textContent).toBe('brew install <b>tmux</b>');
+    expect(container.querySelector('b')).toBeNull();
+    expect(container.textContent).not.toContain('apt');
+  });
   it('shows no tmux message when control is none without the hint, or when control is tmux', () => {
     const none = render(<PromptBox view={{ ...view, control: 'none' }} />);
     expect(none.container.textContent).not.toContain('tmux is not installed');

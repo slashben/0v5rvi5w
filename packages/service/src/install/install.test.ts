@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Config } from '../config.js';
 import { locate, type Layout } from '../locate.js';
 import { formatCheck, type Check } from '../checks.js';
-import { findNode, install, uninstall, type Exec, type InstallOpts } from './install.js';
+import { findNode, install as installOn, uninstall as uninstallOn, type Exec, type InstallOpts } from './install.js';
+
+// Everything outside the "macOS" block tests the systemd path, whatever machine the suite runs on.
+const install = (c: Config, opts: InstallOpts = {}): Promise<string[]> => installOn(c, { platform: 'linux', ...opts });
+const uninstall = (c: Config, opts: InstallOpts = {}): Promise<string[]> => uninstallOn(c, { platform: 'linux', ...opts });
 
 let root: string, home: string, cfgA: string, cfgB: string, vsix: string, config: Config;
 let calls: string[];
@@ -353,5 +357,69 @@ describe('uninstall and the backup', () => {
     const two = { ...config, configDirs: [cfgB] };
     await inst(two, { home, exec, vsixPath: vsix, tmuxPath: null });
     expect(await uninstall(two, { home, exec })).toContain(`remove hooks from ${join(cfgB, 'settings.json')} (backup kept at settings.json.0v5rvi5w-bak)`);
+  });
+});
+
+describe('macOS', () => {
+  const LABEL = 'io.github.slashben.0v5rvi5w';
+  const mac = (over: InstallOpts = {}): InstallOpts => ({
+    platform: 'darwin', uid: 777, home, vsixPath: vsix, tmuxPath: '/opt/homebrew/bin/tmux', claudePath: null, nodePath: '/opt/homebrew/bin/node',
+    codePath: '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code', sleep: async () => {},
+    // nothing is loaded: print fails
+    exec: async (cmd, args) => { calls.push([cmd, ...args].join(' ')); if (args[0] === 'print') throw new Error('not loaded'); return { stdout: '' }; },
+    ...over,
+  });
+  const plist = (): string => join(home, 'Library/LaunchAgents', `${LABEL}.plist`);
+
+  it('writes the agent instead of a systemd unit, and installs the extension with the code it was given', async () => {
+    writeFileSync(join(cfgA, 'settings.json'), JSON.stringify({ model: 'x' }));
+    const before = new Set(tree(root));
+    const actions = await installOn({ ...config, configDirs: [cfgA] }, { report: async () => [], ...mac() });
+    expect(tree(root).filter(f => !before.has(f)).sort()).toEqual([
+      join(cfgA, 'settings.json.0v5rvi5w-bak'),
+      plist(),
+      join(home, '.local/share/0v5rvi5w/ask.sh'),
+      join(home, '.local/share/0v5rvi5w/hook.sh'),
+    ].sort());
+    const text = readFileSync(plist(), 'utf8');
+    expect(text).toContain(`<string>/opt/homebrew/bin/node</string><string>${locate().cliJs}</string><string>serve</string>`);
+    expect(text).toContain('<key>OVERVIEW_TMUX</key><string>/opt/homebrew/bin/tmux</string>');
+    expect(calls).toEqual([
+      `/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code --install-extension ${vsix}`,
+      `launchctl bootout gui/777/${LABEL}`, `launchctl print gui/777/${LABEL}`, `launchctl enable gui/777/${LABEL}`,
+      `launchctl bootstrap gui/777 ${plist()}`,
+    ]);
+    expect(actions.some(a => a.includes('systemctl'))).toBe(false);
+    expect(actions).toContain(`run /Applications/Visual Studio Code.app/Contents/Resources/app/bin/code --install-extension ${vsix}`);
+  });
+
+  it('twice gives the same files', async () => {
+    writeFileSync(join(cfgA, 'settings.json'), JSON.stringify({ model: 'x' }));
+    const one = { ...config, configDirs: [cfgA] };
+    await installOn(one, { report: async () => [], ...mac() });
+    const first = tree(root).map(f => [f, readFileSync(f, 'utf8')]);
+    await installOn(one, { report: async () => [], ...mac() });
+    expect(tree(root).map(f => [f, readFileSync(f, 'utf8')])).toEqual(first);
+  });
+
+  it('dry run writes and runs nothing', async () => {
+    const before = tree(root);
+    const actions = await installOn(config, { report: async () => [], ...mac({ dryRun: true }) });
+    expect(tree(root)).toEqual(before);
+    expect(calls).toEqual([]);
+    expect(actions.some(a => a.startsWith('would write') && a.includes(plist()))).toBe(true);
+  });
+
+  it('uninstall stops the agent, removes the plist and uninstalls the extension', async () => {
+    writeFileSync(join(cfgA, 'settings.json'), JSON.stringify({ model: 'x' }));
+    await installOn(config, { report: async () => [], ...mac() });
+    calls = [];
+    await uninstallOn(config, mac());
+    expect(existsSync(plist())).toBe(false);
+    expect(calls).toEqual([
+      `launchctl bootout gui/777/${LABEL}`,
+      '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code --uninstall-extension 0v5rvi5w.0v5rvi5w',
+    ]);
+    expect(JSON.parse(readFileSync(join(cfgA, 'settings.json'), 'utf8'))).toEqual({ model: 'x' });
   });
 });

@@ -230,3 +230,43 @@ describe('realFetchHealth', () => {
     expect(await realFetchHealth(port)()).toBe('down');
   });
 });
+
+describe('macOS', () => {
+  const macDeps = (h: HealthResult = health({ checks: [okCheck('tmux', join(bin, 'tmux')), okCheck('claude', join(bin, 'claude'))] })): DoctorDeps & { ran: string[] } => {
+    const ran: string[] = [];
+    return {
+      ...deps(h), ran, appDirs: [join(root, 'Applications')],
+      probe: { ...probe(), platform: 'darwin', exec: async cmd => { ran.push(cmd); return { stdout: 'tmux 3.4\n' }; } },
+    };
+  };
+  it('lists the macOS checks, with one warning for what is not there yet, and never asks GNOME', async () => {
+    for (const n of ['curl', 'tmux', 'code', 'claude']) exe(n);
+    const d = macDeps();
+    const checks = await collectChecks(d);
+    expect(checks.map(c => c.id)).toEqual(['node', 'curl', 'tmux', 'claude', 'code', 'desktop', `hooks:${cfg}`, 'hook-scripts', 'service']);
+    expect(checks.filter(c => c.status !== 'ok').map(c => c.id)).toEqual(['desktop']);
+    expect(d.ran).toEqual([join(bin, 'tmux')]);
+    expect((await runDoctor(macDeps())).exitCode).toBe(0);
+  });
+  it('finds code inside the app when it is not on the PATH', async () => {
+    for (const n of ['curl', 'tmux']) exe(n);
+    const inApp = exe('code', join(root, 'Applications/Visual Studio Code.app/Contents/Resources/app/bin'));
+    const code = (await collectChecks(macDeps())).find(c => c.id === 'code');
+    expect(code).toMatchObject({ status: 'ok', path: inApp });
+  });
+  it('a service that is down points at the log file', async () => {
+    const r = await runDoctor(macDeps('down'));
+    expect(r.lines).toContain('FAIL  service is not running on port 4999. Fix: 0v5rvi5w install, or see ~/Library/Logs/0v5rvi5w.log');
+  });
+  it('shell finds tmux, service does not: extra FAIL line, as on Linux', async () => {
+    for (const n of ['curl', 'tmux', 'code']) exe(n);
+    const r = await runDoctor(macDeps(health({ checks: [missing('tmux')] })));
+    expect(r.lines).toContain('FAIL  tmux: the service cannot find it (its PATH differs from this shell). Fix: 0v5rvi5w install');
+  });
+  it('shell finds claude, the service does not: the same FAIL line as on Linux', async () => {
+    for (const n of ['curl', 'tmux', 'code', 'claude']) exe(n);
+    const r = await runDoctor(macDeps(health({ checks: [okCheck('tmux', join(bin, 'tmux')), missing('claude')] })));
+    expect(r.exitCode).toBe(1);
+    expect(r.lines).toContain('FAIL  claude: the service cannot find it (it looks at the path install recorded, then its own PATH). Fix: 0v5rvi5w install');
+  });
+});
