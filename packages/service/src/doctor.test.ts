@@ -1,0 +1,190 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Check, Health, Probe } from './checks.js';
+import type { Config } from './config.js';
+import { collectChecks, realFetchHealth, runDoctor, type DoctorDeps, type HealthResult } from './doctor.js';
+import { paths } from './install/plan.js';
+import { addHooks } from './install/settings.js';
+import type { Layout } from './locate.js';
+
+let root: string, bin: string, home: string, cfg: string, config: Config;
+const exe = (name: string, dir = bin): string => {
+  mkdirSync(dir, { recursive: true });
+  const p = join(dir, name); writeFileSync(p, '#!/bin/sh\n'); chmodSync(p, 0o755); return p;
+};
+const layout: Layout = { root: '/repo/packages/service', packaged: false, version: '0.1.0', assetsDir: '', webDir: '', vsixDir: '', cliJs: '' };
+const probe = (): Probe => ({
+  env: { PATH: bin }, nodeVersion: '22.1.0',
+  exec: async cmd => ({ stdout: cmd === 'gnome-extensions' ? '  State: ACTIVE\n' : 'tmux 3.4\n' }),
+});
+const okCheck = (id: string, path?: string): Check => ({ id, status: 'ok', text: `${id} ok`, ...(path ? { path } : {}) });
+const health = (over: Partial<Health> = {}): Health => ({
+  version: '0.1.0', node: '22.1.0',
+  checks: [okCheck('tmux', join(bin, 'tmux')), okCheck('gnome-terminal', join(bin, 'gnome-terminal')), okCheck('zenity', join(bin, 'zenity'))],
+  ...over,
+});
+const deps = (h: HealthResult | (() => Promise<HealthResult>) = health(), over: Partial<DoctorDeps> = {}): DoctorDeps => ({
+  config, layout, home, probe: probe(), fetchHealth: typeof h === 'function' ? h : async () => h, ...over,
+});
+const allPrograms = (): void => { for (const n of ['tmux', 'code', 'gnome-terminal', 'zenity']) exe(n); };
+const missing = (id: string): Check => ({ id, status: 'warn', text: `${id} not found` });
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'doctor-'));
+  bin = join(root, 'bin'); home = join(root, 'home'); cfg = join(home, '.claude');
+  mkdirSync(bin); mkdirSync(cfg, { recursive: true });
+  const p = paths(home);
+  writeFileSync(join(cfg, 'settings.json'), JSON.stringify(addHooks({}, p.hook, p.ask)));
+  config = { configDirs: [cfg], port: 4999, stateDir: join(home, 'state') };
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe('runDoctor', () => {
+  it('all good prints one ok line per check, in order, and exits 0', async () => {
+    allPrograms();
+    const r = await runDoctor(deps());
+    expect(r.exitCode).toBe(0);
+    expect(r.lines).toEqual([
+      'ok    Node 22.1.0 (needs 20 or newer)'.replace('20', String((await import('./minimums.js')).MIN_NODE_MAJOR)),
+      `ok    tmux 3.4 at ${join(bin, 'tmux')}`,
+      'ok    Window Calls extension is active',
+      `ok    code at ${join(bin, 'code')}`,
+      `ok    gnome-terminal at ${join(bin, 'gnome-terminal')}`,
+      `ok    zenity at ${join(bin, 'zenity')}`,
+      'ok    hooks in ~/.claude',
+      'ok    service is running on port 4999',
+    ]);
+  });
+  it('a missing optional program is a warn and still exits 0, with no comparison line', async () => {
+    for (const n of ['code', 'gnome-terminal', 'zenity']) exe(n);
+    const r = await runDoctor(deps(health({ checks: [missing('tmux'), okCheck('gnome-terminal', join(bin, 'gnome-terminal')), okCheck('zenity', join(bin, 'zenity'))] })));
+    expect(r.exitCode).toBe(0);
+    expect(r.lines.filter(l => l.includes('tmux'))).toEqual([
+      'warn  tmux not found: sessions in a plain terminal get no prompt box. Fix: sudo apt install tmux',
+    ]);
+  });
+  it('service down is a fail and exits 1', async () => {
+    allPrograms();
+    const r = await runDoctor(deps('down'));
+    expect(r.exitCode).toBe(1);
+    expect(r.lines.at(-1)).toBe('FAIL  service is not running on port 4999. Fix: 0v5rvi5w install, or see: systemctl --user status 0v5rvi5w');
+  });
+  it('an older service without /api/health is a fail', async () => {
+    allPrograms();
+    const r = await runDoctor(deps('no-health'));
+    expect(r.exitCode).toBe(1);
+    expect(r.lines.at(-1)).toBe('FAIL  the running service is older than this command. Fix: 0v5rvi5w install');
+  });
+  it('something else on the port is a fail', async () => {
+    allPrograms();
+    const r = await runDoctor(deps('bad-answer'));
+    expect(r.exitCode).toBe(1);
+    expect(r.lines.at(-1)).toContain('FAIL  something else is answering on port 4999');
+  });
+  it('shell finds tmux, service does not: extra FAIL line', async () => {
+    allPrograms();
+    const r = await runDoctor(deps(health({ checks: [missing('tmux'), okCheck('gnome-terminal', join(bin, 'gnome-terminal')), okCheck('zenity', join(bin, 'zenity'))] })));
+    expect(r.exitCode).toBe(1);
+    expect(r.lines.at(-1)).toBe('FAIL  tmux: the service cannot find it (its PATH differs from this shell). Fix: 0v5rvi5w install');
+    expect(r.lines).toContain(`ok    tmux 3.4 at ${join(bin, 'tmux')}`);
+  });
+  it('different tmux paths: extra warn line naming both, exit 0', async () => {
+    allPrograms();
+    const r = await runDoctor(deps(health({ checks: [okCheck('tmux', '/usr/bin/tmux'), okCheck('gnome-terminal', join(bin, 'gnome-terminal')), okCheck('zenity', join(bin, 'zenity'))] })));
+    expect(r.exitCode).toBe(0);
+    expect(r.lines.at(-1)).toBe(`warn  tmux: the service uses /usr/bin/tmux, this shell finds ${join(bin, 'tmux')}. Fix: 0v5rvi5w install`);
+  });
+  it('service cannot find zenity: FAIL names the folder', async () => {
+    allPrograms();
+    const r = await runDoctor(deps(health({ checks: [okCheck('tmux', join(bin, 'tmux')), okCheck('gnome-terminal', join(bin, 'gnome-terminal')), missing('zenity')] })));
+    expect(r.exitCode).toBe(1);
+    expect(r.lines.at(-1)).toBe(`FAIL  zenity: the service cannot find it; ${bin} is not on the service's PATH. Fix: install zenity system-wide (sudo apt install zenity)`);
+  });
+  it('version mismatch is a fail', async () => {
+    allPrograms();
+    const r = await runDoctor(deps(health({ version: '0.0.9' })));
+    expect(r.exitCode).toBe(1);
+    expect(r.lines).toContain('FAIL  the running service is version 0.0.9, this command is 0.1.0. Fix: 0v5rvi5w install');
+  });
+  it('a health answer without one of the checks adds no comparison line', async () => {
+    allPrograms();
+    const r = await runDoctor(deps(health({ checks: [] })));
+    expect(r.exitCode).toBe(0);
+    expect(r.lines).toHaveLength(8);
+  });
+});
+
+describe('collectChecks', () => {
+  it('skipInstalled leaves out the hooks and service lines and does not ask the service', async () => {
+    allPrograms();
+    let asked = 0;
+    const out = await collectChecks(deps(async () => { asked++; return health(); }), { skipInstalled: true });
+    expect(out.map(c => c.id)).toEqual(['node', 'tmux', 'window-calls', 'code', 'gnome-terminal', 'zenity']);
+    expect(asked).toBe(0);
+  });
+  it('retries a down service until serviceWaitMs', async () => {
+    allPrograms();
+    const answers: HealthResult[] = ['down', 'down', health()];
+    const slept: number[] = [];
+    const out = await collectChecks(deps(async () => answers.shift()!, { sleep: async ms => { slept.push(ms); } }), { serviceWaitMs: 5000 });
+    expect(out.find(c => c.id === 'service')!.status).toBe('ok');
+    expect(slept).toEqual([250, 250]);
+  });
+  it('gives up after serviceWaitMs', async () => {
+    let asked = 0;
+    const out = await collectChecks(deps(async () => { asked++; return 'down'; }, { sleep: async () => {} }), { serviceWaitMs: 1000 });
+    expect(out.find(c => c.id === 'service')!.status).toBe('fail');
+    expect(asked).toBe(5);
+  });
+  it('asks once without a wait', async () => {
+    let asked = 0;
+    await collectChecks(deps(async () => { asked++; return 'down'; }));
+    expect(asked).toBe(1);
+  });
+});
+
+describe('realFetchHealth', () => {
+  let server: http.Server | undefined;
+  const serve = async (handler: http.RequestListener): Promise<number> => {
+    server = http.createServer(handler);
+    await new Promise<void>(r => server!.listen(0, '127.0.0.1', r));
+    return (server.address() as AddressInfo).port;
+  };
+  afterEach(async () => { server?.closeAllConnections(); await new Promise(r => (server ? server.close(r) : r(undefined))); server = undefined; });
+
+  it('returns the health object', async () => {
+    const h = health();
+    const port = await serve((_q, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(h)); });
+    expect(await realFetchHealth(port)()).toEqual(h);
+  });
+  it('404 is no-health', async () => {
+    const port = await serve((_q, res) => { res.writeHead(404).end(); });
+    expect(await realFetchHealth(port)()).toBe('no-health');
+  });
+  it('non-JSON, a wrong shape, and another status are bad-answer', async () => {
+    let body = 'hello', status = 200;
+    const port = await serve((_q, res) => { res.writeHead(status).end(body); });
+    expect(await realFetchHealth(port)()).toBe('bad-answer');
+    body = '{"version":"1"}';
+    expect(await realFetchHealth(port)()).toBe('bad-answer');
+    body = 'null';
+    expect(await realFetchHealth(port)()).toBe('bad-answer');
+    body = '{}'; status = 500;
+    expect(await realFetchHealth(port)()).toBe('bad-answer');
+  });
+  it('a server that never answers is down within 3 s', async () => {
+    const port = await serve(() => { /* hang */ });
+    const t = Date.now();
+    expect(await realFetchHealth(port)()).toBe('down');
+    expect(Date.now() - t).toBeLessThan(3000);
+  }, 6000);
+  it('a closed port is down', async () => {
+    const port = await serve(() => {});
+    await new Promise(r => server!.close(r)); server = undefined;
+    expect(await realFetchHealth(port)()).toBe('down');
+  });
+});

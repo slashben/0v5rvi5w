@@ -23,6 +23,7 @@ import { WindowCallsRaiser } from './raiser.js';
 import { procStartOf, scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
 import { realProbe, serviceChecks } from './checks.js';
+import { realFetchHealth, runDoctor } from './doctor.js';
 import { ColorMap } from './colors.js';
 import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
@@ -145,6 +146,16 @@ async function manage(fn: typeof install): Promise<void> {
   }
 }
 
+/** Reports every dependency, one line each; reads only. Exit status 1 when something is a FAIL. */
+async function doctor(): Promise<void> {
+  const config = loadConfig();
+  const { lines, exitCode } = await runDoctor({
+    config, layout: locate(), home: homedir(), probe: realProbe(), fetchHealth: realFetchHealth(config.port),
+  });
+  for (const line of lines) console.log(line);
+  process.exit(exitCode);
+}
+
 function wrapClaude(): void {
   const args = process.argv.slice(3);
   const tty = { stdinTTY: !!process.stdin.isTTY, stdoutTTY: !!process.stdout.isTTY };
@@ -173,8 +184,9 @@ if (cmd === 'serve') await serve();
 else if (cmd === 'claude') wrapClaude();
 else if (cmd === 'install') await manage(install);
 else if (cmd === 'uninstall') await manage(uninstall);
+else if (cmd === 'doctor') await doctor();
 else if (cmd === '--version' || cmd === '-v') console.log(locate().version);
 else {
-  console.error('usage: 0v5rvi5w serve | claude [args…] | install [--dry-run] | uninstall [--dry-run] | --version');
+  console.error('usage: 0v5rvi5w serve | claude [args…] | install [--dry-run] | uninstall [--dry-run] | doctor | --version');
   process.exit(1);
 }
