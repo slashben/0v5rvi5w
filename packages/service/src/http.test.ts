@@ -841,6 +841,49 @@ describe('quit route', () => {
   });
 });
 
+describe('remote route', () => {
+  const connect = vi.fn(async (_key: string) => ({ ok: false, reason: 'already connecting' }) as { ok: boolean; reason?: string });
+  async function startRemote(withConnector = true) {
+    connect.mockClear();
+    await start();
+    await new Promise(r => server.close(r));
+    server = createServer({ store, config: { configDirs: [], port: 0, stateDir: dir }, ...(withConnector ? { connector: { connect } } : {}) });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    port = (server.address() as AddressInfo).port;
+  }
+  const post = (headers: Record<string, string>) => req('POST', `/api/sessions/${KEY}/remote`, { headers, body: '{}' });
+
+  test('refuses without the control headers', async () => {
+    await startRemote();
+    expect((await post({ 'content-type': 'application/json' })).status).toBe(403);
+    expect((await post({ ...ctl(), origin: 'http://evil.example' })).status).toBe(403);
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  test("returns the connector's result", async () => {
+    await startRemote();
+    const r = await post(ctl());
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ ok: false, reason: 'already connecting' });
+    expect(connect).toHaveBeenCalledWith(KEY);
+  });
+
+  test('without a connector', async () => {
+    await startRemote(false);
+    expect(await reason(post(ctl()))).toEqual({ ok: false, reason: 'no control route for this session' });
+  });
+
+  test('does not mark the session seen; GET is not a connect', async () => {
+    await startRemote();
+    connect.mockResolvedValueOnce({ ok: true });
+    const spy = vi.spyOn(store, 'markSeen');
+    expect(await reason(post(ctl()))).toEqual({ ok: true });
+    expect(spy).not.toHaveBeenCalled();
+    await req('GET', `/api/sessions/${KEY}/remote`, { headers: ctl() });
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('workspace routes', () => {
   const ws = {
     git: vi.fn(async (_root: string) => ({ repo: false }) as const),

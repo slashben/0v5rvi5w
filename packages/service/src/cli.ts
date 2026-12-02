@@ -18,6 +18,7 @@ import { isDir, Launcher, realLaunchDeps } from './launch.js';
 import { History, realHistoryDeps } from './history.js';
 import { ancestors, comm, ttyOf } from './proctree.js';
 import { processAlive, Quitter } from './quit.js';
+import { Connector } from './connect.js';
 import { WindowCallsRaiser } from './raiser.js';
 import { procStartOf, scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
@@ -93,6 +94,13 @@ async function serve(): Promise<void> {
       entry: k => store.entry(k),
       typistFor: k => control?.typistFor(k),
       alive: processAlive(procStartOf),
+      sleep: ms => new Promise(r => setTimeout(r, ms)),
+      now: Date.now,
+    }),
+    connector: new Connector({
+      view: k => store.views().find(v => v.key === k),
+      entry: k => store.entry(k),
+      typistFor: k => control?.typistFor(k),
       sleep: ms => new Promise(r => setTimeout(r, ms)),
       now: Date.now,
     }),

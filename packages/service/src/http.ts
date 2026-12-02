@@ -13,6 +13,7 @@ import type { ResumeList } from './history.js';
 import { ancestors as realAncestors, comm as realComm } from './proctree.js';
 import { logEvent } from './spool.js';
 import { cleanPrompt, MAX_PROMPT } from './tmux.js';
+import type { Connector } from './connect.js';
 import type { Quitter } from './quit.js';
 import { MAX_CANDIDATE_LENGTH, MAX_CANDIDATES } from './resolve.js';
 import type { Workspaces } from './workspaces.js';
@@ -27,6 +28,8 @@ export interface ServerDeps {
   commands?: Pick<Commands, 'get'>;
   /** Ends a session by typing /quit into it. */
   quitter?: Pick<Quitter, 'quit'>;
+  /** Turns Remote Control on by typing /remote-control into a session. */
+  connector?: Pick<Connector, 'connect'>;
   /** Read-only access to the folders of running sessions; without it the workspace routes do not exist. */
   workspaces?: Pick<Workspaces, 'git' | 'tree' | 'file' | 'diff' | 'resolve'>;
   /** Starts new sessions in a terminal window; without it the launch routes do not exist. */
@@ -262,7 +265,7 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
     return;
   }
 
-  const m = /^\/api\/sessions\/([^/]+)\/(transcript|commands|seen|jump|answer|prompt|interrupt|quit|resolve)$/.exec(rawPath);
+  const m = /^\/api\/sessions\/([^/]+)\/(transcript|commands|seen|jump|answer|prompt|interrupt|quit|remote|resolve)$/.exec(rawPath);
   if (m) {
     let key: string;
     try { key = decodeURIComponent(m[1]); } catch { res.writeHead(404).end(); return; }
@@ -295,6 +298,13 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
       if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
       // Answers only when the sequence is over; it runs to the end even if the page goes away first.
       const r: JumpResult = deps.quitter ? await deps.quitter.quit(key) : { ok: false, reason: 'no control route for this session' };
+      if (res.destroyed || res.writableEnded) return;
+      return sendJson(res, 200, r);
+    }
+    if (m[2] === 'remote' && method === 'POST') {
+      if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
+      // Like quit: answers when the sequence is over, and is not a visit, so the session is not marked seen.
+      const r: JumpResult = deps.connector ? await deps.connector.connect(key) : { ok: false, reason: 'no control route for this session' };
       if (res.destroyed || res.writableEnded) return;
       return sendJson(res, 200, r);
     }
