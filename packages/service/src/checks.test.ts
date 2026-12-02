@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  checkClaude, checkCode, checkCommand, checkDesktop, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, appDirsFor, findCode, formatCheck, serviceChecks, tmuxFix, type Probe,
+  checkClaude, checkCode, checkCommand, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, appDirsFor, findCode, formatCheck, serviceChecks, tmuxFix, type Probe,
 } from './checks.js';
 import type { Config } from './config.js';
 import { paths } from './install/plan.js';
@@ -294,11 +294,6 @@ describe('macOS', () => {
     expect(checkCode(probe(), home, [apps])).toEqual(checkProgram('code', probe()));
     const p = exe('code');
     expect(checkCode(probe(), home, [apps])).toEqual({ id: 'code', status: 'ok', text: `code at ${p}`, path: p });
-  });
-  it('checkDesktop is a warning about what is not there yet', () => {
-    expect(checkDesktop()).toEqual({
-      id: 'desktop', status: 'warn', text: 'jump, New session and the folder picker are not available on macOS yet',
-    });
   });
   it('serviceChecks reports tmux and claude', async () => {
     expect((await serviceChecks(mac())).map(c => c.id)).toEqual(['tmux', 'claude']);

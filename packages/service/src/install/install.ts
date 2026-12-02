@@ -87,7 +87,7 @@ export function findNode(pathEnv: string | undefined = process.env.PATH): string
 const HOOK_STUB = '#!/bin/sh\nexit 0\n';
 
 /** What both `install` and `uninstall` derive from their options. */
-function setup(opts: InstallOpts, emit: (line: string) => void): { home: string; exec: Exec; dry: boolean; code: string; manager: ServiceManager } {
+function setup(opts: InstallOpts, emit: (line: string) => void): { home: string; exec: Exec; dry: boolean; code: string; manager: ServiceManager; platform: NodeJS.Platform } {
   const home = opts.home ?? os.homedir();
   const exec = opts.exec ?? realExec;
   const dry = !!opts.dryRun;
@@ -95,13 +95,13 @@ function setup(opts: InstallOpts, emit: (line: string) => void): { home: string;
   // Linux keeps plain `code`, resolved by PATH when it runs; macOS rarely has it on PATH, so it is looked up.
   const code = opts.codePath ?? (platform === 'darwin' ? findCode(process.env, home, platform) : undefined) ?? 'code';
   const manager = createServiceManager(platform, { home, exec, uid: opts.uid, dry, emit, sleep: opts.sleep });
-  return { home, exec, dry, code, manager };
+  return { home, exec, dry, code, manager, platform };
 }
 
 export async function install(config: Config, opts: InstallOpts = {}): Promise<string[]> {
   const actions: string[] = [];
   const emit = (line: string): void => { actions.push(line); opts.onAction?.(line); };
-  const { home, exec, dry, code, manager } = setup(opts, emit);
+  const { home, exec, dry, code, manager, platform } = setup(opts, emit);
   const p = paths(home);
 
   // Everything that can fail without side effects comes first.
@@ -146,6 +146,8 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
   await step('extension install', code, ['--install-extension', vsix]);
 
   await manager.install({ node: opts.nodePath ?? findNode(), cliJs: layout.cliJs, ...(tmux ? { tmux } : {}), ...(claude ? { claude } : {}) });
+  // Jump and New session script Terminal, which macOS allows only after asking once; say so before it surprises.
+  if (platform === 'darwin') emit('note: the first jump or New session makes macOS ask whether "node" may control Terminal; allow it');
 
   // What is missing and how to fix it. These lines never change the outcome: a VS Code-only user is fine without tmux.
   const report = opts.report ?? ((dryRun: boolean) => collectChecks(

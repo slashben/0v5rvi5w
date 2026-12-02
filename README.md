@@ -49,8 +49,25 @@ still have the hook loaded are unaffected.
 ### macOS
 
 macOS support is in progress (issue #16). The board, transcripts, `install`, `uninstall` and `doctor` are built for it; answering
-requests and sending prompts from the panel use the same code as on Linux. Not available yet: jump,
-"New session", "Resume…" and the folder picker. `doctor` prints one warning line for these.
+requests and sending prompts from the panel use the same code as on Linux. Jump, "New session",
+"Resume…" and the folder picker work with Terminal.app and VS Code:
+
+- **Jump** to a session in Terminal.app selects its tab and brings its window to the front. For a
+  session in a VS Code terminal, the terminal is shown and that VS Code window comes to the front
+  (a window with an unsaved multi-folder workspace, or without the extension connected: VS Code comes
+  to the front, you pick the window). For any other app, such as Ghostty or iTerm2, the app comes to
+  the front and you pick the window.
+- **"New session" and "Resume…"** open a new Terminal.app window, whatever terminal you normally use.
+  The window runs your login shell, so `claude` and `tmux` are found as in a window you open yourself.
+  When the session ends the window stays open, unless your Terminal profile closes it. A profile
+  with its own start command, or a shell start-up file that asks a question, can keep the session from
+  starting.
+- **Permission.** The first jump to Terminal or the first "New session" makes macOS ask whether "node"
+  may control Terminal; allow it. If you refuse, both report where to change it: System Settings →
+  Privacy & Security → Automation. A `serve` started by hand is listed there under the terminal app it
+  was started from, and after a Node upgrade macOS may ask again. While the question is open, the
+  panel waits up to 10 seconds and then asks you to try again.
+- Seen-on-focus works for VS Code terminals only, as on Linux.
 
 `install` and `uninstall` are the same commands. On macOS they differ from the list above in this way:
 
@@ -242,6 +259,9 @@ Code format and may change between versions. Whether a session's process is stil
 it runs in, is read from `/proc` on Linux and from a `ps` snapshot, taken every second, on macOS. Transcript text comes from
 `<config dir>/projects/*/<sessionId>.jsonl`. For jump, the VS Code extension reports each window's
 terminals and selects one on request, then Window Calls raises the window over D-Bus (matched by title).
+On macOS, jump uses `osascript` to select the Terminal tab with the session's tty and `open -a` for other
+apps. "New session" writes what to start to a one-use file in `~/.local/state/0v5rvi5w/launch/` and has
+Terminal type only `0v5rvi5w open-session <id>`, so no value from the page is ever part of a command line.
 
 ## Development
 
