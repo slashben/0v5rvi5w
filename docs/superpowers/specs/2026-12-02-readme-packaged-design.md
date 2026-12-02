@@ -246,3 +246,22 @@ temporary folder path.
   committed script.
 - `npx vitest run`, `npm run build` and `node scripts/pack-check.mjs` pass.
 - A fresh reviewer has read the branch.
+
+## Results (2026-12-02)
+
+- **Claude Code version.** The VM of #21 reports 2.1.334 (with tmux 3.4 and
+  Node 18.19.1). Ben's machine has the same version. The README says
+  "tested with Claude Code 2.1.334".
+- **The sudo form passes.** `scripts/sudo-install-check.sh 20`: root installs
+  the tarball with plain `npm install -g`; the user `node` finds the command
+  on the default PATH, runs `install --dry-run`, `install`, the service,
+  `doctor` (no FAIL) and `uninstall`. The unit points at the root-owned
+  package and nothing in that package changes. The README names both forms.
+- **The GIF.** `npm run demo` writes `docs/images/demo.gif`: 1200×720,
+  20.9 s, 0.38 MB. The stand-ins report a folder under `/home/dev`, which
+  does not exist, because the panel shows the full folder path and the real
+  one is a temporary folder. The panel is closed with its × button: a click
+  on the board only narrows it.
+- **Found, not fixed (product).** In the first minute a box reads "Done
+  just now ago" or "Finished just now ago" (`ago()` in
+  `packages/web/src/format.ts`). It is visible in the GIF.
