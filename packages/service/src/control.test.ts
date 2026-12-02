@@ -13,7 +13,7 @@ function make(opts: { pane?: string; win?: boolean; entries?: RegistryEntry[] })
   return new Control({
     store: { entry: (k: string) => entries.find(e => String(e.pid) === k) } as any,
     panes: { paneForTty: (t: string) => (t === '/dev/pts/7' ? opts.pane : undefined) } as any,
-    tmuxPath: '/bin/tmux',
+    tmuxPath: () => '/bin/tmux',
     hub: { windowForPid: (pids: number[]) => (opts.win && pids.includes(5) ? { name: 'w' } : undefined) } as any,
     ancestors: () => [5, 2],
     ttyOf: () => '/dev/pts/7',
@@ -39,7 +39,7 @@ test('the tmux typist is bound to the session tty: a pane that changed is refuse
   const c = new Control({
     store: { entry: () => entry() } as any,
     panes: { paneForTty: () => '%1' } as any,
-    tmuxPath: '/bin/tmux', hub: {} as any, ancestors: () => [], ttyOf: () => '/dev/pts/7',
+    tmuxPath: () => '/bin/tmux', hub: {} as any, ancestors: () => [], ttyOf: () => '/dev/pts/7',
     run: async () => ({ stdout: '/dev/pts/8 0' }),
   });
   expect(await c.typistFor('11')!.interrupt()).toEqual({ ok: false, reason: 'tmux pane changed, try again' });
@@ -89,7 +89,7 @@ test('a false from the hub gives "VS Code did not respond"', async () => {
 test('typistFor vscode uses the pid and its ancestors', async () => {
   const seen: number[][] = [];
   const c = new Control({
-    store: { entry: () => entry() } as any, panes: { paneForTty: () => undefined } as any, tmuxPath: '/bin/tmux',
+    store: { entry: () => entry() } as any, panes: { paneForTty: () => undefined } as any, tmuxPath: () => '/bin/tmux',
     hub: { windowForPid: () => ({}), type: async (p: number[]) => { seen.push(p); return true; } } as any,
     ancestors: () => [5, 2], ttyOf: () => '/dev/pts/7',
   });
@@ -106,4 +106,27 @@ test('vscode clearInput sends Ctrl+C', async () => {
 test('vscode clearInput: a false from the hub gives "VS Code did not respond"', async () => {
   const { hub } = fakeHub(false);
   expect(await vscodeTypist(hub, [5]).clearInput()).toEqual({ ok: false, reason: 'VS Code did not respond' });
+});
+
+test('typistFor returns undefined when tmux has gone since the last refresh', () => {
+  const c = new Control({
+    store: { entry: () => entry() } as any, panes: { paneForTty: () => '%1' } as any,
+    tmuxPath: () => undefined, hub: { windowForPid: () => undefined } as any, ancestors: () => [], ttyOf: () => '/dev/pts/7',
+  });
+  expect(c.typistFor('11')).toBeUndefined();
+});
+
+test('typistFor types with the tmux resolved at call time', async () => {
+  let tmux = '/a/tmux';
+  const used: string[] = [];
+  const c = new Control({
+    store: { entry: () => entry() } as any, panes: { paneForTty: () => '%1' } as any,
+    tmuxPath: () => tmux, hub: {} as any, ancestors: () => [], ttyOf: () => '/dev/pts/7',
+    run: async cmd => { used.push(cmd); return { stdout: '/dev/pts/7 0' }; },
+  });
+  await c.typistFor('11')!.interrupt();
+  tmux = '/b/tmux';
+  await c.typistFor('11')!.interrupt();
+  expect(new Set(used.slice(0, used.length / 2))).toEqual(new Set(['/a/tmux']));
+  expect(used.at(-1)).toBe('/b/tmux');
 });

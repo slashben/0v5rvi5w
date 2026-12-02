@@ -27,6 +27,7 @@ import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
 import { sessionFocused } from './terminal.js';
 import { TmuxPanes } from './tmux.js';
+import { resolveTmux } from './tmuxpath.js';
 import { Workspaces } from './workspaces.js';
 import { findOnPath, planWrap, shouldWrap } from './wrap.js';
 
@@ -34,7 +35,8 @@ async function serve(): Promise<void> {
   const layout = locate();
   const config = loadConfig();
   mkdirSync(config.stateDir, { recursive: true });
-  const tmuxPath = process.env.OVERVIEW_TMUX ?? findOnPath('tmux') ?? 'tmux';
+  // Looked up on each use: a tmux installed after the service started is picked up without a restart.
+  const tmuxPath = (): string | undefined => resolveTmux();
   const hub = new ExtHub();
   const asks = new Asks();
   const panes = new TmuxPanes(tmuxPath);
@@ -144,7 +146,7 @@ async function manage(fn: typeof install): Promise<void> {
 function wrapClaude(): void {
   const args = process.argv.slice(3);
   const tty = { stdinTTY: !!process.stdin.isTTY, stdoutTTY: !!process.stdout.isTTY };
-  const tmuxPath = findOnPath('tmux');
+  const tmuxPath = resolveTmux();
   if (!tmuxPath && !process.env.TMUX && shouldWrap(args, tty)) console.error('0v5rvi5w: tmux not found, running claude directly');
   const plan = planWrap(args, process.env, process.cwd(), tmuxPath, process.pid, tty);
   if (plan.setup) {

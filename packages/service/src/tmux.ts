@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import type { Typist } from './control.js';
+import type { TmuxResolver } from './tmuxpath.js';
 import type { JumpResult } from './http.js';
 
 export type Run = (cmd: string, args: string[], input?: string) => Promise<{ stdout: string }>;
@@ -28,11 +29,14 @@ export interface TmuxSession { name: string; clients: number[] }
 export class TmuxPanes {
   private panes = new Map<string, { pane: string; session: string }>(); // tty → pane
   private clients = new Map<string, number[]>(); // session name → attached client pids
-  constructor(private tmuxPath: string, private run: Run = execRun) {}
+  /** `tmux` is asked on every refresh, so a tmux installed or removed while the service runs is noticed. */
+  constructor(private tmux: TmuxResolver, private run: Run = execRun) {}
 
   async refresh(): Promise<void> {
+    const tmuxPath = this.tmux();
+    if (!tmuxPath) { this.panes = new Map(); this.clients = new Map(); return; }
     try {
-      const { stdout } = await this.run(this.tmuxPath, ['list-panes', '-a', '-F', '#{pane_tty}\t#{pane_id}\t#{session_name}']);
+      const { stdout } = await this.run(tmuxPath, ['list-panes', '-a', '-F', '#{pane_tty}\t#{pane_id}\t#{session_name}']);
       const next = new Map<string, { pane: string; session: string }>();
       for (const line of stdout.split('\n')) {
         const [tty, pane, ...name] = line.split('\t');
@@ -40,13 +44,13 @@ export class TmuxPanes {
       }
       this.panes = next;
     } catch { this.panes = new Map(); this.clients = new Map(); return; }
-    this.clients = await this.listClients();
+    this.clients = await this.listClients(tmuxPath);
   }
 
-  private async listClients(): Promise<Map<string, number[]>> {
+  private async listClients(tmuxPath: string): Promise<Map<string, number[]>> {
     const out = new Map<string, number[]>();
     try {
-      const { stdout } = await this.run(this.tmuxPath, ['list-clients', '-F', '#{client_pid}\t#{session_name}']);
+      const { stdout } = await this.run(tmuxPath, ['list-clients', '-F', '#{client_pid}\t#{session_name}']);
       for (const line of stdout.split('\n')) {
         const i = line.indexOf('\t');
         const pid = Number(line.slice(0, i));

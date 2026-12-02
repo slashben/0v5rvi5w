@@ -288,3 +288,8 @@ describe('Launcher.resume', () => {
     expect(await l.resume({ sessionId: SID, model: '' }, finder())).toEqual({ ok: true });
   });
 });
+
+test('realLaunchDeps: tmuxSessions rejects when tmux is not found', async () => {
+  const { realLaunchDeps } = await import('./launch.js');
+  await expect(realLaunchDeps(() => undefined).tmuxSessions()).rejects.toThrow('tmux not found');
+});
