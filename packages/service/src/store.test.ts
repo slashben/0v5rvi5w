@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RegistryEntry } from './registry.js';
@@ -484,4 +484,66 @@ test('sessionIds lists the registry session IDs of tracked sessions', () => {
   const s = mk();
   s.refresh();
   expect(s.sessionIds().sort()).toEqual(['a', 'b']);
+});
+
+const tpath = (sid = 's-11') => join(dir, 'projects', 'p', `${sid}.jsonl`);
+const agentLaunch = (id: string, outputFile?: string) => hook('PostToolUse', { tool_name: 'Agent',
+  tool_input: { description: 'Review branch', subagent_type: 'general-purpose' }, tool_response: { isAsync: true, agentId: id, outputFile } });
+const cmdLaunch = (id: string) => hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'npm run dev' }, tool_response: { backgroundTaskId: id } });
+const enqueue = (id: string, status = 'completed') => JSON.stringify({ type: 'queue-operation', operation: 'enqueue',
+  content: `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n</task-notification>` }) + '\n';
+const held = () => { const s = mk(); entries = [entry()]; transcript('s-11', 500); s.refresh();
+  s.hook(hook('UserPromptSubmit'), clock); s.hook(agentLaunch('a1'), clock); s.hook(hook('Stop', { last_assistant_message: 'Launched.' }), clock += 10); return s; };
+
+test('background: no tasks gives an empty list and no hold', () => {
+  const s = mk(); entries = [entry()]; s.refresh();
+  expect(s.views()[0]).toMatchObject({ background: [], held: false });
+});
+test('background: a session waiting on an agent is held in Working', () => {
+  const v = held().views()[0];
+  expect(v).toMatchObject({ state: 'done-unseen', column: 'working', held: true, line: 'Waiting on 1 background agent', since: clock });
+  expect(v.background).toEqual([{ id: 'a1', kind: 'agent', label: 'Review branch', agentType: 'general-purpose', startedAt: clock - 10 }]);
+});
+test('background: a command only counts in the badge', () => {
+  const s = mk(); entries = [entry()]; s.refresh();
+  s.hook(hook('UserPromptSubmit'), clock); s.hook(cmdLaunch('b1'), clock); s.hook(hook('Stop', { last_assistant_message: 'Up.' }), clock);
+  expect(s.views()[0]).toMatchObject({ column: 'waiting', held: false, line: 'Up.' });
+  expect(s.views()[0].background).toHaveLength(1);
+});
+test('background: an end appended to the transcript releases the hold on the next refresh', () => {
+  const s = held();
+  appendFileSync(tpath(), enqueue('a1'));
+  s.refresh();
+  expect(s.views()[0]).toMatchObject({ background: [], held: false, column: 'waiting', state: 'done-unseen', line: 'Launched.' });
+});
+test('background: lines written before the launch are not read as ends', () => {
+  const s = mk(); entries = [entry()]; transcript('s-11', 500);
+  appendFileSync(tpath(), enqueue('a1'));          // an older run of the same id
+  s.refresh(); s.hook(agentLaunch('a1'), clock); s.refresh();
+  expect(s.views()[0].background).toHaveLength(1);
+});
+test('background: a growing output file keeps a silent agent alive', () => {
+  const out = join(dir, 'a1.output'); writeFileSync(out, 'x');
+  const s = mk(); entries = [entry()]; transcript('s-11', 500); s.refresh();
+  s.hook(agentLaunch('a1', out), clock); s.refresh();
+  clock += 29 * 60_000; utimesSync(out, new Date(clock), new Date(clock)); s.refresh();
+  clock += 29 * 60_000; s.refresh();
+  expect(s.views()[0].background).toHaveLength(1);   // 58 min since launch, 29 since the last write
+  clock += 2 * 60_000; s.refresh();
+  expect(s.views()[0].background).toHaveLength(0);
+});
+test('review focus 4: a transcript that disappears while tasks run does not break the refresh', () => {
+  const s = held(); rmSync(tpath());
+  expect(() => s.refresh()).not.toThrow();
+  expect(s.views()[0].held).toBe(true);
+});
+test('background: opening a held session marks it seen like a finished one', () => {
+  const s = held(); s.markSeen('11');
+  expect(s.views()[0]).toMatchObject({ state: 'idle', column: 'working', held: true });
+});
+test('background: a change of views is published when a task ends', () => {
+  const s = held(); let n = 0; s.onChange(() => n++);
+  appendFileSync(tpath(), enqueue('a1'));
+  s.refresh();
+  expect(n).toBe(1);
 });

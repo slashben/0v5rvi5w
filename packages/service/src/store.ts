@@ -1,14 +1,21 @@
 import { statSync } from 'node:fs';
 import { basename } from 'node:path';
 import {
-  columnOf, initial, lastAssistantText, lastModel, lastToolSummary, reduce,
-  type AskView, type Column, type ControlRoute, type Ev, type HookPayload, type PanelItem, type State, type Tracked,
+  columnOf, heldByBackground, holdLine, initial, lastAssistantText, lastModel, lastToolSummary, reduce,
+  type AskView, type BgKind, type Column, type ControlRoute, type Ev, type HookPayload, type PanelItem, type State, type Tracked,
 } from '@0v5rvi5w/core';
 import { ColorMap, type WorkspaceColor } from './colors.js';
 import { transcriptPathFor, type RegistryEntry } from './registry.js';
 import type { SeenFile } from './seen.js';
 import { tailItems } from './tail.js';
+import { endedIds, mtimeOf, readAppended, sizeOf } from './bgwatch.js';
 
+/** A running background task, as the dashboard shows it. */
+export interface BgTaskView {
+  id: string; kind: BgKind; label: string; agentType?: string; startedAt: number;
+  /** Agents: what the agent is doing now. */
+  activity?: string;
+}
 export interface SessionView {
   key: string;
   name: string; cwd: string; folder: string; kind: string;
@@ -30,6 +37,10 @@ export interface SessionView {
   colorShared?: true;
   /** claude.ai link while Remote Control is on; the registry cannot tell whether it is reconnecting. */
   remoteUrl?: string;
+  /** Background work the session launched that is still running; empty when none. */
+  background: BgTaskView[];
+  /** The turn is over but background agents still run: shown in Working, since the session will wake up by itself. */
+  held: boolean;
 }
 export interface StoreDeps { scan(): RegistryEntry[]; seen: SeenFile; now(): number; tail?: typeof tailItems;
   asks?: (key: string) => AskView[]; control?: (entry: RegistryEntry) => ControlRoute;
@@ -43,6 +54,8 @@ interface Rec {
   tracked: Tracked;
   path?: string;
   cache?: { path: string; mtime: number; items: PanelItem[] };
+  /** Set while the session has background tasks: where the transcript was read up to, and each agent's output-file time. */
+  bg?: { offset: number; mtimes: Map<string, number> };
 }
 
 const THINKING = 'Thinking…';
@@ -82,8 +95,9 @@ export class Store {
         continue;
       }
       const changed = rec.entry.status !== e.status || rec.entry.statusUpdatedAt !== e.statusUpdatedAt;
-      if (rec.entry.sessionId !== e.sessionId) { rec.path = undefined; rec.cache = undefined; }
+      if (rec.entry.sessionId !== e.sessionId) { rec.path = undefined; rec.cache = undefined; rec.bg = undefined; }
       rec.entry = e;
+      this.watchBg(rec, at);
       rec.tracked = reduce(rec.tracked, changed ? this.registryEv(e, at) : { t: 'tick', at });
       if (changed && e.status === 'idle') this.readModel(rec); // turn end for sessions without hooks
     }
@@ -112,6 +126,7 @@ export class Store {
         rec.path = p.transcript_path; rec.cache = undefined;
       }
       rec.tracked = reduce(rec.tracked, { t: 'hook', at, p });
+      this.syncBg(rec);
       if (p.hook_event_name === 'Stop' || p.hook_event_name === 'StopFailure') this.readModel(rec);
     }
     this.notify();
@@ -216,6 +231,40 @@ export class Store {
     rec.tracked = reduce(rec.tracked, { t: 'hook', at, p });
   }
 
+  /** Starts or stops watching for the session's background tasks; a new watch reads the transcript from its current end. */
+  private syncBg(rec: Rec): void {
+    if (!rec.tracked.background) { rec.bg = undefined; return; }
+    if (rec.bg) return;
+    const path = this.pathOf(rec);
+    rec.bg = { offset: path ? sizeOf(path) : 0, mtimes: new Map() };
+  }
+
+  /**
+   * Feeds the reducer what hooks do not report about background tasks: ends recorded in the transcript
+   * (for agents the only place) and output-file writes, which show an otherwise silent agent is alive.
+   */
+  private watchBg(rec: Rec, at: number): void {
+    this.syncBg(rec);
+    const { bg } = rec;
+    if (!bg) return;
+    const path = this.pathOf(rec);
+    if (path) {
+      const read = readAppended(path, bg.offset);
+      bg.offset = read.offset;
+      const ids = endedIds(read.lines);
+      if (ids.length) rec.tracked = reduce(rec.tracked, { t: 'bg-ended', at, ids });
+    }
+    const alive: string[] = [];
+    for (const t of rec.tracked.background ?? []) {
+      if (!t.outputFile) continue;
+      const mtime = mtimeOf(t.outputFile);
+      const before = bg.mtimes.get(t.id);
+      bg.mtimes.set(t.id, mtime);
+      if (before !== undefined && mtime !== before) alive.push(t.id);
+    }
+    if (alive.length) rec.tracked = reduce(rec.tracked, { t: 'bg-alive', at, ids: alive });
+  }
+
   /** Takes the model from the transcript; a transcript without one leaves the known model alone. */
   private readModel(rec: Rec): void {
     const last = lastModel(this.itemsOf(rec));
@@ -265,15 +314,24 @@ export class Store {
     } else if (t.state === 'done-unseen') {
       line = t.lastMessage ?? '';
     }
+    const held = heldByBackground(t);
+    if (held) {
+      line = holdLine(t.background ?? []);
+      since = t.lastTurnEndedAt ?? t.stateSince;
+    }
     return {
       key, name: e.name || folder, cwd: e.cwd, folder, kind: e.kind,
-      state: t.state, column: columnOf(t.state), hooked: t.hooked,
+      state: t.state, column: held ? 'working' : columnOf(t.state), hooked: t.hooked,
       line, blockedKind: t.state === 'blocked' ? t.blocked?.kind : undefined,
       since, stateSince: t.stateSince, rev: this.mtimeOf(this.pathOf(rec)),
       control: this.deps.control?.(e) ?? 'none', asks,
       ...(t.model ? { model: t.model } : {}),
       color: wc.color, ...(wc.shared ? { colorShared: true as const } : {}),
       ...(e.bridgeSessionId ? { remoteUrl: `https://claude.ai/code/${e.bridgeSessionId}` } : {}),
+      background: (t.background ?? []).map(({ id, kind, label, agentType, startedAt, activity }) => ({
+        id, kind, label, ...(agentType ? { agentType } : {}), startedAt, ...(activity ? { activity } : {}),
+      })),
+      held,
       awaitingAnswer: asks.length > 0 || (t.state === 'blocked' && !(answered !== undefined && answered >= t.stateSince)),
     };
   }
