@@ -69,7 +69,7 @@ and make sure `~/.local/bin` is on your PATH, or run the first line with `sudo`.
 - Writes the hook scripts `~/.local/share/0v5rvi5w/hook.sh` and `ask.sh` (with the port filled in).
 - Adds a hook entry for 10 events (SessionStart, SessionEnd, UserPromptSubmit, PreToolUse,
   PostToolUse, PostToolUseFailure, PermissionRequest, Notification, Stop, StopFailure) to
-  `settings.json` in each configured Claude config dir (`PermissionRequest` uses `ask.sh`, which
+  `settings.json` in each configured Claude config dir that exists (`PermissionRequest` uses `ask.sh`, which
   waits for your answer; the other nine use `hook.sh`). If a `settings.json` without these hooks
   exists, it is first saved as `settings.json.0v5rvi5w-bak` next to it. Other hooks are left alone.
   Safe to run twice.
@@ -86,13 +86,18 @@ and make sure `~/.local/bin` is on your PATH, or run the first line with `sudo`.
 0v5rvi5w doctor
 ```
 
-Each line starts with `ok`, `warn` or `FAIL`, and a line with a problem ends with `Fix:` and what to
-do. Follow the fixes and run it again until no `FAIL` is left and the remaining warnings are for
+Each line starts with `ok`, `warn` or `FAIL`, and most lines with a problem end with `Fix:` and what
+to do. Follow the fixes and run it again until no `FAIL` is left and the remaining warnings are for
 things you do not need. It only reads; it changes nothing.
 
-On a new machine the Window Calls extension is usually missing. `doctor` prints a `gdbus` command for
-it. Run that command once and choose Install in the dialog that GNOME shows. If `doctor` then says the
-extension is not active, follow the fix it prints.
+On a new machine the Window Calls extension is usually missing. `doctor` prints this command for it:
+
+```
+gdbus call --session --timeout 120 --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Extensions.InstallRemoteExtension window-calls@domandoman.xyz
+```
+
+Run it once and choose Install in the dialog that GNOME shows. If `doctor` then says the extension is
+not active, follow the fix it prints.
 
 Then open http://127.0.0.1:4777. Sessions that were already running before the install show a
 "limited" mark until you restart them.
@@ -337,5 +342,6 @@ npm install -g ./0v5rvi5w-<version>.tgz
   `scripts/sudo-install-check.sh` install the tarball in throwaway containers (they need Docker).
   `scripts/desktop-vm/` holds a desktop VM and a checklist for the parts that need a person.
 - `npm run demo` records `docs/images/demo.gif` again. It starts a second service on port 4787 in a
-  temporary home with stand-in sessions, and drives the page in headless Chrome. It needs tmux,
-  `google-chrome` and `ffmpeg`, and does not touch an installed 0v5rvi5w.
+  temporary home with stand-in sessions, and drives the page in headless Chrome. Run `npm run build`
+  first. It needs Linux, Node 22.12 or newer, tmux, `curl`, `google-chrome` and `ffmpeg`, and does not
+  touch an installed 0v5rvi5w.

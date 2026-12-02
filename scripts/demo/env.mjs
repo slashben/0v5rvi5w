@@ -51,10 +51,11 @@ async function waitFor(what, fn, ms) {
 }
 
 /**
- * Starts the service and the stand-in sessions. `scripts` is where standin.mjs lives; `failAfter` and
- * `onRoot` exist for the tests.
+ * Starts the service and the stand-in sessions. `scripts` is where standin.mjs lives. `onStop` receives the
+ * function that removes everything as soon as there is something to remove, so that a caller can stop a
+ * demo that is still starting. `failAfter` and `onRoot` exist for the tests.
  */
-export async function startDemo({ repoRoot, port = 4787, log = () => {}, scripts = join(repoRoot, 'scripts', 'demo'), failAfter, onRoot } = {}) {
+export async function startDemo({ repoRoot, port = 4787, log = () => {}, scripts = join(repoRoot, 'scripts', 'demo'), failAfter, onRoot, onStop } = {}) {
   const cli = join(repoRoot, 'packages', 'service', 'dist', 'cli.js');
   if (!existsSync(cli)) throw new Error('demo: packages/service/dist/cli.js is missing, run npm run build first');
   if (!(await portFree(port))) throw new Error(`demo: port ${port} is in use`);
@@ -73,12 +74,22 @@ export async function startDemo({ repoRoot, port = 4787, log = () => {}, scripts
   };
   let service;
   let stopped = false;
-  const tmux = (...args) => exec('tmux', args, { env });
+  // One tmux command at a time, remembered, so that stop can wait for the one in flight: a session created
+  // after the server was killed would start a new server.
+  let inFlight = Promise.resolve();
+  const tmux = (...args) => { inFlight = exec('tmux', args, { env }); return inFlight; };
+  // In its own process group: a Ctrl-C in the terminal goes to every process of ours, and must not stop this one.
+  const killTmux = () => new Promise(resolve => {
+    const child = spawn('tmux', ['kill-server'], { env, detached: true, stdio: 'ignore' });
+    child.on('close', resolve);
+    child.on('error', resolve);
+  });
 
   async function stop() {
     if (stopped) return;
     stopped = true;
-    await tmux('kill-server').catch(() => {});
+    await inFlight.catch(() => {});
+    await killTmux();
     if (service && service.exitCode === null) {
       const gone = new Promise(r => service.once('exit', r));
       service.kill('SIGTERM');
@@ -87,6 +98,8 @@ export async function startDemo({ repoRoot, port = 4787, log = () => {}, scripts
     rmSync(root, { recursive: true, force: true });
   }
 
+  onStop?.(stop);
+  log(`demo folder ${root}`);
   try {
     for (const d of [configDir, hooks, join(root, 'config', '0v5rvi5w'), join(root, 'state'), join(root, 'tmux'), join(root, 'bin')]) mkdirSync(d, { recursive: true });
     for (const s of SESSIONS) mkdirSync(join(home, s.folder), { recursive: true });
@@ -104,9 +117,11 @@ export async function startDemo({ repoRoot, port = 4787, log = () => {}, scripts
     if (failAfter === 'service') throw new Error('demo: stopped after service');
 
     for (const s of SESSIONS) {
+      if (stopped) throw new Error('demo: stopped while starting');
       await tmux('new-session', '-d', '-s', s.key, '-x', '120', '-y', '30', '-c', join(home, s.folder),
         'env', `DEMO_HOOKS=${hooks}`, `DEMO_CONFIG_DIR=${configDir}`, `DEMO_CWD=${join(SHOWN_HOME, s.folder)}`, process.execPath, join(scripts, 'standin.mjs'), s.key);
     }
+    if (failAfter === 'sessions') throw new Error('demo: stopped after sessions');
     // A session that starts idle has finished a turn that was already looked at.
     const idle = SESSIONS.filter(s => s.start === 'idle').map(s => s.name);
     await waitFor('the sessions to reach their start states', async () => {
@@ -121,6 +136,7 @@ export async function startDemo({ repoRoot, port = 4787, log = () => {}, scripts
       });
     }, 20000);
     log(`${SESSIONS.length} sessions ready`);
+    if (stopped) throw new Error('demo: stopped while starting');
     return { url, root, stop };
   } catch (err) {
     await stop();

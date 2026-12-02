@@ -39,6 +39,10 @@ export async function record({ url, out, workDir, chrome = 'google-chrome', fps 
   const browser = await puppeteer.launch({
     executablePath: stdout.trim(), headless: true, userDataDir: join(workDir, 'chrome'),
     args: ['--no-first-run', '--disable-gpu', `--window-size=${width},${height}`],
+    // Chrome keeps caches and certificates under its home: it gets the demo's folder, not the real one.
+    env: { ...process.env, HOME: workDir },
+    // The caller removes the demo on Ctrl-C; puppeteer's own handlers would exit the process before that.
+    handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
   });
   try {
     const page = await browser.newPage();
@@ -91,11 +95,11 @@ export async function record({ url, out, workDir, chrome = 'google-chrome', fps 
     }, { timeout: 20000 }, target, title);
 
     await page.mouse.move(width / 2, height - 60);
-    await sleep(1500);
+    await sleep(1200);
     log('open the session');
     await moveClick(await boxCentre());
     await page.waitForSelector('.promptbox textarea');
-    await sleep(1000);
+    await sleep(700);
     log('type and send the prompt');
     await moveClick(await centreOf('.promptbox textarea'));
     await sleep(400); // the panel widens
@@ -105,7 +109,7 @@ export async function record({ url, out, workDir, chrome = 'google-chrome', fps 
     await inColumn('Working');
     log('answer the permission request');
     await page.waitForSelector('.panel .ask-actions button.primary', { timeout: 20000 });
-    await sleep(1400);
+    await sleep(1100);
     await moveClick(await centreOf('.panel .ask-actions button.primary'));
     await sleep(900);
     log('close the panel and wait for the turn to end');
@@ -116,7 +120,7 @@ export async function record({ url, out, workDir, chrome = 'google-chrome', fps 
     log('look at the finished session');
     await moveClick(await boxCentre());
     await inColumn('Idle');
-    await sleep(1800);
+    await sleep(1500);
 
     recording = false;
     await capture;

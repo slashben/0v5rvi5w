@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -20,6 +20,8 @@ const portFree = port => new Promise(resolve => {
   s.once('error', () => resolve(false));
   s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
 });
+// Processes that still name the demo's folder: its tmux server and the service's children.
+const leftovers = root => { try { return execFileSync('pgrep', ['-f', root], { encoding: 'utf8' }).trim(); } catch { return ''; } };
 const until = async (fn, ms) => {
   const end = Date.now() + ms;
   for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return undefined; await new Promise(r => setTimeout(r, 150)); }
@@ -63,7 +65,32 @@ test.skipIf(!real)('starts five sessions in their start states, takes a prompt, 
   }
   expect(existsSync(demo.root)).toBe(false);
   expect(await portFree(port)).toBe(true);
+  expect(await until(() => leftovers(demo.root) === '', 3000)).toBe(true);
 }, 40000);
+
+test.skipIf(!real)('a failure after the sessions started removes the tmux server too', async () => {
+  const port = await freePort();
+  let root;
+  await expect(startDemo({ repoRoot, port, failAfter: 'sessions', onRoot: r => { root = r; } })).rejects.toThrow('demo: stopped after sessions');
+  expect(existsSync(root)).toBe(false);
+  expect(await portFree(port)).toBe(true);
+  expect(await until(() => leftovers(root) === '', 3000)).toBe(true);
+}, 20000);
+
+test.skipIf(!real)('Ctrl-C while the demo is still starting removes everything', async () => {
+  const port = await freePort();
+  const child = spawn(process.execPath, [join(repoRoot, 'scripts/demo/run.mjs'), '--serve', '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  child.stdout.on('data', d => { out += d; });
+  // The service is up and the sessions are being started: the moment between the two log lines.
+  expect(await until(() => /service on/.test(out), 15000)).toBe(true);
+  const root = /demo folder (\S+)/.exec(out)[1];
+  child.kill('SIGINT');
+  await new Promise(r => child.once('exit', r));
+  expect(existsSync(root)).toBe(false);
+  expect(await portFree(port)).toBe(true);
+  expect(await until(() => leftovers(root) === '', 3000)).toBe(true);
+}, 30000);
 
 test.skipIf(!real)('a failure during start still removes everything', async () => {
   const port = await freePort();
