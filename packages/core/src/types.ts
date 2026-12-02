@@ -45,6 +45,10 @@ export type Ev =
   | { t: 'seen'; at: number }
   /** `at` is when the model was observed (the transcript entry's time), not when it was read. */
   | { t: 'model'; at: number; model: string }
+  /** Background tasks whose end was read from the transcript. */
+  | { t: 'bg-ended'; at: number; ids: string[] }
+  /** Background agents whose output file changed: a sign of life. */
+  | { t: 'bg-alive'; at: number; ids: string[] }
   | { t: 'tick'; at: number };
 export const columnOf = (s: State): Column =>
   s === 'blocked' || s === 'done-unseen' ? 'waiting' : s === 'working' ? 'working' : 'idle';
