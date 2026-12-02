@@ -221,6 +221,24 @@ no route for another reason look as they do today.
   `doctor` cannot report it. The README (#22) covers that case.
 - These container runs are manual for now; #21 puts them in CI.
 
+**Results (2026-12-02).** `scripts/versions-check.sh` passed on Ubuntu 22.04
+(tmux 3.2a) with Node 20, and on Ubuntu 24.04 (tmux 3.4) with Node 18 and
+Node 20: 13 tests drive the real tmux, then the whole suite runs.
+`scripts/container-check.sh` (packaged install, real `install`, `serve` and
+`doctor`) passed on Node 18 and Node 20. The stated minimums are therefore
+**tmux 3.2** and **Node 18**; `engines.node` is `>=18`.
+
+Two things the runs showed:
+
+- The hook scripts need `curl`, which this design did not list and stock
+  Ubuntu desktop does not ship. `doctor` and `install` now check for it; a
+  missing `curl` is a fail, because without it sessions update late and
+  requests cannot be answered from the panel.
+- tmux needs a UTF-8 locale. With none (a bare container), tmux 3.2a
+  replaces the tab in the pane listing and the `·` in the window title with
+  `_`, so no pane is matched. A desktop session has a UTF-8 locale; a
+  service started some other way may not. This is not checked yet.
+
 ## Left to the builder
 
 - Module and function names, and how the resolver is threaded through.

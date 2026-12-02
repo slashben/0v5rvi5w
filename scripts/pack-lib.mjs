@@ -29,7 +29,7 @@ export function packageJson({ version, wsRange }) {
     name: '0v5rvi5w', version, type: 'module', license: 'MIT',
     bin: { '0v5rvi5w': 'dist/cli.js' },
     dependencies: { ws: wsRange },
-    engines: { node: '>=20' },
+    engines: { node: '>=18' },
   };
 }
 

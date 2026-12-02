@@ -47,5 +47,13 @@ events=$(curl -s -m 2 http://127.0.0.1:4777/api/events || true)
 [ -n "$events" ] || fail "the event stream sent nothing"
 ok "the event stream sends state"
 
+0v5rvi5w doctor > ~/doctor.log 2>&1 || true   # warns here: this image has no tmux and no desktop
+sed 's/^/    /' ~/doctor.log
+grep -q '^ok    service is running on port 4777' ~/doctor.log || fail "doctor does not see the running service"
+grep -q '^ok    hooks in ~/.claude' ~/doctor.log || fail "doctor does not see the installed hooks"
+grep -q '^ok    0v5rvi5w command at ' ~/doctor.log || fail "doctor does not find the command on the PATH"
+grep -q '^warn  tmux not found' ~/doctor.log || fail "doctor does not warn about the missing tmux"
+ok "doctor reports the service, the hooks, the command and the missing tmux"
+
 echo "container check passed on $(node --version)"
 IN_CONTAINER
