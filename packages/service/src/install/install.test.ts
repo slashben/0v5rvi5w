@@ -276,4 +276,24 @@ describe('uninstall', () => {
     expect(tree(root).map(f => [f, readFileSync(f, 'utf8')])).toEqual(before);
     expect(calls).toEqual([]);
   });
+
+  it('names the state folder it keeps and how to delete it', async () => {
+    mkdirSync(config.stateDir, { recursive: true });
+    writeFileSync(join(config.stateDir, 'colors.json'), '{}');
+    const actions = await uninstall(config, { home, exec });
+    expect(actions.at(-1)).toBe(`kept ${config.stateDir} (workspace colours, seen marks, event log). To delete it: rm -r "${config.stateDir}"`);
+    expect(existsSync(join(config.stateDir, 'colors.json'))).toBe(true);
+  });
+
+  it('names the configured state folder, wherever it is, with the path quoted', async () => {
+    const elsewhere = join(root, 'my state', '0v5rvi5w');
+    mkdirSync(elsewhere, { recursive: true });
+    const actions = await uninstall({ ...config, stateDir: elsewhere }, { dryRun: true, home, exec });
+    expect(actions.at(-1)).toBe(`kept ${elsewhere} (workspace colours, seen marks, event log). To delete it: rm -r "${elsewhere}"`);
+  });
+
+  it('says nothing about a state folder that does not exist', async () => {
+    const actions = await uninstall(config, { home, exec });
+    expect(actions.some(a => a.startsWith('kept '))).toBe(false);
+  });
 });

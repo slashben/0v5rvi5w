@@ -183,5 +183,10 @@ export async function uninstall(config: Config, opts: InstallOpts = {}): Promise
     emit(`${would}replace ${script} with a no-op stub (running sessions may still call it)`);
     if (!dry) writeAtomic(script, HOOK_STUB, 0o755);
   }
+
+  // The state folder is the user's: a reinstall gets its colours back. Say that it is there and how to delete it.
+  if (existsSync(config.stateDir)) {
+    emit(`kept ${config.stateDir} (workspace colours, seen marks, event log). To delete it: rm -r "${config.stateDir}"`);
+  }
   return actions;
 }
