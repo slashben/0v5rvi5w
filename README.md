@@ -6,45 +6,126 @@ select, and a button that jumps to the terminal hosting it. From that panel you 
 answer a session's permission requests and questions, send it a prompt, or interrupt it
 (see [Control from the panel](#control-from-the-panel)). It listens on loopback only.
 
-![0v5rvi5w dashboard](docs/images/dashboard.png)
+![The board: a prompt is sent from the panel, the session works, asks for a permission and finishes](docs/images/demo.gif)
+
+## What works
+
+- **Linux with GNOME on Wayland.** Tested on Ubuntu 24.04 (GNOME 46) with Claude Code 2.1.334.
+- **macOS support is partial.** Sessions are shown on the board, but there is no installer yet.
+  Full support is coming ([#16](https://github.com/slashben/0v5rvi5w/issues/16)).
+- Other desktops and X11 are not supported.
+- It reads Claude Code's session registry, an internal file format that may change between
+  Claude Code versions.
 
 ## Requirements
 
-- Linux with GNOME on Wayland
-- The "Window Calls" GNOME Shell extension (`window-calls@domandoman.xyz`), used to raise windows
-- VS Code, for jumping into integrated terminals
-- Node and npm
-- Optional: `tmux`, for sending prompts to sessions outside VS Code
-- Optional: `git`, for the branch, changed files and diffs in the Workspaces tab
+Required:
+
+- Node 18 or newer, with npm
+- `curl`, used by the hooks
+- Claude Code
+
+Recommended:
+
+- tmux 3.2 or newer. Without it, a session in a plain terminal can still be watched, answered and
+  jumped to, but it gets no prompt box: you cannot send it a prompt, interrupt it, quit it or turn on
+  Remote Control from the panel. Sessions in a VS Code terminal do not need tmux.
+
+For jumping to a session's window:
+
+- The [Window Calls](https://extensions.gnome.org/extension/4724/window-calls/) GNOME Shell
+  extension (`window-calls@domandoman.xyz`). `0v5rvi5w doctor` prints the command that installs it
+  (see [Check it works](#check-it-works)).
+- VS Code with `code` on the PATH, for sessions in its integrated terminal.
+
+For "New session" and "Resume…":
+
+- `gnome-terminal`, and `zenity` for the "Browse…" button.
+
+Optional:
+
+- `git`, for the branch, changed files and diffs in the Workspaces tab.
 
 ## Install
 
 ```
-npm install
-npm run build
-npm run package -w packages/vscode-ext
-node packages/service/dist/cli.js install --dry-run   # preview
-node packages/service/dist/cli.js install
+npm install -g https://github.com/slashben/0v5rvi5w/releases/download/v0.1.0/0v5rvi5w-0.1.0.tgz
+0v5rvi5w install --dry-run   # preview
+0v5rvi5w install
 ```
 
-Install changes, on this machine:
+If `npm install -g` fails with a permission error, the global npm folder belongs to root. Either
+install into your home folder:
+
+```
+npm install -g --prefix ~/.local https://github.com/slashben/0v5rvi5w/releases/download/v0.1.0/0v5rvi5w-0.1.0.tgz
+```
+
+and make sure `~/.local/bin` is on your PATH, or run the first line with `sudo`. In both cases run
+`0v5rvi5w install` as yourself, without `sudo`.
+
+`0v5rvi5w install` changes, on this machine:
 
 - Writes the hook scripts `~/.local/share/0v5rvi5w/hook.sh` and `ask.sh` (with the port filled in).
 - Adds a hook entry for 10 events (SessionStart, SessionEnd, UserPromptSubmit, PreToolUse,
   PostToolUse, PostToolUseFailure, PermissionRequest, Notification, Stop, StopFailure) to
   `settings.json` in each configured Claude config dir (`PermissionRequest` uses `ask.sh`, which
-  waits for your answer; the other nine use `hook.sh`). The first time, it saves
-  `settings.json.0v5rvi5w-bak` next to it. Other hooks are left alone. Safe to run twice.
-- Installs the VS Code extension `0v5rvi5w.0v5rvi5w` from the `.vsix` (`code --install-extension`).
+  waits for your answer; the other nine use `hook.sh`). If a `settings.json` without these hooks
+  exists, it is first saved as `settings.json.0v5rvi5w-bak` next to it. Other hooks are left alone.
+  Safe to run twice.
+- Installs the VS Code extension `0v5rvi5w.0v5rvi5w` from the package (`code --install-extension`).
 - Writes the systemd user unit `~/.config/systemd/user/0v5rvi5w.service`, then enables and
-  restarts it. The unit runs `node packages/service/dist/cli.js serve`, so keep the repo in place.
-- Records the path of `tmux` in the unit (`OVERVIEW_TMUX`) and says whether it was found.
-- Warns if the Window Calls extension is not active.
+  restarts it. The unit runs the installed package.
+- Records in the unit where `tmux` and `claude` are (`OVERVIEW_TMUX`, `OVERVIEW_CLAUDE_FOUND`). The
+  service uses these paths first, so run `0v5rvi5w install` again after you move or reinstall either.
+- Ends with a list of what is missing and how to fix it, in the same form as `0v5rvi5w doctor`.
 
-Uninstall: `node packages/service/dist/cli.js uninstall` (also takes `--dry-run`). It stops and
-removes the unit, uninstalls the VS Code extension and removes our hook entries. The
-`.0v5rvi5w-bak` backups are kept, and the hook script stays as a no-op stub so sessions that
-still have the hook loaded are unaffected.
+### Check it works
+
+```
+0v5rvi5w doctor
+```
+
+Each line starts with `ok`, `warn` or `FAIL`, and a line with a problem ends with `Fix:` and what to
+do. Follow the fixes and run it again until no `FAIL` is left and the remaining warnings are for
+things you do not need. It only reads; it changes nothing.
+
+On a new machine the Window Calls extension is usually missing. `doctor` prints a `gdbus` command for
+it. Run that command once and choose Install in the dialog that GNOME shows. If `doctor` then says the
+extension is not active, follow the fix it prints.
+
+Then open http://127.0.0.1:4777. Sessions that were already running before the install show a
+"limited" mark until you restart them.
+
+## Upgrade
+
+```
+npm install -g <URL of the new tarball>
+0v5rvi5w install
+```
+
+Use the same `--prefix` or `sudo` as for the first install. `0v5rvi5w install` restarts the service
+and installs the new VS Code extension; reload open VS Code windows afterwards.
+
+## Uninstall
+
+```
+0v5rvi5w uninstall
+npm uninstall -g 0v5rvi5w
+```
+
+In that order, and with the same `--prefix` or `sudo` as for the install. `0v5rvi5w uninstall` (also
+takes `--dry-run`) stops and removes the unit, uninstalls the VS Code extension and removes its hook
+entries. It does not close terminal windows or end Claude sessions.
+
+What is left afterwards:
+
+- `~/.local/share/0v5rvi5w/hook.sh` and `ask.sh`, as stubs that do nothing, so sessions that still
+  have the hook loaded are unaffected.
+- `settings.json.0v5rvi5w-bak` in a Claude config dir, where a backup was made.
+- `~/.local/state/0v5rvi5w/` (workspace colours, seen marks, the event log). `uninstall` prints the
+  command that deletes it.
+- `~/.vscode/extensions/0v5rvi5w.0v5rvi5w-<version>`, until VS Code is next started.
 
 ## Using it
 
@@ -124,8 +205,9 @@ Claude's title, last activity, config folder and last prompt. It opens in a new 
 way, under the session's own config folder, with the session's own model unless you pick another. Running
 sessions and sessions whose folder no longer exists are not listed.
 
-Jump selects the terminal tab in VS Code and raises its window. For GNOME Terminal it raises the
-window only, not the tab. Background sessions have no terminal; use `claude attach <name>`.
+Jump selects the terminal tab in VS Code and raises its window. The VS Code window must have a
+folder open, because the window is found by the folder name in its title. For GNOME Terminal it raises
+the window only, not the tab. Background sessions have no terminal; use `claude attach <name>`.
 
 ## Control from the panel
 
@@ -149,7 +231,7 @@ Prompts and interrupts are typed into the session's terminal, so they need a rou
 | Route | When | Needs |
 |---|---|---|
 | tmux | the session runs in a tmux pane | `tmux` on the machine |
-| VS Code | the session runs in a VS Code integrated terminal | the 0v5rvi5w extension (reinstall it after upgrading) |
+| VS Code | the session runs in a VS Code integrated terminal | the 0v5rvi5w extension, which `0v5rvi5w install` installs |
 | none | anything else, and background sessions | the panel shows no prompt box; use jump |
 
 For a session inside tmux, jump and seen-on-focus follow the terminal of the attached tmux client;
@@ -159,11 +241,8 @@ The wrapper starts Claude Code in its own tmux session and attaches to it, so th
 has a tmux route:
 
 ```
-node /path/to/0v5rvi5w/packages/service/dist/cli.js claude [args]
+0v5rvi5w claude [args]
 ```
-
-Install does not put a `0v5rvi5w` command on your PATH; run `npm link -w packages/service` in the
-repo if you want one, and then `0v5rvi5w claude [args]` works too.
 
 It runs `claude` directly, without tmux, when stdin or stdout is not
 a terminal, when the arguments contain `-p`/`--print`, `-v`/`--version`, `-h`/`--help` or
@@ -175,14 +254,12 @@ session only. The tmux session ends when Claude exits; if Claude fails at once (
 `claude` to do this, add an alias yourself; it is your choice and the installer never creates it:
 
 ```
-alias claude='node /path/to/0v5rvi5w/packages/service/dist/cli.js claude'
+alias claude='0v5rvi5w claude'
 ```
 
 Limits: plan approval (`ExitPlanMode`) is answered in the terminal, and so are questions in bypass
 mode (untested); the panel shows no buttons for them, only jump. If you deny in the terminal, the
 box can stay in Waiting until the next prompt or stop.
-
-To upgrade, rebuild, repackage the extension and re-run `install`.
 
 ## Configuration
 
@@ -193,7 +270,7 @@ Optional file `~/.config/0v5rvi5w/config.json` (honors `XDG_CONFIG_HOME`):
 - `defaultWorkspace`: the folder the "New session" form starts with. The first entry of `configDirs` is
   the form's default config folder. No default.
 
-Invalid values fall back to the defaults. Re-run `install` after changing the port (the hook script
+Invalid values fall back to the defaults. Run `0v5rvi5w install` again after changing the port (the hook script
 embeds it), and set the VS Code setting `0v5rvi5w.port` to match.
 
 ## Where state lives
@@ -220,17 +297,10 @@ it runs in, is read from `/proc` on Linux and from a `ps` snapshot, taken every 
 `<config dir>/projects/*/<sessionId>.jsonl`. For jump, the VS Code extension reports each window's
 terminals and selects one on request, then Window Calls raises the window over D-Bus (matched by title).
 
-## Development
-
-- `packages/core`: pure state logic, tool descriptions, transcript parsing
-- `packages/service`: the server, CLI, installer, registry, jump, tmux and VS Code typing, `assets/hook.sh` and `assets/ask.sh`
-- `packages/web`: the board page (Preact, built with Vite)
-- `packages/vscode-ext`: the VS Code extension (connects to the service over WebSocket)
-
-Tests: `npx vitest run`. Build: `npm run build`. Design: `docs/superpowers/specs/`.
-
 ## Troubleshooting
 
+- Start with `0v5rvi5w doctor`: it checks every dependency, the hooks and the service, and prints a
+  fix for each problem.
 - Service: `systemctl --user status 0v5rvi5w`, `journalctl --user -u 0v5rvi5w`. "port ... already in use"
   means another instance is running.
 - "VS Code extension not connected": the session runs under VS Code but its window has not
@@ -238,4 +308,34 @@ Tests: `npx vitest run`. Build: `npm run build`. Design: `docs/superpowers/specs
 - "window not found": no window title matched the workspace folder. Titles must contain the folder
   name; two windows with the same folder name give "ambiguous window". Check Window Calls is enabled
   (`gnome-extensions info window-calls@domandoman.xyz`).
+- "this VS Code window has no folder open, so it cannot be found; open a folder in it": jump needs
+  a folder name in the window title.
+- "New session" cannot find `claude`, or `doctor` says the service cannot find it: run
+  `0v5rvi5w install` again, so that it records where `claude` is now.
 - A session stuck with the limited mark: it has never sent a hook event. Restart the session.
+
+## Development
+
+- `packages/core`: pure state logic, tool descriptions, transcript parsing
+- `packages/service`: the server, CLI, installer, registry, jump, tmux and VS Code typing, `assets/hook.sh` and `assets/ask.sh`
+- `packages/web`: the board page (Preact, built with Vite)
+- `packages/vscode-ext`: the VS Code extension (connects to the service over WebSocket)
+
+Build from a clone:
+
+```
+npm install
+npm run build
+npm run pack          # writes 0v5rvi5w-<version>.tgz, the file a release ships
+npm install -g ./0v5rvi5w-<version>.tgz
+0v5rvi5w install
+```
+
+- Tests: `npx vitest run`. Design documents: `docs/superpowers/specs/`.
+- `npm run pack:check` checks what the tarball contains.
+- `scripts/container-check.sh`, `scripts/upgrade-check.sh`, `scripts/versions-check.sh` and
+  `scripts/sudo-install-check.sh` install the tarball in throwaway containers (they need Docker).
+  `scripts/desktop-vm/` holds a desktop VM and a checklist for the parts that need a person.
+- `npm run demo` records `docs/images/demo.gif` again. It starts a second service on port 4787 in a
+  temporary home with stand-in sessions, and drives the page in headless Chrome. It needs tmux,
+  `google-chrome` and `ffmpeg`, and does not touch an installed 0v5rvi5w.
