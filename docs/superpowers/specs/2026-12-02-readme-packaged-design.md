@@ -79,8 +79,9 @@ Ben chose 1 and asked for the animated GIF.
 
 ### What each new or changed section says
 
-**What works.** Linux with GNOME on Wayland. Not supported yet: macOS
-(sessions can be shown, there is no installer; #16), other desktops, X11.
+**What works.** Linux with GNOME on Wayland. macOS support is partial
+(sessions are shown; there is no installer yet) and full support is coming
+(#16). Not supported: other desktops, X11.
 Tested on Ubuntu 24.04 with the Claude Code version read from the VM (see
 "Left to the builder"). It reads an internal Claude Code file format (the
 session registry) that may change between Claude Code versions.
@@ -210,7 +211,8 @@ temporary folder path.
 
 - `puppeteer-core` as a root dev dependency drives Chrome. It downloads no
   browser and is not in the tarball.
-- macOS wording: "not supported yet", with the issue number.
+- macOS wording, as Ben gave it: support is partial and full support is
+  coming, with the issue number.
 - The tested Claude Code version is read from the VM (`vagrant resume`,
   `claude --version`, `vagrant suspend`); the VM stays otherwise untouched.
   The #21 results did not record it and Claude Code updates itself, so the
