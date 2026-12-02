@@ -58,6 +58,9 @@ function EventLine({ item }: { item: PanelItem }) {
   );
 }
 
+/** How long "Connecting…" stays after the service's ok while the link has not reached the view. */
+const SENT_GRACE_MS = 5000;
+
 /**
  * `active` is false while the panel is mounted but not on screen (another tab of the dashboard is shown).
  * `onActivate` is called when you work in the panel: a mouse press, focus, or a key other than Escape.
@@ -94,6 +97,20 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
     setQuit('off');
     if (!r.ok) setQuitFailure(r.reason ?? 'quit failed');
   };
+
+  // Once the link is here the local state has done its job: a later disconnect must show the button again,
+  // and a connect that came after the service gave up must not leave "did not connect" beside the link.
+  useEffect(() => {
+    if (!view.remoteUrl) return;
+    setRemote('off');
+    setRemoteFailure(undefined);
+  }, [view.remoteUrl]);
+  // The service saw it connected, but the link never reached this view (disconnected again at once).
+  useEffect(() => {
+    if (remote !== 'sent') return;
+    const t = setTimeout(() => setRemote('off'), SENT_GRACE_MS);
+    return () => clearTimeout(t);
+  }, [remote]);
 
   // The prompt rule: the command's Enter would land in whatever dialog is open.
   const canType = view.state !== 'blocked' && view.asks.length === 0;

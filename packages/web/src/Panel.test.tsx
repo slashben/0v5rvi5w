@@ -229,6 +229,43 @@ describe('Panel', () => {
       expect(screen.queryByText('Connecting…')).toBeNull();
     });
 
+    it('after a disconnect the button is back, not Connecting…', async () => {
+      const r = open();
+      fireEvent.click(btn());
+      await waitFor(() => expect(screen.getByText('Connecting…')).toBeTruthy());
+      r.rerender(<Panel key="1" view={{ ...ctl, remoteUrl: URL }} now={0} onClose={() => {}} />);
+      expect(screen.getByText('Open on claude.ai')).toBeTruthy();
+      r.rerender(<Panel key="1" view={ctl} now={0} onClose={() => {}} />);
+      expect(screen.queryByText('Connecting…')).toBeNull();
+      expect(btn().disabled).toBe(false);
+    });
+
+    it('Connecting… gives way to the button when the link never arrives', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        open();
+        fireEvent.click(btn());
+        await waitFor(() => expect(api.connectRemote).toHaveBeenCalled());
+        // Let the service's ok land and the grace timer start.
+        await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+        expect(screen.getByText('Connecting…')).toBeTruthy();
+        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+        expect(screen.getByText('Connecting…')).toBeTruthy();
+        await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+        expect(screen.queryByText('Connecting…')).toBeNull();
+        expect(btn()).toBeTruthy();
+      } finally { vi.useRealTimers(); }
+    });
+
+    it('a late connect removes the did-not-connect line', async () => {
+      const r = open();
+      vi.mocked(api.connectRemote).mockResolvedValue({ ok: false, reason: NOT_CONNECTED });
+      fireEvent.click(btn());
+      await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+      r.rerender(<Panel key="1" view={{ ...ctl, remoteUrl: URL }} now={0} onClose={() => {}} />);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
     it('a failure is cleared by the next click', async () => {
       open();
       vi.mocked(api.connectRemote).mockResolvedValueOnce({ ok: false, reason: NOT_CONNECTED });
