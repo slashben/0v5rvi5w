@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import type { Config } from '../config.js';
+import { locate, type Layout } from '../locate.js';
 import { findOnPath } from '../wrap.js';
 import { addHooks, removeHooks } from './settings.js';
 
@@ -14,9 +14,11 @@ export interface InstallOpts {
   home?: string;
   /** Runs `code`, `systemctl` and `gnome-extensions`. Defaults to the real thing. */
   exec?: Exec;
-  /** Override for the .vsix to install (default: the one under packages/vscode-ext). */
+  /** Where the hook scripts, the .vsix and cli.js live (default: found from this file; see locate). */
+  layout?: Layout;
+  /** Override for the .vsix to install (default: the newest one in the layout's .vsix directory). */
   vsixPath?: string;
-  /** Directory searched for a .vsix when `vsixPath` is not given (default: packages/vscode-ext). */
+  /** Directory searched for a .vsix when `vsixPath` is not given (default: the layout's). */
   vsixDir?: string;
   /** `node` for the systemd unit (default: the first `node` on PATH, symlinks kept; see findNode). */
   nodePath?: string;
@@ -26,21 +28,25 @@ export interface InstallOpts {
   onAction?: (line: string) => void;
 }
 
-const HERE = dirname(fileURLToPath(import.meta.url)); // src/install or dist/install
-const HOOK_ASSET = resolve(HERE, '../../assets/hook.sh');
-const ASK_ASSET = resolve(HERE, '../../assets/ask.sh');
-const VSIX_DIR = resolve(HERE, '../../../vscode-ext');
-const CLI_JS = resolve(HERE, '../../dist/cli.js');
 const WINDOW_CALLS = 'window-calls@domandoman.xyz';
 const BAK = '.0v5rvi5w-bak';
 
 const realExec: Exec = (cmd, args) => new Promise((res, rej) =>
   execFile(cmd, args, (err, stdout) => (err ? rej(err) : res({ stdout }))));
 
-function findVsix(dir: string): string {
+/** The .vsix to install. A missing one is fixed differently in a repo checkout and in an installed package. */
+function findVsix(layout: Layout, opts: InstallOpts): string {
+  const missing = (repo: string, at: string): Error => new Error(layout.packaged
+    ? `The extension package is missing from this 0v5rvi5w install (${at}). Reinstall 0v5rvi5w.`
+    : `${repo} Run \`npm run package -w packages/vscode-ext\` first.`);
+  if (opts.vsixPath !== undefined) {
+    if (!existsSync(opts.vsixPath)) throw missing(`Extension package not found at ${opts.vsixPath}.`, opts.vsixPath);
+    return opts.vsixPath;
+  }
+  const dir = opts.vsixDir ?? layout.vsixDir;
   let found: string | undefined;
   try { found = readdirSync(dir).filter(f => f.endsWith('.vsix')).sort().at(-1); } catch { /* none */ }
-  if (!found) throw new Error('No .vsix found in packages/vscode-ext. Run `npm run package -w packages/vscode-ext` first.');
+  if (!found) throw missing('No .vsix found in packages/vscode-ext.', dir);
   return join(dir, found);
 }
 
@@ -105,10 +111,10 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
   const emit = (line: string): void => { actions.push(line); opts.onAction?.(line); };
 
   // Everything that can fail without side effects comes first.
-  const vsix = opts.vsixPath ?? findVsix(opts.vsixDir ?? VSIX_DIR);
-  if (!existsSync(vsix)) throw new Error(`Extension package not found at ${vsix}. Run \`npm run package -w packages/vscode-ext\` first.`);
-  const hookSrc = readFileSync(HOOK_ASSET, 'utf8');
-  const askSrc = readFileSync(ASK_ASSET, 'utf8');
+  const layout = opts.layout ?? locate();
+  const vsix = findVsix(layout, opts);
+  const hookSrc = readFileSync(join(layout.assetsDir, 'hook.sh'), 'utf8');
+  const askSrc = readFileSync(join(layout.assetsDir, 'ask.sh'), 'utf8');
   const tmux = opts.tmuxPath === undefined ? findOnPath('tmux') : opts.tmuxPath;
   const dry = !!opts.dryRun;
   const would = dry ? 'would ' : '';
@@ -146,7 +152,7 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
   if (!dry) {
     writeAtomic(p.unit, [
       '[Unit]', 'Description=0v5rvi5w Claude Code session dashboard', '',
-      '[Service]', `ExecStart="${opts.nodePath ?? findNode()}" "${CLI_JS}" serve`,
+      '[Service]', `ExecStart="${opts.nodePath ?? findNode()}" "${layout.cliJs}" serve`,
       ...(tmux ? [`Environment="OVERVIEW_TMUX=${tmux}"`] : []), 'Restart=on-failure', '',
       '[Install]', 'WantedBy=default.target', '',
     ].join('\n'));

@@ -1,8 +1,9 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Config } from '../config.js';
+import { locate, type Layout } from '../locate.js';
 import { findNode, install, uninstall, type Exec } from './install.js';
 
 let root: string, home: string, cfgA: string, cfgB: string, vsix: string, config: Config;
@@ -136,6 +137,39 @@ describe('install fixes', () => {
     writeFileSync(join(dir, 'a-1.vsix'), 'v');
     await install(config, { home, exec, vsixDir: dir });
     expect(calls[0]).toBe(`code --install-extension ${join(dir, 'a-1.vsix')}`);
+  });
+
+  describe('packaged layout', () => {
+    let pkg: string, packaged: Layout;
+    beforeEach(() => {
+      pkg = join(root, 'pkg');
+      mkdirSync(join(pkg, 'assets'), { recursive: true }); mkdirSync(join(pkg, 'extension'));
+      for (const f of ['hook.sh', 'ask.sh']) copyFileSync(join(locate().assetsDir, f), join(pkg, 'assets', f));
+      writeFileSync(join(pkg, 'extension/0v5rvi5w.vsix'), 'v');
+      packaged = {
+        root: pkg, packaged: true, version: '0.1.0', assetsDir: join(pkg, 'assets'), webDir: join(pkg, 'web'),
+        vsixDir: join(pkg, 'extension'), cliJs: join(pkg, 'dist/cli.js'),
+      };
+    });
+
+    it('installs the bundled .vsix and points the unit at the package', async () => {
+      await install(config, { home, exec, layout: packaged, nodePath: '/usr/bin/node', tmuxPath: null });
+      expect(calls).toContain(`code --install-extension ${join(pkg, 'extension/0v5rvi5w.vsix')}`);
+      expect(readFileSync(join(home, '.config/systemd/user/0v5rvi5w.service'), 'utf8'))
+        .toContain(`ExecStart="/usr/bin/node" "${join(pkg, 'dist/cli.js')}" serve`);
+    });
+
+    it('with no .vsix: says to reinstall and writes nothing', async () => {
+      rmSync(join(pkg, 'extension/0v5rvi5w.vsix'));
+      const before = tree(root);
+      await expect(install(config, { home, exec, layout: packaged })).rejects.toThrow(/reinstall/i);
+      await expect(install(config, { home, exec, layout: packaged })).rejects.not.toThrow(/npm run package/);
+      expect(tree(root)).toEqual(before);
+    });
+
+    it('with a vsixPath that does not exist: says to reinstall', async () => {
+      await expect(install(config, { home, exec, layout: packaged, vsixPath: join(root, 'nope.vsix') })).rejects.toThrow(/reinstall/i);
+    });
   });
 
   it('skips a file whose hooks have an unexpected shape, untouched', async () => {
