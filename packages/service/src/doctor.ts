@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { dirname } from 'node:path';
 import {
-  checkCommand, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, type Check, type Health, type Probe,
+  checkCode, checkCommand, checkDesktop, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, type Check, type Health, type Probe,
 } from './checks.js';
 import type { Config } from './config.js';
 import type { Layout } from './locate.js';
@@ -12,14 +12,16 @@ export type HealthResult = Health | 'down' | 'no-health' | 'bad-answer';
 export interface DoctorDeps {
   config: Config; layout: Layout; home: string; probe: Probe;
   fetchHealth: () => Promise<HealthResult>;
+  /** Where VS Code may be installed on macOS (default: /Applications and ~/Applications). */
+  appDirs?: string[];
   sleep?: (ms: number) => Promise<void>;
 }
 
 const RETRY_MS = 250;
 
-function serviceCheck(h: HealthResult, port: number): Check {
+function serviceCheck(h: HealthResult, port: number, platform?: NodeJS.Platform): Check {
   if (h === 'down') {
-    return { id: 'service', status: 'fail', text: `service is not running on port ${port}`, fix: '0v5rvi5w install, or see: systemctl --user status 0v5rvi5w' };
+    return { id: 'service', status: 'fail', text: `service is not running on port ${port}`, fix: platform === 'darwin' ? '0v5rvi5w install, or see ~/Library/Logs/0v5rvi5w.log' : '0v5rvi5w install, or see: systemctl --user status 0v5rvi5w' };
   }
   if (h === 'no-health') return { id: 'service', status: 'fail', text: 'the running service is older than this command', fix: '0v5rvi5w install' };
   if (h === 'bad-answer') {
@@ -71,10 +73,12 @@ function compare(shell: Check[], h: Health, layout: Layout): Check[] {
  */
 export async function collectChecks(deps: DoctorDeps, opts: { skipInstalled?: boolean; serviceWaitMs?: number } = {}): Promise<Check[]> {
   const { probe, config, layout, home } = deps;
-  const checks: Check[] = [
-    checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), await checkWindowCalls(probe),
-    checkProgram('code', probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe),
-  ];
+  const checks: Check[] = probe.platform === 'darwin'
+    ? [checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), checkCode(probe, home, deps.appDirs), checkDesktop()]
+    : [
+      checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), await checkWindowCalls(probe),
+      checkCode(probe, home), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe),
+    ];
   if (!opts.skipInstalled) checks.push(...checkHooks(config, home), checkHookScripts(config.port, home, layout.assetsDir));
   const command = checkCommand(layout, probe.env);
   if (command) checks.push(command);
@@ -86,7 +90,7 @@ export async function collectChecks(deps: DoctorDeps, opts: { skipInstalled?: bo
     await sleep(RETRY_MS);
     h = await deps.fetchHealth();
   }
-  checks.push(serviceCheck(h, config.port));
+  checks.push(serviceCheck(h, config.port, probe.platform));
   if (typeof h === 'object') checks.push(...compare(checks, h, layout));
   return checks;
 }
