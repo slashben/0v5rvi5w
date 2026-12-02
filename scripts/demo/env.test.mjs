@@ -45,7 +45,7 @@ test.skipIf(!real)('starts five sessions in their start states, takes a prompt, 
     const views = await board(demo.url);
     expect(views.map(v => v.name).sort()).toEqual(SESSIONS.map(s => s.name).sort());
     for (const s of SESSIONS) expect([s.name, views.find(v => v.name === s.name).state]).toEqual([s.name, START_STATE[s.start]]);
-    for (const v of views) { expect(v.cwd.startsWith(join(demo.root, 'home', 'demo'))).toBe(true); expect(v.control).toBe('tmux'); }
+    for (const v of views) { expect(v.cwd.startsWith('/home/dev/demo/')).toBe(true); expect(v.control).toBe('tmux'); }
 
     const target = views.find(v => v.name === 'checkout-discounts');
     const r = await fetch(`${demo.url}/api/sessions/${encodeURIComponent(target.key)}/prompt`, {

@@ -11,6 +11,12 @@ import { SESSIONS } from './lib.mjs';
 const exec = promisify(execFile);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+/**
+ * The home folder the sessions report. It does not exist: the stand-ins really run under the temporary home,
+ * and a real path there would put a temporary folder name on screen.
+ */
+export const SHOWN_HOME = '/home/dev';
+
 /** The board state each start state of the scenario must show before the recording begins. */
 export const START_STATE = { idle: 'idle', working: 'working', blocked: 'blocked', finished: 'done-unseen' };
 
@@ -99,7 +105,7 @@ export async function startDemo({ repoRoot, port = 4787, log = () => {}, scripts
 
     for (const s of SESSIONS) {
       await tmux('new-session', '-d', '-s', s.key, '-x', '120', '-y', '30', '-c', join(home, s.folder),
-        'env', `DEMO_HOOKS=${hooks}`, `DEMO_CONFIG_DIR=${configDir}`, process.execPath, join(scripts, 'standin.mjs'), s.key);
+        'env', `DEMO_HOOKS=${hooks}`, `DEMO_CONFIG_DIR=${configDir}`, `DEMO_CWD=${join(SHOWN_HOME, s.folder)}`, process.execPath, join(scripts, 'standin.mjs'), s.key);
     }
     // A session that starts idle has finished a turn that was already looked at.
     const idle = SESSIONS.filter(s => s.start === 'idle').map(s => s.name);

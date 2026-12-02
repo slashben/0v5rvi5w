@@ -14,7 +14,8 @@ const configDir = process.env.DEMO_CONFIG_DIR;
 if (!me || !hooks || !configDir) { console.error('usage: standin.mjs <session key>, with DEMO_HOOKS and DEMO_CONFIG_DIR set'); process.exit(2); }
 
 const sessionId = randomUUID();
-const cwd = process.cwd();
+// The folder the board shows. The demo names one under an invented home, so that no temporary path is on screen.
+const cwd = process.env.DEMO_CWD || process.cwd();
 const session = { sessionId, cwd, transcriptPath: transcriptPath(configDir, cwd, sessionId) };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -25,8 +26,11 @@ const procStart = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
 mkdirSync(dirname(session.transcriptPath), { recursive: true });
 writeFileSync(session.transcriptPath, '');
 mkdirSync(join(configDir, 'sessions'), { recursive: true });
-writeFileSync(join(configDir, 'sessions', `${process.pid}.json`),
-  JSON.stringify(registryEntry({ pid: process.pid, procStart, sessionId, cwd, name: me.name })));
+// Claude Code keeps its status here: busy during a turn, idle after. The service ends a turn that the
+// registry has called idle for a while, so a stand-in that left it at idle would lose its turns.
+const registry = status => writeFileSync(join(configDir, 'sessions', `${process.pid}.json`),
+  JSON.stringify(registryEntry({ pid: process.pid, procStart, sessionId, cwd, name: me.name, status })));
+registry('idle');
 
 const write = line => appendFileSync(session.transcriptPath, line + '\n');
 /** Runs a hook script with the payload on stdin, as Claude Code does; resolves when the script exits. */
@@ -61,6 +65,7 @@ async function play(step) {
   if ('prompt' in step) {
     const text = step.prompt ?? typed;
     write(userLine(text, Date.now()));
+    registry('busy');
     return hook('UserPromptSubmit', { prompt: text });
   }
   if (step.say !== undefined) return write(assistantLine({ text: step.say, model: me.model }, Date.now()));
@@ -78,6 +83,7 @@ async function play(step) {
   }
   if (step.stop !== undefined) {
     write(assistantLine({ text: step.stop, model: me.model }, Date.now()));
+    registry('idle');
     return hook('Stop', { last_assistant_message: step.stop });
   }
 }

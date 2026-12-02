@@ -12,6 +12,10 @@ test('a registry entry is one the service accepts', () => {
   writeFileSync(join(dir, 'sessions', '42.json'), JSON.stringify(registryEntry({ pid: 42, procStart: '7', sessionId: 's1', cwd: '/h/demo/webshop', name: 'checkout' })));
   expect(scanRegistry([dir], () => '7')).toMatchObject([{ pid: 42, sessionId: 's1', name: 'checkout', cwd: '/h/demo/webshop', kind: 'interactive' }]);
 });
+test('a registry entry carries the status it is given, idle when none', () => {
+  expect(registryEntry({ pid: 1, procStart: '1', sessionId: 's', cwd: '/w', name: 'n' }).status).toBe('idle');
+  expect(registryEntry({ pid: 1, procStart: '1', sessionId: 's', cwd: '/w', name: 'n', status: 'busy' }).status).toBe('busy');
+});
 test('transcript lines parse into a prompt, text, a tool and its result', () => {
   const items = assemble([
     userLine('Add a discount field', 1000),

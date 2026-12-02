@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
 /** A session registry file as Claude Code writes it, reduced to what the service reads. */
-export function registryEntry({ pid, procStart, sessionId, cwd, name }) {
-  return { pid, procStart, sessionId, cwd, name, kind: 'interactive', status: 'idle', statusUpdatedAt: Date.now() };
+export function registryEntry({ pid, procStart, sessionId, cwd, name, status = 'idle' }) {
+  return { pid, procStart, sessionId, cwd, name, kind: 'interactive', status, statusUpdatedAt: Date.now() };
 }
 
 export function transcriptPath(configDir, cwd, sessionId) {
