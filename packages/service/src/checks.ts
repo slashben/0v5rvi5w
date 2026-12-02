@@ -75,7 +75,7 @@ export async function checkWindowCalls(probe: Probe): Promise<Check> {
     ? { id: 'window-calls', status: 'ok', text: 'Window Calls extension is active' }
     : {
       id: 'window-calls', status: 'warn', text: 'Window Calls extension is not active: jumping to terminal windows will not work',
-      fix: `install and enable the GNOME extension ${WINDOW_CALLS}`,
+      fix: 'install "Window Calls" from https://extensions.gnome.org/extension/4724/window-calls/ or with the Extension Manager app, and enable it. If it does not appear after installing, log out and back in',
     };
 }
 

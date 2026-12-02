@@ -116,6 +116,7 @@ describe('checkWindowCalls', () => {
       const c = await checkWindowCalls(probe(out));
       expect(c.status).toBe('warn');
       expect(c.text).toBe('Window Calls extension is not active: jumping to terminal windows will not work');
+      expect(c.fix).toBe('install "Window Calls" from https://extensions.gnome.org/extension/4724/window-calls/ or with the Extension Manager app, and enable it. If it does not appear after installing, log out and back in');
     }
   });
 });
