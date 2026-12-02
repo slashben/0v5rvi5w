@@ -112,13 +112,13 @@ describe('runDoctor', () => {
     allPrograms();
     const r = await runDoctor(deps(health({ checks: [okCheck('tmux', join(bin, 'tmux')), okCheck('gnome-terminal', join(bin, 'gnome-terminal')), okCheck('zenity', join(bin, 'zenity')), missing('claude')] })));
     expect(r.exitCode).toBe(1);
-    expect(r.lines.at(-1)).toBe(`FAIL  claude: the service cannot find it; ${bin} is not on the service's PATH. Fix: 0v5rvi5w install`);
+    expect(r.lines.at(-1)).toBe(`FAIL  claude: the service cannot find it (it looks at the path install recorded, then its own PATH). Fix: 0v5rvi5w install`);
   });
   it('service cannot find zenity: FAIL names the folder', async () => {
     allPrograms();
     const r = await runDoctor(deps(health({ checks: [okCheck('tmux', join(bin, 'tmux')), okCheck('gnome-terminal', join(bin, 'gnome-terminal')), missing('zenity')] })));
     expect(r.exitCode).toBe(1);
-    expect(r.lines.at(-1)).toBe(`FAIL  zenity: the service cannot find it; ${bin} is not on the service's PATH. Fix: 0v5rvi5w install`);
+    expect(r.lines.at(-1)).toBe(`FAIL  zenity: the service cannot find it; ${bin} is not on the service's PATH. Fix: install zenity system-wide (sudo apt install zenity)`);
   });
   it('version mismatch is a fail', async () => {
     allPrograms();

@@ -69,6 +69,7 @@ grep -q '^ok    hooks in ~/.claude' "$log/doctor.log" || fail "doctor does not s
 grep -q '^ok    hook scripts in ' "$log/doctor.log" || fail "doctor does not accept the installed hook scripts"
 grep -q '^ok    0v5rvi5w command at ' "$log/doctor.log" || fail "doctor does not find the command on the PATH"
 grep -q '^warn  tmux not found' "$log/doctor.log" || fail "doctor does not warn about the missing tmux"
+grep '^FAIL' "$log/doctor.log" && fail "doctor reports a failure on a working install"
 ok "doctor reports the service, the hooks, the command and the missing tmux"
 
 kill "$serve_pid"; wait "$serve_pid" 2>/dev/null || true

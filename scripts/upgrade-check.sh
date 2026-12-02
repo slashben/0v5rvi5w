@@ -56,6 +56,7 @@ grep -q '^ok    service is running on port 4777' "$log/doctor.log" || { cat "$lo
 grep -q '^ok    hooks in ~/.claude' "$log/doctor.log" || { cat "$log/doctor.log"; fail "doctor does not accept the hooks"; }
 grep -q '^ok    hook scripts in ' "$log/doctor.log" || { cat "$log/doctor.log"; fail "doctor does not accept the hook scripts"; }
 grep -q '^ok    0v5rvi5w command at ' "$log/doctor.log" || { cat "$log/doctor.log"; fail "doctor does not find the command on the PATH"; }
+grep '^FAIL' "$log/doctor.log" && fail "doctor reports a failure after the upgrade"
 ok "doctor accepts the service, the hooks, the hook scripts and the command"
 
 echo "upgrade check passed on $(node --version)"

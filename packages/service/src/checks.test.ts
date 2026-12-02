@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  checkCommand, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, serviceChecks, type Probe,
+  checkClaude, checkCommand, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, serviceChecks, type Probe,
 } from './checks.js';
 import type { Config } from './config.js';
 import { paths } from './install/plan.js';
@@ -111,11 +111,21 @@ describe('checkWindowCalls', () => {
   it('is ok when the extension is ACTIVE', async () => {
     expect(await checkWindowCalls(probe('  State: ACTIVE\n'))).toEqual({ id: 'window-calls', status: 'ok', text: 'Window Calls extension is active' });
   });
-  it('not installed: the fix is the command that makes GNOME offer to install it', async () => {
-    const c = await checkWindowCalls(probe(new Error('Extension "window-calls@domandoman.xyz" doesn\'t exist')));
+  const gnome = (info: string | Error, list: string | Error): Probe => ({
+    env: { PATH: bin }, nodeVersion: '20.11.0',
+    exec: async (_cmd, args) => { const r = args[0] === 'info' ? info : list; if (r instanceof Error) throw r; return { stdout: r }; },
+  });
+  it('not installed (GNOME answers, and does not list it): the fix is the command that makes GNOME offer to install it', async () => {
+    const c = await checkWindowCalls(gnome(new Error('exit 2'), 'ubuntu-dock@ubuntu.com\n'));
     expect(c.status).toBe('warn');
     expect(c.text).toBe('Window Calls extension is not installed: jumping to windows will not work');
     expect(c.fix).toBe('run `gdbus call --session --timeout 120 --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Extensions.InstallRemoteExtension window-calls@domandoman.xyz` once and choose Install in the dialog that GNOME shows');
+  });
+  it('GNOME cannot be asked (no desktop session here): says so, and does not tell the user to install', async () => {
+    const c = await checkWindowCalls(gnome(new Error('no bus'), new Error('no bus')));
+    expect(c.status).toBe('warn');
+    expect(c.text).toBe('could not ask GNOME about the Window Calls extension: jumping to windows may not work');
+    expect(c.fix).toBe('run 0v5rvi5w doctor in a terminal on the GNOME desktop');
   });
   it('installed but not active: the fix is to enable it', async () => {
     const c = await checkWindowCalls(probe('  State: INACTIVE\n'));
@@ -231,8 +241,13 @@ it('formatCheck pads the label and appends the fix', () => {
 });
 
 it('a missing claude is a warning that says what will not work', () => {
-  const c = checkProgram('claude', probe());
+  const c = checkClaude(probe());
   expect(c.status).toBe('warn');
   expect(c.text).toBe('claude not found: "New session" and "Resume…" cannot start Claude Code');
-  expect(c.fix).toBe('install Claude Code (https://code.claude.com/docs/en/setup) and make sure "claude" is on the PATH');
+  expect(c.fix).toBe('install Claude Code (https://code.claude.com/docs/en/setup), then run 0v5rvi5w install');
+});
+
+it('claude is found through the path install recorded, when the PATH does not have it', () => {
+  const recorded = join(root, 'claude'); writeFileSync(recorded, '#!/bin/sh\n'); chmodSync(recorded, 0o755);
+  expect(checkClaude(probe('', { PATH: bin, OVERVIEW_CLAUDE_FOUND: recorded }))).toEqual({ id: 'claude', status: 'ok', text: `claude at ${recorded}`, path: recorded });
 });

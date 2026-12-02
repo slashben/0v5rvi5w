@@ -309,10 +309,14 @@ is `vagrant up`, wait, `vagrant reload --provision` (see
    the service before the desktop session adds `~/.local/bin` to the PATH,
    and that is where Claude Code's installer puts it. It worked right after
    `install` only because `install` restarts the service from a shell.
-   `install` now records the installing shell's PATH in the unit (the same
-   idea as the recorded tmux path of #20). `doctor` has a `claude` line, and
-   fails when the shell finds `claude` and the service does not; the fix it
-   names is `0v5rvi5w install`.
+   `install` now records where it found `claude` in the unit
+   (`OVERVIEW_CLAUDE_FOUND`, used first while that file exists, then the
+   PATH: the same rule as the recorded tmux of #20). A first fix recorded
+   the installing shell's whole PATH; the final review showed that this
+   carries a virtualenv or similar from the installing shell into every
+   session the dashboard starts, so it was replaced. `doctor` has a `claude`
+   line, and fails when the shell finds `claude` and the service does not;
+   the fix it names is `0v5rvi5w install`.
 4. **The settings backup was not always the user's file.** When the first
    install created `settings.json`, a later install backed up that file, with
    our hooks in it. `install` now backs up only a file that does not carry
@@ -340,10 +344,21 @@ Uninstalling does not close terminal windows or end Claude sessions.
   `0v5rvi5w doctor` and follow its fixes. Window Calls is installed with the
   command `doctor` prints, confirmed in GNOME's own dialog.
 - Upgrade: `npm install -g <new tarball>`, then `0v5rvi5w install` again.
-- After changing where `claude`, `tmux` or other tools live, run
-  `0v5rvi5w install` again: the service uses the PATH recorded then.
+- After changing where `claude` or `tmux` live, run `0v5rvi5w install`
+  again: the service uses the paths recorded then.
 - A VS Code window needs a folder open for the jump to find it.
 - The list of leftovers above, and the two removal commands in order.
+
+### Final review
+
+One independent review of the whole branch. Its five important findings were
+fixed, test first: the recorded PATH (above); a recorded path that cannot be
+written into the unit is now reported instead of silently dropped; the backup
+rule now asks whether the file has a hook of ours, so a file with an empty
+`hooks` object is still backed up, and the messages promise a backup only
+when there is one; `doctor` no longer says "not installed" about Window
+Calls when it simply cannot reach GNOME (as over ssh); and the container and
+upgrade checks now fail on any `FAIL` line from `doctor`.
 
 ### Not done, or still open
 
