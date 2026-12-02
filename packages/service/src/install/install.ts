@@ -132,7 +132,9 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
     emit(`${would}add hooks to ${plan.file}${plan.exists ? ` (backup at settings.json${BAK} if none yet)` : ' (new file)'}`);
     if (dry) continue;
     const bak = plan.file + BAK;
-    if (plan.exists && !existsSync(bak)) { copyFileSync(plan.file, bak); chmodSync(bak, plan.mode); }
+    // Only a file we have not touched is the user's original; one that already has our hooks is not worth keeping.
+    const untouched = JSON.stringify(removeHooks(plan.settings)) === JSON.stringify(plan.settings);
+    if (plan.exists && untouched && !existsSync(bak)) { copyFileSync(plan.file, bak); chmodSync(bak, plan.mode); }
     writeAtomic(plan.file, next!, plan.mode);
   }
 

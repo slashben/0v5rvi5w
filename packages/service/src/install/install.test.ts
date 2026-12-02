@@ -74,6 +74,13 @@ describe('install', () => {
     expect(unit).toContain('WantedBy=default.target');
   });
 
+  it('does not back up a settings.json that already carries our hooks: it would not be the user\'s original', async () => {
+    const one = { ...config, configDirs: [cfgA] };
+    await inst(one, { home, exec, vsixPath: vsix, tmuxPath: null }); // creates settings.json: nothing to back up
+    await inst(one, { home, exec, vsixPath: vsix, tmuxPath: null }); // an upgrade: the file now exists, with our hooks
+    expect(existsSync(join(cfgA, 'settings.json.0v5rvi5w-bak'))).toBe(false);
+  });
+
   it('creates settings.json when the dir exists without one; keeps first backup', async () => {
     await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     expect(existsSync(join(cfgA, 'settings.json'))).toBe(true);
