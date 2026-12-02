@@ -32,7 +32,7 @@ export function makeJump(deps: JumpDeps): (key: string) => Promise<JumpResult> {
         try { shown = await hub.show(chain); } catch { return fail('VS Code did not respond'); }
         if (!shown.ok) return fail('VS Code did not respond');
         const ws = shown.workspaceName ?? '';
-        if (ws === '') return fail('window not found');
+        if (ws === '') return fail('this VS Code window has no folder open, so it cannot be found; open a folder in it');
         match = wins => matchVsCode(wins, ws);
         break;
       }

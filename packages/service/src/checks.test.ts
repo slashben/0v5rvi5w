@@ -111,13 +111,17 @@ describe('checkWindowCalls', () => {
   it('is ok when the extension is ACTIVE', async () => {
     expect(await checkWindowCalls(probe('  State: ACTIVE\n'))).toEqual({ id: 'window-calls', status: 'ok', text: 'Window Calls extension is active' });
   });
-  it('warns otherwise, also when gnome-extensions is missing', async () => {
-    for (const out of ['  State: INACTIVE\n', new Error('ENOENT')]) {
-      const c = await checkWindowCalls(probe(out));
-      expect(c.status).toBe('warn');
-      expect(c.text).toBe('Window Calls extension is not active: jumping to terminal windows will not work');
-      expect(c.fix).toBe('install "Window Calls" from https://extensions.gnome.org/extension/4724/window-calls/ or with the Extension Manager app, and enable it. If it does not appear after installing, log out and back in');
-    }
+  it('not installed: the fix is the command that makes GNOME offer to install it', async () => {
+    const c = await checkWindowCalls(probe(new Error('Extension "window-calls@domandoman.xyz" doesn\'t exist')));
+    expect(c.status).toBe('warn');
+    expect(c.text).toBe('Window Calls extension is not installed: jumping to windows will not work');
+    expect(c.fix).toBe('run `gdbus call --session --dest org.gnome.Shell.Extensions --object-path /org/gnome/Shell/Extensions --method org.gnome.Shell.Extensions.InstallRemoteExtension window-calls@domandoman.xyz` and choose Install in the dialog that GNOME shows');
+  });
+  it('installed but not active: the fix is to enable it', async () => {
+    const c = await checkWindowCalls(probe('  State: INACTIVE\n'));
+    expect(c.status).toBe('warn');
+    expect(c.text).toBe('Window Calls extension is not active: jumping to windows will not work');
+    expect(c.fix).toBe('run `gnome-extensions enable window-calls@domandoman.xyz`. If it is still not active, log out and back in');
   });
 });
 
