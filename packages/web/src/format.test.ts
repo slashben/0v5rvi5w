@@ -37,6 +37,12 @@ describe('boxLine', () => {
     expect(boxLine(v({ state: 'idle', since: NOW - 3 * 86400_000 }), NOW)).toBe('Finished 3d ago');
     expect(boxLine(v({ state: 'idle', since: 0 }), NOW)).toBe('No activity yet');
   });
+  it('in the first minute says "just now" without "ago"', () => {
+    const since = NOW - 20_000;
+    expect(boxLine(v({ state: 'done-unseen', since, line: 'Digest sent' }), NOW)).toBe('✓ Done just now: "Digest sent"');
+    expect(boxLine(v({ state: 'done-unseen', since, line: '' }), NOW)).toBe('✓ Done just now');
+    expect(boxLine(v({ state: 'idle', since }), NOW)).toBe('Finished just now');
+  });
 });
 
 describe('model names', () => {

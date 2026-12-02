@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ResumeList, ResumeRow } from '@0v5rvi5w/service/history';
 import { fetchResumeList, resumeSession } from './api';
-import { ago } from './format';
+import { timeAgo } from './format';
 
 /** `/home/me/x` shown as `~/x`. */
 function short(path: string, home: string): string {
@@ -14,10 +14,6 @@ function norm(path: string, home: string): string {
   return full.replace(/\/+$/, '') || '/';
 }
 const label = (r: ResumeRow): string => r.name || r.title || '(untitled)';
-function when(ms: number): string {
-  const a = ago(ms);
-  return a === 'just now' ? a : `${a} ago`;
-}
 
 /** Choose a workspace, then one of its closed sessions, and resume it in a new terminal window. All checks are the service's. */
 export function ResumeSession({ initialCwd, onClose }: { initialCwd?: string; onClose: () => void }) {
@@ -92,7 +88,7 @@ export function ResumeSession({ initialCwd, onClose }: { initialCwd?: string; on
                 <span class="rs-text">
                   <span class="rs-line">
                     <span class="rs-name">{label(r)}</span>
-                    <span class="rs-when">{when(Date.now() - r.lastActive)}</span>
+                    <span class="rs-when">{timeAgo(Date.now() - r.lastActive)}</span>
                     <span class="rs-config">{short(r.configDir, home)}</span>
                   </span>
                   <span class="rs-prompt" title={r.lastPrompt}>{r.lastPrompt}</span>

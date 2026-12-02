@@ -258,10 +258,11 @@ temporary folder path.
   `doctor` (no FAIL) and `uninstall`. The unit points at the root-owned
   package and nothing in that package changes. The README names both forms.
 - **The GIF.** `npm run demo` writes `docs/images/demo.gif`: 1200×720,
-  20.9 s, 0.38 MB. The stand-ins report a folder under `/home/dev`, which
+  19.8 s, 0.41 MB. The stand-ins report a folder under `/home/dev`, which
   does not exist, because the panel shows the full folder path and the real
   one is a temporary folder. The panel is closed with its × button: a click
   on the board only narrows it.
-- **Found, not fixed (product).** In the first minute a box reads "Done
-  just now ago" or "Finished just now ago" (`ago()` in
-  `packages/web/src/format.ts`). It is visible in the GIF.
+- **Found and fixed (product), on Ben's decision.** In the first minute a
+  box read "Done just now ago" or "Finished just now ago". `timeAgo()` in
+  `packages/web/src/format.ts` now leaves "ago" out after "just now", and
+  the GIF was recorded again.
