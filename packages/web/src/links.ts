@@ -7,19 +7,27 @@ export const OUTSIDE_TITLE = "Outside this session's workspace";
 const LINE = '(?::\\d+(?:[-:]\\d+)?|#L\\d+(?:-L?\\d+)?)?';
 const HAS_EXTENSION = new RegExp(`\\.[A-Za-z0-9_+-]{1,10}${LINE}$`);
 const isWeb = (s: string): boolean => /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^mailto:/i.test(s);
+/** Tells whether a name (without the `/`) is a slash command. */
+export type IsCommand = (name: string) => boolean;
+/** `/name` with nothing after it is a slash command when the list knows it, not a path at the root. */
+export const isSlashCommand = (s: string, isCommand?: IsCommand): boolean => {
+  const name = /^\/([\w:.-]+)$/.exec(s)?.[1];
+  return name !== undefined && isCommand?.(name) === true;
+};
 
 /**
  * Whether a backtick span may name a file: no whitespace, not an address, and it has a `/` or ends in an
- * extension (with an optional line). Only a candidate: the service decides whether the file exists.
+ * extension (with an optional line), and it is not a slash command. Only a candidate: the service decides
+ * whether the file exists.
  */
-export function isCandidate(span: string): boolean {
-  if (!span || span.length > MAX_SPAN || /\s/.test(span) || isWeb(span)) return false;
+export function isCandidate(span: string, isCommand?: IsCommand): boolean {
+  if (!span || span.length > MAX_SPAN || /\s/.test(span) || isWeb(span) || isSlashCommand(span, isCommand)) return false;
   if (!/[A-Za-z0-9_]/.test(span)) return false;
   return span.includes('/') || HAS_EXTENSION.test(span) || /^\.[A-Za-z0-9_-]+$/.test(span);
 }
 
 /** The file references Claude wrote in a message: path-like code spans and links that are not web addresses. */
-export function candidatesOf(markdown: string): string[] {
+export function candidatesOf(markdown: string, isCommand?: IsCommand): string[] {
   if (!markdown.includes('`') && !markdown.includes('](')) return [];
   let tokens: Token[];
   try { tokens = marked.lexer(markdown, { gfm: true, breaks: true }); } catch { return []; }
@@ -28,8 +36,9 @@ export function candidatesOf(markdown: string): string[] {
     for (const tok of list ?? []) {
       const t = tok as Tokens.Generic;
       if (t.type === 'code') continue;
-      if (t.type === 'codespan') { if (isCandidate(t.text)) out.add(t.text); continue; }
-      if (t.type === 'link' && typeof t.href === 'string' && !isWeb(t.href) && t.href.length <= MAX_SPAN && !t.href.startsWith('#')) out.add(t.href);
+      if (t.type === 'codespan') { if (isCandidate(t.text, isCommand)) out.add(t.text); continue; }
+      if (t.type === 'link' && typeof t.href === 'string' && !isWeb(t.href) && t.href.length <= MAX_SPAN && !t.href.startsWith('#')
+        && !isSlashCommand(t.href, isCommand)) out.add(t.href);
       if (t.type === 'list') for (const i of (t as Tokens.List).items) walk(i.tokens);
       else if (t.type === 'table') {
         const tb = t as Tokens.Table;

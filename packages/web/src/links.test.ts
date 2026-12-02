@@ -12,6 +12,14 @@ describe('isCandidate', () => {
       expect(isCandidate(s), s).toBe(false);
     }
   });
+  it('refuses a slash command, but not a path that only looks like one', () => {
+    const isCommand = (n: string) => n === 'remote-control' || n === 'superpowers:brainstorming';
+    expect(isCandidate('/remote-control', isCommand)).toBe(false);
+    expect(isCandidate('/superpowers:brainstorming', isCommand)).toBe(false);
+    expect(isCandidate('/etc', isCommand)).toBe(true);
+    expect(isCandidate('/remote-control/a.ts', isCommand)).toBe(true);
+    expect(isCandidate('/remote-control')).toBe(true);
+  });
 });
 
 describe('candidatesOf', () => {
@@ -21,6 +29,9 @@ describe('candidatesOf', () => {
   });
   it('skips fenced blocks, prose and plain text paths', () => {
     expect(candidatesOf('```\nsrc/a.ts\n`b.ts`\n```\n\nplain src/c.ts in prose and <code>d.ts</code>\n')).toEqual([]);
+  });
+  it('leaves out slash commands, in code spans and in links', () => {
+    expect(candidatesOf('Run `/compact`, see [x](/compact) and `/etc/hosts`.', n => n === 'compact')).toEqual(['/etc/hosts']);
   });
   it('returns nothing for text without candidates', () => {
     expect(candidatesOf('')).toEqual([]);

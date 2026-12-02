@@ -336,6 +336,19 @@ describe('file links', () => {
     expect(history.length).toBe(n + 1);
   });
 
+  it('a slash command in Claude\'s text is plain code, not a path to resolve', async () => {
+    vi.mocked(api.fetchCommands).mockResolvedValueOnce({ commands: [{ name: 'compact', description: '', argumentHint: '', builtin: true }], available: true });
+    vi.mocked(api.resolveFiles).mockImplementation(async (_k, c) => c.map(() => ({ kind: 'outside' as const })));
+    vi.mocked(api.fetchTranscript).mockResolvedValue([
+      { kind: 'assistant', id: 'a', at: 2, text: 'Use `/remote-control` or `/compact`, not `/etc/hosts`.' },
+    ]);
+    const { container } = open();
+    await waitFor(() => expect(container.querySelectorAll('.disabled-link')).toHaveLength(1));
+    await waitFor(() => expect(container.querySelector('.disabled-link')!.textContent).toBe('/etc/hosts'));
+    expect(vi.mocked(api.resolveFiles).mock.calls.flatMap(c => c[1])).not.toContain('/remote-control');
+    vi.mocked(api.resolveFiles).mockImplementation(async (_k, c) => c.map(() => null));
+  });
+
   it('a folder reference opens the tree at that folder', async () => {
     vi.mocked(api.resolveFiles).mockResolvedValueOnce([{ kind: 'dir', path: 'packages/web' }]);
     vi.mocked(api.fetchTranscript).mockResolvedValue([{ kind: 'assistant', id: 'a', at: 2, text: 'In `packages/web/`.' }]);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandOf, suggest, typingCommand } from './slash';
+import { commandOf, isCommandName, suggest, typingCommand } from './slash';
 
 const list = ['copy', 'color', 'config', 'compact', 'context', 'autocompact', 'plugin:co-skill', 'co'].map(name => ({ name, description: '', argumentHint: '', builtin: true }));
 
@@ -27,5 +27,13 @@ describe('slash', () => {
     expect(suggest(list, 'co', 3).map(c => c.name)).toEqual(['co', 'copy', 'color']);
     expect(suggest(list, 'zzz')).toEqual([]);
     expect(suggest(list, '')).toHaveLength(8);
+  });
+  it('isCommandName knows the listed commands and the interactive ones the list leaves out', () => {
+    const known = isCommandName(list);
+    expect(known('compact')).toBe(true);
+    expect(known('plugin:co-skill')).toBe(true);
+    for (const n of ['remote-control', 'plugin', 'help', 'resume', 'exit']) expect(known(n), n).toBe(true);
+    expect(known('etc')).toBe(false);
+    expect(isCommandName([])('remote-control')).toBe(true);
   });
 });

@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PanelItem } from '@0v5rvi5w/core';
 import type { SessionView } from '@0v5rvi5w/service/store';
-import { fetchTranscript, markSeen, quitSession } from './api';
+import { fetchCommands, fetchTranscript, markSeen, quitSession } from './api';
 import { REMOTE_TITLE, boxLine, modelName } from './format';
 import { AskCard } from './AskCard';
-import { isCandidate, OUTSIDE_TITLE, toolFile } from './links';
+import { isCandidate, isSlashCommand, OUTSIDE_TITLE, toolFile } from './links';
 import { Markdown, type LinkState } from './Markdown';
 import { Background } from './Background';
 import { PromptBox } from './PromptBox';
+import { isCommandName } from './slash';
 import { Working } from './Working';
 import { useWorking } from './useWorking';
 import { captureAnchor, restoreAnchor, type Anchor } from './scrollAnchor';
@@ -120,16 +121,26 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
 
   // File references Claude wrote: the service says which are files of this session's folder.
   const texts = useMemo(() => items.filter(i => i.kind === 'assistant').map(i => i.text ?? ''), [items]);
-  const lookup = useFileLinks(view.key, texts);
+  // A `/name` that is a slash command is not a path at the root; the list is the session's own.
+  const [commands, setCommands] = useState<Parameters<typeof isCommandName>[0]>([]);
+  useEffect(() => {
+    let live = true;
+    setCommands([]);
+    void fetchCommands(view.key).then(l => { if (live) setCommands(l.commands); });
+    return () => { live = false; };
+  }, [view.key]);
+  const isCommand = useMemo(() => isCommandName(commands), [commands]);
+  const lookup = useFileLinks(view.key, texts, isCommand);
   const working = useWorking(view, items);
   const fileLink = (candidate: string): LinkState | undefined => {
+    if (isSlashCommand(candidate, isCommand)) return undefined;
     const r = lookup(candidate);
     if (!r) return undefined;
     if (r.kind === 'outside') return { state: 'disabled', title: OUTSIDE_TITLE };
     const to = r.kind === 'dir' ? { dir: r.path } : { path: r.path, line: r.line, endLine: r.endLine };
     return { state: 'link', title: 'Open in Workspaces', onClick: () => navigate({ tab: 'workspaces', root: view.cwd, ...to }) };
   };
-  const codeLink = (span: string): LinkState | undefined => (isCandidate(span) ? fileLink(span) : undefined);
+  const codeLink = (span: string): LinkState | undefined => (isCandidate(span, isCommand) ? fileLink(span) : undefined);
 
   useLayoutEffect(() => {
     const el = scroller.current;
