@@ -1,5 +1,6 @@
 import { describeTool } from './describe.js';
-import type { Blocked, Ev, HookPayload, State, Tracked } from './types.js';
+import { dropStale, launchOf, parseTaskNotification, stopTargetOf } from './background.js';
+import type { BgTask, Blocked, Ev, HookPayload, State, Tracked } from './types.js';
 
 export const RECONCILE_MS = 5000;
 /** Hooks run async and can arrive out of order: a PreToolUse this soon after a permission block may predate it. */
@@ -111,6 +112,44 @@ function reduceHook(s: Tracked, at: number, p: HookPayload, describe: Describe):
   }
 }
 
+/** Replaces the task list; an empty one is stored as absent. Returns `s` itself when the list is unchanged. */
+function withTasks(s: Tracked, tasks: BgTask[]): Tracked {
+  if (tasks === (s.background ?? NONE)) return s;
+  return { ...s, background: tasks.length ? tasks : undefined };
+}
+const NONE: BgTask[] = [];
+
+function without(tasks: BgTask[], ids: string[]): BgTask[] {
+  const kept = tasks.filter(t => !ids.includes(t.id));
+  return kept.length === tasks.length ? tasks : kept;
+}
+
+/** Background task bookkeeping for a hook event; the session's state is decided separately. */
+function trackTasks(s: Tracked, at: number, p: HookPayload, describe: Describe): Tracked {
+  const tasks = s.background ?? NONE;
+  const launched = launchOf(p, at);
+  if (launched) return tasks.some(t => t.id === launched.id) ? s : withTasks(s, [...tasks, launched]);
+  if (!tasks.length) return s;
+  const stopped = stopTargetOf(p);
+  if (stopped) return withTasks(s, without(tasks, [stopped]));
+  switch (p.hook_event_name) {
+    case 'UserPromptSubmit': {
+      const note = parseTaskNotification(p.prompt ?? '');
+      return note?.status ? withTasks(s, without(tasks, [note.id])) : s;
+    }
+    case 'PreToolUse':
+    case 'PostToolUse':
+    case 'PostToolUseFailure': {
+      if (!p.agent_id || !tasks.some(t => t.id === p.agent_id)) return s;
+      const activity = p.hook_event_name === 'PreToolUse' ? describe(p.tool_name ?? '', p.tool_input) : undefined;
+      return withTasks(s, tasks.map(t => t.id !== p.agent_id ? t
+        : { ...t, lastEventAt: at, ...(activity ? { activity } : {}) }));
+    }
+    default:
+      return s;
+  }
+}
+
 function reduceRegistry(s: Tracked, e: Extract<Ev, { t: 'registry' }>): Tracked {
   const next: Tracked = { ...s, registry: { status: e.status, since: e.since, waitingFor: e.waitingFor } };
   if (s.hooked) return reconcile(next, e.at);
@@ -154,7 +193,7 @@ function reconcile(s: Tracked, at: number): Tracked {
 export function reduce(s: Tracked, e: Ev, describe: Describe = describeTool): Tracked {
   switch (e.t) {
     case 'hook':
-      return reduceHook({ ...s, hooked: true }, e.at, e.p, describe);
+      return reduceHook(trackTasks({ ...s, hooked: true }, e.at, e.p, describe), e.at, e.p, describe);
     case 'registry':
       return reduceRegistry(s, e);
     case 'seen': {
@@ -164,7 +203,15 @@ export function reduce(s: Tracked, e: Ev, describe: Describe = describeTool): Tr
     case 'model':
       // An older transcript entry must not replace what a later hook reported.
       return s.modelAt !== undefined && e.at < s.modelAt ? s : { ...s, model: e.model, modelAt: e.at };
-    case 'tick':
-      return s.hooked ? reconcile(s, e.at) : s;
+    case 'bg-ended':
+      return s.background ? withTasks(s, without(s.background, e.ids)) : s;
+    case 'bg-alive':
+      return s.background?.some(t => e.ids.includes(t.id))
+        ? withTasks(s, s.background.map(t => e.ids.includes(t.id) ? { ...t, lastEventAt: e.at } : t)) : s;
+    case 'tick': {
+      const live = s.background
+        ? withTasks(s, dropStale(s.background, e.at, s.state === 'blocked' ? s.blocked?.agentId : undefined)) : s;
+      return live.hooked ? reconcile(live, e.at) : live;
+    }
   }
 }

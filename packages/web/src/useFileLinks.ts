@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Resolved } from '@0v5rvi5w/service/workspaces';
 import { resolveFiles } from './api';
-import { candidatesOf } from './links';
+import { candidatesOf, isSlashCommand, type IsCommand } from './links';
 
 /** What the service said about a candidate; undefined while it has not answered. */
 export type LinkLookup = (candidate: string) => Resolved | undefined;
@@ -23,7 +23,7 @@ export function resetFileLinks(): void { answers.clear(); asked.clear(); }
  * Asks the service which file references in these texts are real files of the session's workspace.
  * An answer is always filed under the session it was asked for, whichever panel is open when it arrives.
  */
-export function useFileLinks(sessionKey: string, texts: string[]): LinkLookup {
+export function useFileLinks(sessionKey: string, texts: string[], isCommand?: IsCommand): LinkLookup {
   const [, bump] = useState(0);
   const perText = useRef(new Map<string, string[]>());
   const candidates = useMemo(() => {
@@ -33,8 +33,8 @@ export function useFileLinks(sessionKey: string, texts: string[]): LinkLookup {
       if (!c) { c = candidatesOf(t); perText.current.set(t, c); }
       for (const x of c) all.add(x);
     }
-    return [...all];
-  }, [texts.join('\0')]);
+    return [...all].filter(x => !isSlashCommand(x, isCommand));
+  }, [texts.join('\0'), isCommand]);
 
   useEffect(() => {
     let live = true;

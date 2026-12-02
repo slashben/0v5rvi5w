@@ -1,6 +1,6 @@
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { markSeen } from './api';
-import { REMOTE_TITLE, boxLine, modelFamily, modelName } from './format';
+import { REMOTE_TITLE, bgTitle, boxLine, modelFamily, modelName } from './format';
 import { useJump } from './useJump';
 
 export function Box({ view, now, selected, onOpen }: { view: SessionView; now: number; selected: boolean; onOpen: (key: string) => void }) {
@@ -11,7 +11,7 @@ export function Box({ view, now, selected, onOpen }: { view: SessionView; now: n
 
   return (
     <div
-      class={`box state-${view.state}${selected ? ' selected' : ''}${view.colorShared ? ' color-shared' : ''}`}
+      class={`box state-${view.state}${selected ? ' selected' : ''}${view.colorShared ? ' color-shared' : ''}${view.held ? ' held' : ''}`}
       style={{ '--stripe': `var(--ws-${view.color})` }}
       role="button"
       tabIndex={0}
@@ -24,6 +24,12 @@ export function Box({ view, now, selected, onOpen }: { view: SessionView; now: n
         {view.remoteUrl && (
           <a class="remote" href={view.remoteUrl} target="_blank" rel="noopener noreferrer"
             title={REMOTE_TITLE} aria-label={REMOTE_TITLE} onClick={e => e.stopPropagation()}>☁</a>
+        )}
+        {view.background.length > 0 && (
+          <span class="bg" title={bgTitle(view.background)}
+            aria-label={`${view.background.length} background task${view.background.length === 1 ? '' : 's'}`}>
+            ⧗ {view.background.length}
+          </span>
         )}
         <button class="jump" aria-label="Jump to terminal" onClick={doJump}>↗</button>
       </div>

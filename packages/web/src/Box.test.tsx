@@ -8,7 +8,7 @@ import { Box } from './Box';
 
 const view: SessionView = {
   key: '1', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'idle', column: 'idle',
-  hooked: true, line: '', since: 0, stateSince: 0, rev: 1, control: 'none', asks: [], awaitingAnswer: false, color: 0,
+  hooked: true, line: '', since: 0, stateSince: 0, rev: 1, control: 'none', asks: [], awaitingAnswer: false, color: 0, background: [], held: false,
 };
 const box = (v: SessionView) => render(<Box view={v} now={0} selected={false} onOpen={() => {}} />).container;
 afterEach(cleanup);
@@ -63,5 +63,31 @@ describe('Box Remote Control link', () => {
     expect(a.textContent).toBe('☁');
     fireEvent.click(a);
     expect(onOpen).not.toHaveBeenCalled();
+  });
+});
+
+const agent = { id: 'a1', kind: 'agent' as const, label: 'Review branch', agentType: 'general-purpose', startedAt: 0 };
+const cmd = { id: 'b1', kind: 'command' as const, label: 'npm run dev', startedAt: 0 };
+describe('Box background tasks', () => {
+  it('no badge without tasks', () => {
+    expect(box(view).querySelector('.bg')).toBeNull();
+  });
+  it('badge counts all kinds and lists them in the tooltip', () => {
+    const el = box({ ...view, background: [agent, cmd] }).querySelector('.box-top .bg')!;
+    expect(el.textContent).toBe('⧗ 2');
+    expect(el.getAttribute('title')).toBe('general-purpose: Review branch\ncommand: npm run dev');
+    expect(el.getAttribute('aria-label')).toBe('2 background tasks');
+  });
+  it('one task is named in the singular', () => {
+    expect(box({ ...view, background: [cmd] }).querySelector('.bg')!.getAttribute('aria-label')).toBe('1 background task');
+  });
+  it('a held box is marked and shows the waiting line with the time since the turn ended', () => {
+    const c = box({ ...view, state: 'done-unseen', column: 'working', held: true, background: [agent],
+      line: 'Waiting on 1 background agent', since: -65_000 });
+    expect(c.querySelector('.box')!.classList.contains('held')).toBe(true);
+    expect(c.querySelector('.line')!.firstChild!.textContent).toBe('Waiting on 1 background agent · 1 min');
+  });
+  it('a box with only a command is not marked held', () => {
+    expect(box({ ...view, background: [cmd] }).querySelector('.box')!.classList.contains('held')).toBe(false);
   });
 });

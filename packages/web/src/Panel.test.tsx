@@ -23,7 +23,7 @@ import { formatHash, parseHash } from './route';
 const view: SessionView = {
   key: '1', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'idle', column: 'idle',
   hooked: true, line: '', since: 0, stateSince: 0, rev: 1,
-  control: 'none', asks: [], awaitingAnswer: false, color: 0,
+  control: 'none', asks: [], awaitingAnswer: false, color: 0, background: [], held: false,
 };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.mocked(api.markSeen).mockClear(); vi.mocked(api.jump).mockClear(); });
 
@@ -474,6 +474,19 @@ describe('file links', () => {
     expect(history.length).toBe(n + 1);
   });
 
+  it('a slash command in Claude\'s text is plain code, not a path to resolve', async () => {
+    vi.mocked(api.fetchCommands).mockResolvedValueOnce({ commands: [{ name: 'compact', description: '', argumentHint: '', builtin: true }], available: true });
+    vi.mocked(api.resolveFiles).mockImplementation(async (_k, c) => c.map(() => ({ kind: 'outside' as const })));
+    vi.mocked(api.fetchTranscript).mockResolvedValue([
+      { kind: 'assistant', id: 'a', at: 2, text: 'Use `/remote-control` or `/compact`, not `/etc/hosts`.' },
+    ]);
+    const { container } = open();
+    await waitFor(() => expect(container.querySelectorAll('.disabled-link')).toHaveLength(1));
+    await waitFor(() => expect(container.querySelector('.disabled-link')!.textContent).toBe('/etc/hosts'));
+    expect(vi.mocked(api.resolveFiles).mock.calls.flatMap(c => c[1])).not.toContain('/remote-control');
+    vi.mocked(api.resolveFiles).mockImplementation(async (_k, c) => c.map(() => null));
+  });
+
   it('a folder reference opens the tree at that folder', async () => {
     vi.mocked(api.resolveFiles).mockResolvedValueOnce([{ kind: 'dir', path: 'packages/web' }]);
     vi.mocked(api.fetchTranscript).mockResolvedValue([{ kind: 'assistant', id: 'a', at: 2, text: 'In `packages/web/`.' }]);
@@ -683,6 +696,33 @@ describe('working spinner', () => {
     await flush();
     await stop();
     expect(status()?.textContent).toContain('Thinking…');
+  });
+
+  const agentTask = { id: 'a1', kind: 'agent' as const, label: 'Review branch', startedAt: T0 - 60_000 };
+
+  it('held: the spinner shows the waiting line and the task list sits above the prompt box', async () => {
+    render(draw({ ...live, state: 'done-unseen', column: 'working', held: true, background: [agentTask],
+      line: 'Waiting on 1 background agent', since: T0 - 30_000 }));
+    await flush();
+    expect(status()?.textContent).toContain('Waiting on 1 background agent');
+    expect(status()?.textContent).toContain('30s');
+    const list = screen.getByRole('list', { name: 'Background tasks' });
+    expect(list.closest('.panel-foot')).not.toBeNull();
+    expect(list.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('not held with a background command: the list shows, the spinner does not', async () => {
+    render(draw({ ...live, background: [{ id: 'b1', kind: 'command', label: 'npm run dev', startedAt: T0 }] }));
+    await flush();
+    expect(status()).toBeNull();
+    expect(screen.getByRole('list', { name: 'Background tasks' })).toBeTruthy();
+  });
+
+  it('held: nothing to interrupt, and a prompt can be sent', async () => {
+    render(draw({ ...live, state: 'idle', column: 'working', held: true, background: [agentTask], line: 'Waiting on 1 background agent' }));
+    await flush();
+    expect((screen.getByLabelText('Interrupt') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false);
   });
 
   it('backstop: the pending spinner goes 15 s after the send with nothing new', async () => {

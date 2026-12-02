@@ -9,7 +9,8 @@ const PENDING_LABEL = 'Working…';
 interface Pending { at: number; ids: Set<string>; state: SessionView['state']; stateSince: number }
 
 /**
- * What the working line at the bottom of the panel shows, if anything. It shows while the session works, and from
+ * What the working line at the bottom of the panel shows, if anything. It shows while the session works or waits
+ * on its background agents, and from
  * the moment a prompt is sent (`onSent`) until the session's state changes, a built-in command's output lands in
  * the transcript, or BACKSTOP_MS pass with nothing new. A successful interrupt (`onInterrupt`) hides it until the
  * state leaves "working": the tracked state lags an Esc interrupt by seconds.
@@ -42,7 +43,8 @@ export function useWorking(view: SessionView, items: PanelItem[]): {
   const onInterrupt = () => { setPending(undefined); setStopped(true); };
 
   let shown: { label: string; startedAt: number } | undefined;
-  if (!stopped && view.state === 'working') shown = { label: view.line || PENDING_LABEL, startedAt: view.since };
+  // Held: the turn is over but the session waits on its background agents; the view's line says so.
+  if (!stopped && (view.state === 'working' || view.held)) shown = { label: view.line || PENDING_LABEL, startedAt: view.since };
   else if (!stopped && live) shown = { label: PENDING_LABEL, startedAt: live.at };
   return { shown, onSent, onInterrupt };
 }
