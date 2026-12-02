@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { Commands, FRESH_MS, LOOKUP_ARGS, RETRY_MS, lookupCommands, lookupEnv, parseCommands, type SlashCommand } from './commands.js';
+import { claudePathFor, Commands, FRESH_MS, LOOKUP_ARGS, RETRY_MS, lookupCommands, lookupEnv, parseCommands, type SlashCommand } from './commands.js';
 
 const answer = (commands: unknown, over: Record<string, unknown> = {}) => JSON.stringify({
   type: 'control_response',
@@ -124,5 +124,18 @@ describe('Commands', () => {
   });
   it('ownPid is false for unrelated processes', () => {
     expect(new Commands(async () => []).ownPid(123)).toBe(false);
+  });
+});
+
+describe('claudePathFor', () => {
+  it('uses the running binary when the platform knows it, else claude from PATH', () => {
+    const saved = process.env.OVERVIEW_CLAUDE;
+    delete process.env.OVERVIEW_CLAUDE;
+    try {
+      expect(claudePathFor(1, '', () => '/opt/x/claude')).toBe('/opt/x/claude');
+      expect(claudePathFor(1, '', () => undefined)).toBe('claude');
+    } finally {
+      if (saved !== undefined) process.env.OVERVIEW_CLAUDE = saved;
+    }
   });
 });

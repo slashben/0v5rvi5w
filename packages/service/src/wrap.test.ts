@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -90,7 +90,8 @@ describe.skipIf(!tmux)('real tmux', () => {
     return `0v5-${pid}`;
   }
 
-  beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'ov-wrap-')); });
+  // realpath: on macOS the temp folder is behind a symlink (/var -> /private/var), and the shell reports the real one.
+  beforeAll(() => { dir = realpathSync(mkdtempSync(join(tmpdir(), 'ov-wrap-'))); });
   afterAll(() => { spawnSync(tmux!, ['-L', sock, 'kill-server']); rmSync(dir, { recursive: true, force: true }); });
 
   it('the pane running claude has history-limit 50000, mouse on, status off', async () => {
@@ -99,7 +100,9 @@ describe.skipIf(!tmux)('real tmux', () => {
     const [limit, panePid] = t('list-panes', '-t', s, '-F', '#{history_limit} #{pane_pid}').trim().split(' ');
     expect(limit).toBe('50000');
     // the pane's shell stays as claude's parent (it shows a failed claude's status)
-    const child = (): string => spawnSync('ps', ['-o', 'comm=', '--ppid', panePid], { encoding: 'utf8' }).stdout.trim();
+    // `ps --ppid` is GNU only, and macOS may print a path: list every process and keep the pane's children.
+    const child = (): string => spawnSync('ps', ['-axo', 'ppid=,comm='], { encoding: 'utf8' }).stdout.split('\n')
+      .map(l => /^\s*(\d+)\s+(.*\S)\s*$/.exec(l)).filter(m => m?.[1] === panePid).map(m => m![2].split('/').pop()).join('\n');
     await waitFor(() => child() === 'sleep');
     expect(child()).toBe('sleep');
     expect(t('list-windows', '-t', s).trim().split('\n')).toHaveLength(1);

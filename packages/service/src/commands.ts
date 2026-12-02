@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
-import { readlinkSync } from 'node:fs';
 import * as os from 'node:os';
 import { join } from 'node:path';
+import { linuxExeOf } from './procinfo.js';
 import { findOnPath } from './wrap.js';
 
 export interface SlashCommand { name: string; description: string; argumentHint: string; builtin: boolean }
@@ -105,10 +105,11 @@ export function lookupCommands(claudePath: string, cwd: string, env: NodeJS.Proc
 }
 
 /** The binary a running session uses (so the list matches its version), else `claude` on PATH. */
-export function claudePathFor(pid: number, pathEnv: string | undefined = process.env.PATH): string {
+export function claudePathFor(
+  pid: number, pathEnv: string | undefined = process.env.PATH, exeOf: (pid: number) => string | undefined = linuxExeOf,
+): string {
   if (process.env.OVERVIEW_CLAUDE) return process.env.OVERVIEW_CLAUDE;
-  try { return readlinkSync(`/proc/${pid}/exe`).replace(/ \(deleted\)$/, ''); } catch { /* not readable */ }
-  return findOnPath('claude', pathEnv) ?? 'claude';
+  return exeOf(pid) ?? findOnPath('claude', pathEnv) ?? 'claude';
 }
 
 export type Lookup = (claudePath: string, cwd: string, configDir: string) => Promise<SlashCommand[]>;

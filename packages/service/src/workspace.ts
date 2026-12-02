@@ -15,7 +15,9 @@ export type FileView =
   | { kind: 'error'; reason: 'File not found' | 'Not a file' | 'Could not read the file' };
 
 const real = (p: string): string | undefined => { try { return realpathSync(p); } catch { return undefined; } };
-const hasGit = (rel: string): boolean => rel.split(/[\\/]/).includes('.git');
+/** True for `.git` in any letter case: on a case-insensitive disk (the macOS default) `.GIT` is the same folder. */
+export const isGitName = (name: string): boolean => name.toLowerCase() === '.git';
+const hasGit = (rel: string): boolean => rel.split(/[\\/]/).some(isGitName);
 
 /**
  * The absolute real path of `rel` under `root`, when it is the root or inside it after symlinks are
@@ -48,7 +50,7 @@ export async function listDir(
   const abs = resolveInside(root, dir);
   if (abs === undefined || kindOf(abs) !== 'dir') return undefined;
   let names: string[];
-  try { names = readdirSync(abs).filter(n => n !== '.git'); } catch { return undefined; }
+  try { names = readdirSync(abs).filter(n => !isGitName(n)); } catch { return undefined; }
   const prefix = dir.replace(/\/+$/, '');
   const relOf = (n: string): string => (prefix ? `${prefix}/${n}` : n);
   const ignored = names.length ? await opts.ignored(root, names.map(relOf)) : new Set<string>();

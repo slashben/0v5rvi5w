@@ -1,0 +1,41 @@
+import { expect, test } from 'vitest';
+import { makeTick } from './tick.js';
+
+test('each step refreshes, then works with a running count', async () => {
+  const seen: number[] = [];
+  const tick = makeTick(async () => {}, n => { seen.push(n); }, () => {});
+  await tick(); await tick();
+  expect(seen).toEqual([1, 2]);
+});
+
+test('a step that comes while one is running does nothing', async () => {
+  const seen: number[] = [];
+  let refreshes = 0;
+  let release = (): void => {};
+  const tick = makeTick(() => { refreshes++; return new Promise<void>(r => { release = r; }); }, n => { seen.push(n); }, () => {});
+  const first = tick();
+  await tick();
+  expect(refreshes).toBe(1);
+  expect(seen).toEqual([]);
+  release(); await first;
+  expect(seen).toEqual([1]);
+  const next = tick(); release(); await next;
+  expect(refreshes).toBe(2);
+  expect(seen).toEqual([1, 2]);
+});
+
+test('a failed refresh is reported and the work still runs', async () => {
+  const seen: number[] = []; const errors: unknown[] = [];
+  const tick = makeTick(async () => { throw new Error('no ps'); }, n => { seen.push(n); }, e => { errors.push(e); });
+  await tick();
+  expect(seen).toEqual([1]);
+  expect(errors).toHaveLength(1);
+});
+
+test('failing work is reported and the next step still runs', async () => {
+  const seen: number[] = []; const errors: unknown[] = [];
+  const tick = makeTick(async () => {}, n => { seen.push(n); if (n === 1) throw new Error('boom'); }, e => { errors.push(e); });
+  await tick(); await tick();
+  expect(seen).toEqual([1, 2]);
+  expect(errors).toHaveLength(1);
+});

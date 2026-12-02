@@ -1,6 +1,6 @@
 import type { Typist } from './control.js';
 import type { JumpResult } from './http.js';
-import type { RegistryEntry } from './registry.js';
+import { sameStart, type RegistryEntry } from './registry.js';
 import type { SessionView } from './store.js';
 
 /** Longest wait for an interrupted turn to stop. */
@@ -24,7 +24,7 @@ export interface QuitDeps {
 export function processAlive(procStartOf: (pid: number) => string | undefined): QuitDeps['alive'] {
   return (pid, procStart) => {
     const cur = procStartOf(pid);
-    return cur !== undefined && (procStart === undefined || cur === procStart);
+    return cur !== undefined && (procStart === undefined || sameStart(cur, procStart));
   };
 }
 

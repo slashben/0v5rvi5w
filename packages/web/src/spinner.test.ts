@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { elapsed, glyphAt } from './working';
+import { elapsed, glyphAt } from './spinner';
 
 describe('elapsed', () => {
   it('formats seconds, minutes and hours like the terminal', () => {
