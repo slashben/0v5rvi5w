@@ -115,13 +115,19 @@ describe('checkWindowCalls', () => {
     const c = await checkWindowCalls(probe(new Error('Extension "window-calls@domandoman.xyz" doesn\'t exist')));
     expect(c.status).toBe('warn');
     expect(c.text).toBe('Window Calls extension is not installed: jumping to windows will not work');
-    expect(c.fix).toBe('run `gdbus call --session --dest org.gnome.Shell.Extensions --object-path /org/gnome/Shell/Extensions --method org.gnome.Shell.Extensions.InstallRemoteExtension window-calls@domandoman.xyz` and choose Install in the dialog that GNOME shows');
+    expect(c.fix).toBe('run `gdbus call --session --timeout 120 --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Extensions.InstallRemoteExtension window-calls@domandoman.xyz` once and choose Install in the dialog that GNOME shows');
   });
   it('installed but not active: the fix is to enable it', async () => {
     const c = await checkWindowCalls(probe('  State: INACTIVE\n'));
     expect(c.status).toBe('warn');
     expect(c.text).toBe('Window Calls extension is not active: jumping to windows will not work');
     expect(c.fix).toBe('run `gnome-extensions enable window-calls@domandoman.xyz`. If it is still not active, log out and back in');
+  });
+  it('installed but failed to start: only a new login clears that', async () => {
+    const c = await checkWindowCalls(probe('  Enabled: Yes\n  State: ERROR\n'));
+    expect(c.status).toBe('warn');
+    expect(c.text).toBe('Window Calls extension failed to start: jumping to windows will not work');
+    expect(c.fix).toBe('log out and back in');
   });
 });
 

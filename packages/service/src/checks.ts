@@ -69,22 +69,23 @@ export function checkProgram(id: Program, probe: Probe): Check {
 }
 
 export async function checkWindowCalls(probe: Probe): Promise<Check> {
-  let state: 'active' | 'inactive' | 'missing' = 'missing';
+  let state: 'active' | 'inactive' | 'error' | 'missing' = 'missing';
   try {
     const info = (await probe.exec('gnome-extensions', ['info', WINDOW_CALLS])).stdout;
-    state = /^\s*State:\s*ACTIVE\s*$/m.test(info) ? 'active' : 'inactive';
+    state = /^\s*State:\s*ACTIVE\s*$/m.test(info) ? 'active' : /^\s*State:\s*ERROR\s*$/m.test(info) ? 'error' : 'inactive';
   } catch { /* not installed, or no GNOME here */ }
-  if (state === 'active') return { id: 'window-calls', status: 'ok', text: 'Window Calls extension is active' };
-  // GNOME's own install call: it shows a dialog, and the extension is active right after, with no log-out.
-  return state === 'missing'
-    ? {
-      id: 'window-calls', status: 'warn', text: 'Window Calls extension is not installed: jumping to windows will not work',
-      fix: `run \`gdbus call --session --dest org.gnome.Shell.Extensions --object-path /org/gnome/Shell/Extensions --method org.gnome.Shell.Extensions.InstallRemoteExtension ${WINDOW_CALLS}\` and choose Install in the dialog that GNOME shows`,
-    }
-    : {
-      id: 'window-calls', status: 'warn', text: 'Window Calls extension is not active: jumping to windows will not work',
-      fix: `run \`gnome-extensions enable ${WINDOW_CALLS}\`. If it is still not active, log out and back in`,
-    };
+  const warn = (text: string, fix: string): Check => ({ id: 'window-calls', status: 'warn', text: `${text}: jumping to windows will not work`, fix });
+  switch (state) {
+    case 'active': return { id: 'window-calls', status: 'ok', text: 'Window Calls extension is active' };
+    // GNOME Shell's own install call: it shows a dialog, and the extension is active right after, with no
+    // log-out. Asked of the shell itself: the org.gnome.Shell.Extensions helper in front of it exits
+    // before answering, and a second install on top of the first leaves the extension in ERROR.
+    case 'missing': return warn('Window Calls extension is not installed',
+      `run \`gdbus call --session --timeout 120 --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Extensions.InstallRemoteExtension ${WINDOW_CALLS}\` once and choose Install in the dialog that GNOME shows`);
+    case 'error': return warn('Window Calls extension failed to start', 'log out and back in');
+    default: return warn('Window Calls extension is not active',
+      `run \`gnome-extensions enable ${WINDOW_CALLS}\`. If it is still not active, log out and back in`);
+  }
 }
 
 /** One line per config folder that exists. Ok exactly when `install` would leave the settings file as it is. */
