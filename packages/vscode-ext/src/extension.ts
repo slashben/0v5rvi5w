@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import WebSocket from 'ws';
-import { buildState, latestOnly, parseShow, parseType, reconnectDelay, shownReply, typedReply } from './protocol';
+import { buildState, workspacePathOf, latestOnly, parseShow, parseType, reconnectDelay, shownReply, typedReply } from './protocol';
 
 export function activate(context: vscode.ExtensionContext): void {
   let ws: WebSocket | undefined;
@@ -14,7 +14,8 @@ export function activate(context: vscode.ExtensionContext): void {
     const isLatest = beginState();
     const pids = await Promise.all(vscode.window.terminals.map(t => t.processId));
     const active = await vscode.window.activeTerminal?.processId;
-    const msg = buildState(vscode.workspace.name, pids, active, vscode.window.state.focused);
+    const path = workspacePathOf(vscode.workspace.workspaceFile, vscode.workspace.workspaceFolders?.map(f => f.uri));
+    const msg = buildState(vscode.workspace.name, pids, active, vscode.window.state.focused, path);
     if (isLatest() && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(msg));
   };
 

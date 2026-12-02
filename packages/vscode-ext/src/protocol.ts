@@ -1,5 +1,18 @@
 export interface StateMessage {
   type: 'state'; workspaceName: string; terminalPids: number[]; activePid: number | null; focused: boolean;
+  /** What to open to reach this window again; see workspacePathOf. */
+  workspacePath?: string;
+}
+
+interface UriLike { scheme: string; fsPath: string }
+
+/**
+ * The path that names this window: its saved workspace file, or the folder of a single-folder window. Local
+ * files only. An unsaved multi-folder workspace has none: opening one of its folders would open another window.
+ */
+export function workspacePathOf(file: UriLike | undefined, folders: ReadonlyArray<UriLike> | undefined): string | undefined {
+  if (file) return file.scheme === 'file' ? file.fsPath : undefined;
+  return folders?.length === 1 && folders[0].scheme === 'file' ? folders[0].fsPath : undefined;
 }
 
 export const RECONNECT_MS = 5000;
@@ -7,11 +20,13 @@ export const RECONNECT_MS = 5000;
 /** Builds the state frame; terminals without a pid (undefined) are skipped. */
 export function buildState(
   workspaceName: string | undefined, pids: Array<number | undefined>, activePid: number | undefined, focused: boolean,
+  workspacePath?: string,
 ): StateMessage {
   return {
     type: 'state', workspaceName: workspaceName ?? '',
     terminalPids: pids.filter((p): p is number => typeof p === 'number'),
     activePid: activePid ?? null, focused,
+    ...(workspacePath ? { workspacePath } : {}),
   };
 }
 
