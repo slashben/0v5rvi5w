@@ -2,10 +2,10 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { loadConfig } from './config.js';
 import { install, uninstall } from './install/install.js';
+import { locate } from './locate.js';
 import { Asks } from './asks.js';
 import { reconcileAsks } from './asktick.js';
 import { Commands } from './commands.js';
@@ -31,6 +31,7 @@ import { Workspaces } from './workspaces.js';
 import { findOnPath, planWrap, shouldWrap } from './wrap.js';
 
 async function serve(): Promise<void> {
+  const layout = locate();
   const config = loadConfig();
   mkdirSync(config.stateDir, { recursive: true });
   const tmuxPath = process.env.OVERVIEW_TMUX ?? findOnPath('tmux') ?? 'tmux';
@@ -82,11 +83,11 @@ async function serve(): Promise<void> {
 
   const launcher = new Launcher({
     configDirs: config.configDirs, defaultWorkspace: config.defaultWorkspace, home: homedir(), shell: process.env.SHELL,
-    node: process.execPath, cli: fileURLToPath(import.meta.url), isDir,
+    node: process.execPath, cli: layout.cliJs, isDir,
   }, realLaunchDeps(tmuxPath));
   const history = new History(config.configDirs, homedir(), realHistoryDeps);
   const running = (): Set<string> => new Set(store.sessionIds());
-  const staticDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
+  const staticDir = layout.webDir;
   const server = createServer({
     store, config, staticDir, asks, control, commands,
     quitter: new Quitter({
@@ -168,7 +169,8 @@ if (cmd === 'serve') await serve();
 else if (cmd === 'claude') wrapClaude();
 else if (cmd === 'install') await manage(install);
 else if (cmd === 'uninstall') await manage(uninstall);
+else if (cmd === '--version' || cmd === '-v') console.log(locate().version);
 else {
-  console.error('usage: 0v5rvi5w serve | claude [args…] | install [--dry-run] | uninstall [--dry-run]');
+  console.error('usage: 0v5rvi5w serve | claude [args…] | install [--dry-run] | uninstall [--dry-run] | --version');
   process.exit(1);
 }

@@ -2,14 +2,20 @@
   "name": "0v5rvi5w",
   "displayName": "0v5rvi5w",
   "description": "Reports VS Code terminals to the local 0v5rvi5w dashboard and focuses them on request.",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "publisher": "0v5rvi5w",
   "private": true,
   "license": "MIT",
-  "engines": { "vscode": "^1.90.0" },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
   "main": "./dist/extension.js",
-  "activationEvents": ["onStartupFinished"],
-  "extensionKind": ["ui"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
   "contributes": {
     "configuration": {
       "title": "0v5rvi5w",
@@ -27,7 +33,9 @@
     "package": "vsce package --no-dependencies --allow-missing-repository --skip-license",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": { "ws": "^8.18.0" },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.90.0",
