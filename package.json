@@ -6,6 +6,7 @@
   "scripts": {
     "test": "vitest run",
     "build": "npm run build --workspaces --if-present",
+    "prepack": "node scripts/prepack-guard.mjs",
     "pack": "node scripts/pack.mjs",
     "pack:check": "node scripts/pack-check.mjs"
   },

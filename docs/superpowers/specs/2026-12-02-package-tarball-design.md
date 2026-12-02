@@ -145,7 +145,7 @@ upgrade.
 1. check the versions agree
 2. `npm run build`, then `npm run package -w packages/vscode-ext`
 3. empty and recreate the staging folder `build/package/`
-4. bundle `packages/service/src/cli.ts` to `dist/cli.js`
+4. bundle the compiled `packages/service/dist/cli.js` to `dist/cli.js`
 5. copy assets, web build, the `.vsix` just built (as
    `extension/0v5rvi5w.vsix`), README, LICENSE; write `package.json`
 6. `npm pack` in the staging folder, tarball to the repo root
