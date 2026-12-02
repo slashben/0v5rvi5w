@@ -4,10 +4,11 @@ import * as os from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Config } from '../config.js';
 import { locate, type Layout } from '../locate.js';
+import { paths, planSettings, WINDOW_CALLS, type Exec } from './plan.js';
 import { findOnPath } from '../wrap.js';
 import { addHooks, removeHooks } from './settings.js';
 
-export type Exec = (cmd: string, args: string[]) => Promise<{ stdout: string }>;
+export type { Exec };
 export interface InstallOpts {
   dryRun?: boolean;
   /** Base for every path outside the config dirs. Defaults to the real home directory. */
@@ -28,7 +29,6 @@ export interface InstallOpts {
   onAction?: (line: string) => void;
 }
 
-const WINDOW_CALLS = 'window-calls@domandoman.xyz';
 const BAK = '.0v5rvi5w-bak';
 
 const realExec: Exec = (cmd, args) => new Promise((res, rej) =>
@@ -74,34 +74,6 @@ function writeAtomic(path: string, data: string, mode?: number): void {
   if (mode !== undefined) chmodSync(tmp, mode); // writeFileSync's mode is subject to the umask
   renameSync(tmp, path);
 }
-
-type SettingsPlan = { dir: string; file: string; settings: any; exists: boolean; mode: number } | { dir: string; skip: string };
-
-/** Reads every configured dir's settings without writing anything. */
-function planSettings(config: Config): SettingsPlan[] {
-  const plans: SettingsPlan[] = [];
-  for (const dir of config.configDirs) {
-    const file = join(dir, 'settings.json');
-    if (existsSync(file)) {
-      try {
-        const settings = JSON.parse(readFileSync(file, 'utf8'));
-        if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('not a JSON object');
-        plans.push({ dir, file, settings, exists: true, mode: statSync(file).mode & 0o777 });
-      } catch (err) {
-        plans.push({ dir, skip: `${file} is not valid JSON (${(err as Error).message})` });
-      }
-    } else if (existsSync(dir)) {
-      plans.push({ dir, file, settings: {}, exists: false, mode: 0o600 });
-    }
-  }
-  return plans;
-}
-
-const paths = (home: string) => ({
-  hook: join(home, '.local/share/0v5rvi5w/hook.sh'),
-  ask: join(home, '.local/share/0v5rvi5w/ask.sh'),
-  unit: join(home, '.config/systemd/user/0v5rvi5w.service'),
-});
 
 export async function install(config: Config, opts: InstallOpts = {}): Promise<string[]> {
   const home = opts.home ?? os.homedir();

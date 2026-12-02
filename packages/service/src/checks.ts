@@ -1,0 +1,113 @@
+import { execFile } from 'node:child_process';
+import { isDeepStrictEqual } from 'node:util';
+import { join } from 'node:path';
+import type { Config } from './config.js';
+import { paths, planSettings, WINDOW_CALLS, type Exec } from './install/plan.js';
+import { addHooks } from './install/settings.js';
+import type { Layout } from './locate.js';
+import { MIN_NODE_MAJOR, MIN_TMUX } from './minimums.js';
+import { resolveTmux } from './tmuxpath.js';
+import { findOnPath } from './wrap.js';
+
+/** One line of `doctor` and `install` output. `path` is where a program was found. */
+export interface Check { id: string; status: 'ok' | 'warn' | 'fail'; text: string; fix?: string; path?: string }
+/** The service's own view: what it sees from inside its (systemd) environment. */
+export interface Health { version: string; node: string; checks: Check[] }
+/** Everything a check reads from the machine, so tests can stand in for it. */
+export interface Probe { env: NodeJS.ProcessEnv; nodeVersion: string; exec: Exec }
+
+export const realProbe = (): Probe => ({
+  env: process.env,
+  nodeVersion: process.versions.node,
+  exec: (cmd, args) => new Promise((res, rej) =>
+    execFile(cmd, args, { timeout: 5000 }, (err, stdout) => (err ? rej(err) : res({ stdout: String(stdout) })))),
+});
+
+export function checkNode(nodeVersion: string): Check {
+  const ok = Number(nodeVersion.split('.')[0]) >= MIN_NODE_MAJOR;
+  return ok
+    ? { id: 'node', status: 'ok', text: `Node ${nodeVersion} (needs ${MIN_NODE_MAJOR} or newer)` }
+    : { id: 'node', status: 'fail', text: `Node ${nodeVersion} is too old (needs ${MIN_NODE_MAJOR} or newer)`, fix: `install Node ${MIN_NODE_MAJOR} or newer` };
+}
+
+export async function checkTmux(probe: Probe): Promise<Check> {
+  const path = resolveTmux(probe.env);
+  if (!path) {
+    return { id: 'tmux', status: 'warn', text: 'tmux not found: sessions in a plain terminal get no prompt box', fix: 'sudo apt install tmux' };
+  }
+  let out = '';
+  try { out = (await probe.exec(path, ['-V'])).stdout; } catch { /* version stays unknown */ }
+  const m = /(\d+)\.(\d+)[a-z]?/.exec(out);
+  if (!m) return { id: 'tmux', status: 'ok', text: `tmux at ${path} (version unknown)`, path };
+  const [major, minor] = [Number(m[1]), Number(m[2])];
+  const version = m[0];
+  // An older tmux is still used: the minimum is what was tested, not a gate.
+  if (major < MIN_TMUX[0] || (major === MIN_TMUX[0] && minor < MIN_TMUX[1])) {
+    return { id: 'tmux', status: 'warn', text: `tmux ${version} at ${path} is older than ${MIN_TMUX.join('.')}, the oldest version tested`, path };
+  }
+  return { id: 'tmux', status: 'ok', text: `tmux ${version} at ${path}`, path };
+}
+
+const MISSING: Record<'code' | 'gnome-terminal' | 'zenity', { why: string; fix: string }> = {
+  code: { why: 'the VS Code extension cannot be installed', fix: 'install VS Code and make sure "code" is on the PATH' },
+  'gnome-terminal': { why: '"New session" and "Resume…" cannot open a terminal', fix: 'sudo apt install gnome-terminal' },
+  zenity: { why: '"New session" cannot ask for a folder', fix: 'sudo apt install zenity' },
+};
+
+export function checkProgram(id: 'code' | 'gnome-terminal' | 'zenity', probe: Probe): Check {
+  const path = findOnPath(id, probe.env.PATH ?? '');
+  return path
+    ? { id, status: 'ok', text: `${id} at ${path}`, path }
+    : { id, status: 'warn', text: `${id} not found: ${MISSING[id].why}`, fix: MISSING[id].fix };
+}
+
+export async function checkWindowCalls(probe: Probe): Promise<Check> {
+  let active = false;
+  try { active = /^\s*State:\s*ACTIVE\s*$/m.test((await probe.exec('gnome-extensions', ['info', WINDOW_CALLS])).stdout); } catch { /* not installed */ }
+  return active
+    ? { id: 'window-calls', status: 'ok', text: 'Window Calls extension is active' }
+    : {
+      id: 'window-calls', status: 'warn', text: 'Window Calls extension is not active: jumping to terminal windows will not work',
+      fix: `install and enable the GNOME extension ${WINDOW_CALLS}`,
+    };
+}
+
+/** One line per config folder that exists. Ok exactly when `install` would leave the settings file as it is. */
+export function checkHooks(config: Config, home: string): Check[] {
+  const p = paths(home);
+  const show = (dir: string): string => (dir === home ? '~' : dir.startsWith(home + '/') ? '~' + dir.slice(home.length) : dir);
+  return planSettings(config).map((plan): Check => {
+    const id = `hooks:${plan.dir}`;
+    if ('skip' in plan) {
+      return { id, status: 'fail', text: plan.skip, fix: `repair ${join(plan.dir, 'settings.json')}, then run 0v5rvi5w install` };
+    }
+    let current = false;
+    try { current = plan.exists && isDeepStrictEqual(addHooks(plan.settings, p.hook, p.ask), plan.settings); } catch { /* unexpected hooks shape */ }
+    return current
+      ? { id, status: 'ok', text: `hooks in ${show(plan.dir)}` }
+      : { id, status: 'fail', text: `hooks are missing or out of date in ${show(plan.dir)}`, fix: '0v5rvi5w install' };
+  });
+}
+
+/** Whether the `0v5rvi5w` command resolves; undefined in a repo checkout, where there is no such command. */
+export function checkCommand(layout: Layout, env: NodeJS.ProcessEnv): Check | undefined {
+  if (!layout.packaged) return undefined;
+  const path = findOnPath('0v5rvi5w', env.PATH ?? '');
+  if (path) return { id: 'command', status: 'ok', text: `0v5rvi5w command at ${path}`, path };
+  // npm puts a global package at <prefix>/lib/node_modules/<name> and its command in <prefix>/bin
+  const binDir = join(layout.root, '..', '..', '..', 'bin');
+  return {
+    id: 'command', status: 'warn', text: '0v5rvi5w is not on your PATH',
+    fix: `add this line to your shell profile: export PATH="${binDir}:$PATH"`,
+  };
+}
+
+/** The checks whose answer depends on the environment the service runs in. */
+export async function serviceChecks(probe: Probe): Promise<Check[]> {
+  return [await checkTmux(probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe)];
+}
+
+const LABEL = { ok: 'ok', warn: 'warn', fail: 'FAIL' } as const;
+export function formatCheck(c: Check): string {
+  return `${LABEL[c.status].padEnd(6)}${c.text}${c.fix ? `. Fix: ${c.fix}` : ''}`;
+}
