@@ -556,3 +556,16 @@ test('background: a launch applied late (replayed from the spool) still finds an
   s.refresh();
   expect(s.views()[0]).toMatchObject({ background: [], held: false, column: 'waiting' });
 });
+
+test('a view carries controlHint from the dep, and losing it reaches subscribers on the next refresh', () => {
+  let hint: 'tmux-missing' | undefined = 'tmux-missing';
+  entries = [entry()];
+  const s = new Store({ scan: () => entries, seen: new SeenFile(seenPath), now: () => clock, controlHint: () => hint });
+  s.refresh();
+  expect(s.views()[0].controlHint).toBe('tmux-missing');
+  const fn = vi.fn(); s.onChange(fn);
+  hint = undefined;
+  s.refresh();
+  expect(fn).toHaveBeenCalledTimes(1);
+  expect('controlHint' in s.views()[0]).toBe(false);
+});

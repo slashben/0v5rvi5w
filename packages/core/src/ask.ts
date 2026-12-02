@@ -2,6 +2,8 @@ import type { HookPayload } from './types.js';
 import { describeTool } from './describe.js';
 
 export type ControlRoute = 'tmux' | 'vscode' | 'none';
+/** Why a session has no control route, when the service knows a reason the user can act on. */
+export type ControlHint = 'tmux-missing';
 export interface AskQuestion { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string }[] }
 export interface AskView {
   id: string; kind: 'permission' | 'question'; tool: string; summary: string;

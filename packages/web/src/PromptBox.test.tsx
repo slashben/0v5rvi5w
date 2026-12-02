@@ -133,6 +133,19 @@ describe('PromptBox', () => {
     await waitFor(() => expect(screen.getByText('no pane')).toBeTruthy());
     expect(onInterrupt).not.toHaveBeenCalled();
   });
+  it('shows the tmux message when control is none and controlHint is tmux-missing', () => {
+    const { container } = render(<PromptBox view={{ ...view, control: 'none', controlHint: 'tmux-missing' }} />);
+    expect(container.textContent).toBe('tmux is not installed, so this session cannot be typed into from here. Install it (sudo apt install tmux) and start the session again.');
+    expect(container.querySelector('code')!.textContent).toBe('sudo apt install tmux');
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+  it('shows no tmux message when control is none without the hint, or when control is tmux', () => {
+    const none = render(<PromptBox view={{ ...view, control: 'none' }} />);
+    expect(none.container.textContent).not.toContain('tmux is not installed');
+    cleanup();
+    const tmux = render(<PromptBox view={{ ...view, controlHint: 'tmux-missing' }} />);
+    expect(tmux.container.textContent).not.toContain('tmux is not installed');
+  });
   it('control none shows the explanation and no textarea', () => {
     render(<PromptBox view={{ ...view, control: 'none' }} />);
     expect(screen.queryByRole('textbox')).toBeNull();

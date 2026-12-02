@@ -28,6 +28,15 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
     return () => { live = false; };
   }, [view.key, controllable]);
 
+  if (!controllable && view.controlHint === 'tmux-missing') {
+    return (
+      <div class="promptbox">
+        <div class="dim">
+          tmux is not installed, so this session cannot be typed into from here. Install it (<code>sudo apt install tmux</code>) and start the session again.
+        </div>
+      </div>
+    );
+  }
   if (!controllable) {
     return (
       <div class="promptbox">

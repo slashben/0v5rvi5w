@@ -1,4 +1,4 @@
-import type { ControlRoute } from '@0v5rvi5w/core';
+import type { ControlHint, ControlRoute } from '@0v5rvi5w/core';
 import type { ExtHub } from './exthub.js';
 import type { JumpResult } from './http.js';
 import type { ancestors as Ancestors, ttyOf as TtyOf } from './proctree.js';
@@ -17,6 +17,8 @@ export interface ControlDeps {
   /** Asked each time a typist is made. */
   tmuxPath: TmuxResolver; hub: ExtHub;
   ancestors: typeof Ancestors; ttyOf: typeof TtyOf; run?: Run;
+  /** A process's command name; used to tell a VS Code terminal from a plain one. */
+  comm?: (pid: number) => string | undefined;
 }
 
 const NO_VSCODE: JumpResult = { ok: false, reason: 'VS Code did not respond' };
@@ -54,6 +56,16 @@ export class Control {
     if (this.paneOf(entry) !== undefined) return 'tmux';
     if (this.deps.hub.windowForPid([entry.pid, ...this.deps.ancestors(entry.pid)])) return 'vscode';
     return 'none';
+  }
+
+  /**
+   * Set when a session in a plain terminal cannot be typed into because there is no tmux. A session under VS Code
+   * is left out: there the missing route means the extension is not connected.
+   */
+  hintOf(entry: RegistryEntry): ControlHint | undefined {
+    if (entry.kind === 'bg' || this.routeOf(entry) !== 'none' || this.deps.tmuxPath()) return undefined;
+    if (this.deps.ancestors(entry.pid).some(p => this.deps.comm?.(p) === 'code')) return undefined;
+    return 'tmux-missing';
   }
 
   typistFor(key: string): Typist | undefined {

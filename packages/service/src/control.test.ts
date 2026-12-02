@@ -130,3 +130,25 @@ test('typistFor types with the tmux resolved at call time', async () => {
   expect(new Set(used.slice(0, used.length / 2))).toEqual(new Set(['/a/tmux']));
   expect(used.at(-1)).toBe('/b/tmux');
 });
+
+function hinted(opts: { tmux?: string; pane?: string; win?: boolean; comm?: Record<number, string> }) {
+  return new Control({
+    store: { entry: () => entry() } as any,
+    panes: { paneForTty: () => opts.pane } as any,
+    tmuxPath: () => opts.tmux,
+    hub: { windowForPid: () => (opts.win ? { name: 'w' } : undefined) } as any,
+    ancestors: () => [5, 2], ttyOf: () => '/dev/pts/7',
+    comm: pid => (opts.comm ?? { 5: 'bash', 2: 'gnome-terminal-' })[pid],
+  });
+}
+
+test('hintOf is tmux-missing for a plain-terminal session when tmux is not found', () => {
+  expect(hinted({}).hintOf(entry())).toBe('tmux-missing');
+});
+
+test('hintOf is undefined when tmux is found, for a bg session, under VS Code, and when the session has a route', () => {
+  expect(hinted({ tmux: '/usr/bin/tmux' }).hintOf(entry())).toBeUndefined();
+  expect(hinted({}).hintOf(entry({ kind: 'bg' }))).toBeUndefined();
+  expect(hinted({ comm: { 5: 'bash', 2: 'code' } }).hintOf(entry())).toBeUndefined();
+  expect(hinted({ win: true }).hintOf(entry())).toBeUndefined();
+});

@@ -54,8 +54,9 @@ async function serve(): Promise<void> {
     asks: k => asks.views(k),
     answeredAt: k => asks.answeredAt(k),
     control: e => control?.routeOf(e) ?? 'none',
+    controlHint: e => control?.hintOf(e),
   });
-  control = new Control({ store, panes, tmuxPath, hub, ancestors, ttyOf });
+  control = new Control({ store, panes, tmuxPath, hub, ancestors, ttyOf, comm });
   asks.onChange(() => store.touch());
   await panes.refresh();
   store.refresh();
