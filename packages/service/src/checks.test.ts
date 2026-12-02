@@ -220,12 +220,19 @@ describe('checkCommand', () => {
   });
 });
 
-it('serviceChecks reports tmux, gnome-terminal and zenity, in that order', async () => {
-  expect((await serviceChecks(probe())).map(c => c.id)).toEqual(['tmux', 'gnome-terminal', 'zenity']);
+it('serviceChecks reports tmux, gnome-terminal, zenity and claude, in that order', async () => {
+  expect((await serviceChecks(probe())).map(c => c.id)).toEqual(['tmux', 'gnome-terminal', 'zenity', 'claude']);
 });
 
 it('formatCheck pads the label and appends the fix', () => {
   expect(formatCheck({ id: 'a', status: 'fail', text: 'x', fix: 'y' })).toBe('FAIL  x. Fix: y');
   expect(formatCheck({ id: 'a', status: 'warn', text: 'x', fix: 'y' })).toBe('warn  x. Fix: y');
   expect(formatCheck({ id: 'a', status: 'ok', text: 'x' })).toBe('ok    x');
+});
+
+it('a missing claude is a warning that says what will not work', () => {
+  const c = checkProgram('claude', probe());
+  expect(c.status).toBe('warn');
+  expect(c.text).toBe('claude not found: "New session" and "Resume…" cannot start Claude Code');
+  expect(c.fix).toBe('install Claude Code (https://code.claude.com/docs/en/setup) and make sure "claude" is on the PATH');
 });

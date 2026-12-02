@@ -30,7 +30,7 @@ const health = (over: Partial<Health> = {}): Health => ({
 const deps = (h: HealthResult | (() => Promise<HealthResult>) = health(), over: Partial<DoctorDeps> = {}): DoctorDeps => ({
   config, layout, home, probe: probe(), fetchHealth: typeof h === 'function' ? h : async () => h, ...over,
 });
-const allPrograms = (): void => { for (const n of ['curl', 'tmux', 'code', 'gnome-terminal', 'zenity']) exe(n); };
+const allPrograms = (): void => { for (const n of ['curl', 'tmux', 'code', 'gnome-terminal', 'zenity', 'claude']) exe(n); };
 const missing = (id: string): Check => ({ id, status: 'warn', text: `${id} not found` });
 
 beforeEach(() => {
@@ -63,6 +63,7 @@ describe('runDoctor', () => {
       `ok    code at ${join(bin, 'code')}`,
       `ok    gnome-terminal at ${join(bin, 'gnome-terminal')}`,
       `ok    zenity at ${join(bin, 'zenity')}`,
+      `ok    claude at ${join(bin, 'claude')}`,
       'ok    hooks in ~/.claude',
       'ok    hook scripts in ~/.local/share/0v5rvi5w post to port 4999',
       'ok    service is running on port 4999',
@@ -107,11 +108,17 @@ describe('runDoctor', () => {
     expect(r.exitCode).toBe(0);
     expect(r.lines.at(-1)).toBe(`warn  tmux: the service uses /usr/bin/tmux, this shell finds ${join(bin, 'tmux')}. Fix: 0v5rvi5w install`);
   });
+  it('service cannot find claude though this shell does: FAIL, fixed by install recording the PATH', async () => {
+    allPrograms();
+    const r = await runDoctor(deps(health({ checks: [okCheck('tmux', join(bin, 'tmux')), okCheck('gnome-terminal', join(bin, 'gnome-terminal')), okCheck('zenity', join(bin, 'zenity')), missing('claude')] })));
+    expect(r.exitCode).toBe(1);
+    expect(r.lines.at(-1)).toBe(`FAIL  claude: the service cannot find it; ${bin} is not on the service's PATH. Fix: 0v5rvi5w install`);
+  });
   it('service cannot find zenity: FAIL names the folder', async () => {
     allPrograms();
     const r = await runDoctor(deps(health({ checks: [okCheck('tmux', join(bin, 'tmux')), okCheck('gnome-terminal', join(bin, 'gnome-terminal')), missing('zenity')] })));
     expect(r.exitCode).toBe(1);
-    expect(r.lines.at(-1)).toBe(`FAIL  zenity: the service cannot find it; ${bin} is not on the service's PATH. Fix: install zenity system-wide (sudo apt install zenity)`);
+    expect(r.lines.at(-1)).toBe(`FAIL  zenity: the service cannot find it; ${bin} is not on the service's PATH. Fix: 0v5rvi5w install`);
   });
   it('version mismatch is a fail', async () => {
     allPrograms();
@@ -123,7 +130,7 @@ describe('runDoctor', () => {
     allPrograms();
     const r = await runDoctor(deps(health({ checks: [] })));
     expect(r.exitCode).toBe(0);
-    expect(r.lines).toHaveLength(10);
+    expect(r.lines).toHaveLength(11);
   });
 
   it('hook scripts that post to another port are a fail, even with the settings in place', async () => {
@@ -158,7 +165,7 @@ describe('collectChecks', () => {
     allPrograms();
     let asked = 0;
     const out = await collectChecks(deps(async () => { asked++; return health(); }), { skipInstalled: true });
-    expect(out.map(c => c.id)).toEqual(['node', 'curl', 'tmux', 'window-calls', 'code', 'gnome-terminal', 'zenity']);
+    expect(out.map(c => c.id)).toEqual(['node', 'curl', 'tmux', 'window-calls', 'code', 'gnome-terminal', 'zenity', 'claude']);
     expect(asked).toBe(0);
   });
   it('retries a down service until serviceWaitMs', async () => {

@@ -49,7 +49,7 @@ export async function checkTmux(probe: Probe): Promise<Check> {
   return { id: 'tmux', status: 'ok', text: `tmux ${version} at ${path}`, path };
 }
 
-type Program = 'curl' | 'code' | 'gnome-terminal' | 'zenity';
+type Program = 'curl' | 'code' | 'gnome-terminal' | 'zenity' | 'claude';
 const MISSING: Record<Program, { why: string; fix: string; required?: true }> = {
   // hook.sh and ask.sh post to the service with curl; stock Ubuntu desktop does not ship it
   curl: {
@@ -59,6 +59,10 @@ const MISSING: Record<Program, { why: string; fix: string; required?: true }> = 
   code: { why: 'the VS Code extension cannot be installed', fix: 'install VS Code and make sure "code" is on the PATH' },
   'gnome-terminal': { why: '"New session" and "Resume…" cannot open a terminal', fix: 'sudo apt install gnome-terminal' },
   zenity: { why: '"New session" cannot ask for a folder', fix: 'sudo apt install zenity' },
+  claude: {
+    why: '"New session" and "Resume…" cannot start Claude Code',
+    fix: 'install Claude Code (https://code.claude.com/docs/en/setup) and make sure "claude" is on the PATH',
+  },
 };
 
 export function checkProgram(id: Program, probe: Probe): Check {
@@ -138,7 +142,7 @@ export function checkCommand(layout: Layout, env: NodeJS.ProcessEnv): Check | un
 
 /** The checks whose answer depends on the environment the service runs in. */
 export async function serviceChecks(probe: Probe): Promise<Check[]> {
-  return [await checkTmux(probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe)];
+  return [await checkTmux(probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe), checkProgram('claude', probe)];
 }
 
 const LABEL = { ok: 'ok', warn: 'warn', fail: 'FAIL' } as const;

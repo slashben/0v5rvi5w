@@ -53,12 +53,13 @@ function compare(shell: Check[], h: Health, layout: Layout): Check[] {
       out.push({ id: 'service-tmux', status: 'warn', text: `tmux: the service uses ${sTmux.path}, this shell finds ${tmux.path}`, fix: '0v5rvi5w install' });
     }
   }
-  for (const id of ['gnome-terminal', 'zenity']) {
+  // The service runs with the PATH that `install` recorded in its unit: running install again from this shell fixes it.
+  for (const id of ['gnome-terminal', 'zenity', 'claude']) {
     const m = mine(id), s = theirs(id);
     if (m?.status === 'ok' && m.path && s && s.status !== 'ok') {
       out.push({
         id: `service-${id}`, status: 'fail', text: `${id}: the service cannot find it; ${dirname(m.path)} is not on the service's PATH`,
-        fix: `install ${id} system-wide (sudo apt install ${id})`,
+        fix: '0v5rvi5w install',
       });
     }
   }
@@ -73,7 +74,7 @@ export async function collectChecks(deps: DoctorDeps, opts: { skipInstalled?: bo
   const { probe, config, layout, home } = deps;
   const checks: Check[] = [
     checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), await checkWindowCalls(probe),
-    checkProgram('code', probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe),
+    checkProgram('code', probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe), checkProgram('claude', probe),
   ];
   if (!opts.skipInstalled) checks.push(...checkHooks(config, home), checkHookScripts(config.port, home, layout.assetsDir));
   const command = checkCommand(layout, probe.env);

@@ -220,6 +220,20 @@ describe('node path for the unit', () => {
     expect(text).not.toContain('__PORT__');
   });
 
+  it('records the installing shell\'s PATH in the unit, so the service finds what the shell finds', async () => {
+    const unit = join(home, '.config/systemd/user/0v5rvi5w.service');
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null, pathEnv: '/home/u/.local/bin:/opt/100%/bin:/usr/bin' });
+    expect(readFileSync(unit, 'utf8')).toContain('Environment="PATH=/home/u/.local/bin:/opt/100%%/bin:/usr/bin"\n');
+  });
+
+  it('writes no PATH line when there is no PATH, or when it could not be quoted', async () => {
+    const unit = join(home, '.config/systemd/user/0v5rvi5w.service');
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null, pathEnv: '' });
+    expect(readFileSync(unit, 'utf8')).not.toContain('PATH=');
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null, pathEnv: '/a "b"/bin:/usr/bin' });
+    expect(readFileSync(unit, 'utf8')).not.toContain('PATH=');
+  });
+
   it('records the tmux path in the unit; writes no OVERVIEW_TMUX line when tmux is missing', async () => {
     const unit = join(home, '.config/systemd/user/0v5rvi5w.service');
     await inst(config, { home, exec, vsixPath: vsix, tmuxPath: '/opt/tmux' });

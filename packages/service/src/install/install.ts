@@ -28,6 +28,8 @@ export interface InstallOpts {
   vsixDir?: string;
   /** `node` for the systemd unit (default: the first `node` on PATH, symlinks kept; see findNode). */
   nodePath?: string;
+  /** PATH for the service (default: this process's PATH). */
+  pathEnv?: string;
   /** `tmux` for the service (default: the first `tmux` on PATH). `null` means not found. */
   tmuxPath?: string | null;
   /** The dependency lines printed last; the argument is whether this is a dry run. Defaults to the real checks. */
@@ -70,6 +72,16 @@ export function findNode(pathEnv: string | undefined = process.env.PATH): string
     } catch { /* not here */ }
   }
   return process.execPath;
+}
+
+/**
+ * The installing shell's PATH for the unit. systemd starts the service before the desktop session adds
+ * the user's own folders (~/.local/bin, where Claude Code lives), so without this "New session" finds
+ * no `claude` after a restart. Left out when it cannot be written safely inside the unit's quotes.
+ */
+function unitPath(pathEnv: string): string[] {
+  if (pathEnv === '' || /["\\\n]/.test(pathEnv)) return [];
+  return [`Environment="PATH=${pathEnv.replaceAll('%', '%%')}"`];
 }
 
 const HOOK_STUB = '#!/bin/sh\nexit 0\n';
@@ -132,6 +144,7 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
     writeAtomic(p.unit, [
       '[Unit]', 'Description=0v5rvi5w Claude Code session dashboard', '',
       '[Service]', `ExecStart="${opts.nodePath ?? findNode()}" "${layout.cliJs}" serve`,
+      ...unitPath(opts.pathEnv ?? process.env.PATH ?? ''),
       ...(tmux ? [`Environment="OVERVIEW_TMUX=${tmux}"`] : []), 'Restart=on-failure', '',
       '[Install]', 'WantedBy=default.target', '',
     ].join('\n'));
