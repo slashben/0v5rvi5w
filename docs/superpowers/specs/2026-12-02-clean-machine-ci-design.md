@@ -257,3 +257,101 @@ ticket is a public action and is listed for Ben first).
 - Whether the container additions stay in one script or are split, as long as
   CI runs them all.
 - VM sizing, if the values above prove too small or too large.
+
+## Results (2026-12-02)
+
+### CI
+
+Pull request #25. The first run was green on all six jobs with no rerun:
+`build`, `container` on Node 18, 20 and 22, `versions` on Ubuntu 22.04 +
+Node 18 and Ubuntu 24.04 + Node 22.
+
+### The desktop VM
+
+Ubuntu 24.04.3, GNOME Shell 46 on **Wayland**, tmux 3.4, Ubuntu's own Node
+18.19.1 (the stated minimum), VS Code from snap, Claude Code from its native
+installer. The VM never saw the repo.
+
+Bringing the VM up needed one change to the plan: installing the desktop
+upgrades systemd, which takes the VM's network down until a restart. The
+package install now runs detached from Vagrant's connection, and the bring-up
+is `vagrant up`, wait, `vagrant reload --provision` (see
+`scripts/desktop-vm/CHECKLIST.md`).
+
+| Step | Outcome |
+|---|---|
+| S1 versions and session type | as above |
+| S2 `npm install -g`, `install`, `doctor` | all exit 0; service active, extension installed, unit points into the installed package |
+| H1 sign Claude Code in | passed |
+| H2 follow `doctor` until clean | failed with the first two fix texts, passed with the third (finding 1) |
+| H3 open the page | passed |
+| H4 terminal session | a session under tmux and its jump passed; "New session" failed after a restart (finding 3), passed after the fix. Answering a request and sending a prompt from the page were not reported separately for the terminal session |
+| H5 VS Code session | failed without a folder open (finding 2); with a folder, all of it passed |
+| S3 restart, service returns by itself | passed, three times |
+| S4, S5 uninstall and leftovers | passed; one extra leftover found (below) and one bug (finding 4) |
+| H6 a session from before the uninstall keeps working | passed: no hook error |
+
+### Findings, all fixed on this branch, test first
+
+1. **The Window Calls fix could not be followed.** The extensions.gnome.org
+   route needs a browser connector package and the Extension Manager route
+   needs an app; a stock Ubuntu desktop has neither. A command asking GNOME's
+   `org.gnome.Shell.Extensions` helper to install it works but prints a
+   "NoReply" error on success (the helper exits before answering), and running
+   it a second time leaves the extension in the ERROR state. `doctor` now
+   prints a command that asks GNOME Shell itself, says to run it once, and has
+   separate texts for "not installed", "not active" and "failed to start"
+   (the last one: log out and back in).
+2. **Jump on a VS Code window with no folder open said "window not found".**
+   It now says the window has no folder open. Such a window still cannot be
+   jumped to.
+3. **After a restart, "New session" could not find `claude`.** systemd starts
+   the service before the desktop session adds `~/.local/bin` to the PATH,
+   and that is where Claude Code's installer puts it. It worked right after
+   `install` only because `install` restarts the service from a shell.
+   `install` now records the installing shell's PATH in the unit (the same
+   idea as the recorded tmux path of #20). `doctor` has a `claude` line, and
+   fails when the shell finds `claude` and the service does not; the fix it
+   names is `0v5rvi5w install`.
+4. **The settings backup was not always the user's file.** When the first
+   install created `settings.json`, a later install backed up that file, with
+   our hooks in it. `install` now backs up only a file that does not carry
+   its hooks yet.
+5. **A real-tmux test failed about once in ten container runs.** It restarted
+   its tmux server on a socket the previous test's server was still leaving.
+   Each test now has its own socket.
+
+### What is left after `uninstall` and `npm uninstall -g`
+
+- `~/.local/share/0v5rvi5w/hook.sh` and `ask.sh`, as no-op stubs
+- `<config dir>/settings.json.0v5rvi5w-bak`, where a settings file without
+  our hooks existed before the first install
+- `~/.local/state/0v5rvi5w/` (workspace colours, seen marks, event log, the
+  hooks' spool); `uninstall` names it and the command that deletes it
+- `~/.vscode/extensions/0v5rvi5w.0v5rvi5w-<version>` while VS Code is
+  running: VS Code lists the extension as uninstalled at once and removes the
+  folder at its next start
+
+Uninstalling does not close terminal windows or end Claude sessions.
+
+### For the README (#22)
+
+- Install: `npm install -g <tarball>`, then `0v5rvi5w install`, then
+  `0v5rvi5w doctor` and follow its fixes. Window Calls is installed with the
+  command `doctor` prints, confirmed in GNOME's own dialog.
+- Upgrade: `npm install -g <new tarball>`, then `0v5rvi5w install` again.
+- After changing where `claude`, `tmux` or other tools live, run
+  `0v5rvi5w install` again: the service uses the PATH recorded then.
+- A VS Code window needs a folder open for the jump to find it.
+- The list of leftovers above, and the two removal commands in order.
+
+### Not done, or still open
+
+- Ben's own repo-based install has not been upgraded. The upgrade path is
+  covered by `scripts/upgrade-check.sh` in CI and by four tarball-over-tarball
+  upgrades in the VM, not by a real repo-to-tarball upgrade on a desktop.
+- Tests that failed once and passed on rerun, not explained: one
+  `versions-check` run ended with "1 error" and its output was not kept;
+  `ExtHub > window disappears on socket close` failed once in a full local
+  run under load. Neither has failed in CI.
+- A UTF-8 locale is still assumed and not checked (carried over from #20).

@@ -27,8 +27,9 @@ For `systemctl --user` and `gnome-extensions` over ssh, first:
 | S2 | `npm install -g ~/0v5rvi5w-<version>.tgz`, then `0v5rvi5w install`, then `0v5rvi5w doctor` | each exits; `systemctl --user is-active 0v5rvi5w` prints `active`; keep all output |
 | | *the by-hand steps H1 to H5 happen here* | |
 | S3 | on the host `vagrant reload`, then in the VM `systemctl --user is-active 0v5rvi5w` and `curl -sf -o /dev/null http://127.0.0.1:4777/ && echo up` | `active` and `up`, with nobody having started the service |
+| | *by hand after the restart: "New session" on the page still opens a terminal running Claude* | |
 | S4 | `0v5rvi5w uninstall`, then `npm uninstall -g 0v5rvi5w` | the last line of `uninstall` names the state folder it keeps |
-| S5 | `ls ~/.config/systemd/user/0v5rvi5w.service`; `systemctl --user is-active 0v5rvi5w`; `code --list-extensions`; `find ~ -iname '*0v5rvi5w*' -not -path '*/.npm/*'` | no unit; not `active`; no `0v5rvi5w` extension; only `~/.local/share/0v5rvi5w` (two no-op stubs), `settings.json.0v5rvi5w-bak` where a settings file existed before the install, `~/.local/state/0v5rvi5w`, and the uploaded tarball |
+| S5 | `ls ~/.config/systemd/user/0v5rvi5w.service`; `systemctl --user is-active 0v5rvi5w`; `code --list-extensions`; `find ~ -iname '*0v5rvi5w*' -not -path '*/.npm/*'` | no unit; not `active`; no `0v5rvi5w` extension; only `~/.local/share/0v5rvi5w` (two no-op stubs), `settings.json.0v5rvi5w-bak` where a settings file existed before the install, `~/.local/state/0v5rvi5w`, the uploaded tarball, and the extension's folder under `~/.vscode/extensions` until VS Code is next started |
 | | *the by-hand step H6 happens here* | |
 
 ## By hand, in the VM window
@@ -36,7 +37,7 @@ For `systemctl --user` and `gnome-extensions` over ssh, first:
 | # | Step | Expect |
 |---|---|---|
 | H1 | Open a terminal, run `claude`, sign in | Claude Code starts a session; leave it with `/exit` |
-| H2 | Run `0v5rvi5w doctor`. Do what each `Fix:` says, and run it again, until there is no `FAIL` and no `warn` for tmux, gnome-terminal, code or Window Calls | every fix can be followed as written |
+| H2 | Run `0v5rvi5w doctor`. Do what each `Fix:` says, and run it again, until there is no `FAIL` and no `warn` for tmux, gnome-terminal, code, claude or Window Calls | every fix can be followed as written; the Window Calls command prints `('successful',)` after Install is chosen in GNOME's dialog |
 | H3 | Open `http://localhost:4777` in the browser | the dashboard page, empty or with the session from H1 |
 | H4 | Terminal session: start one from the page ("New session"). Ask Claude to create a file. Answer the permission request on the page. Send a prompt from the page's prompt box. Switch to another window, then click the session's jump | the session appears on the page; the request shows there and the answer reaches Claude; the prompt arrives in the terminal; the jump brings the terminal window to the front |
 | H5 | VS Code session: open a folder in VS Code, run `claude` in its terminal, ask for something that needs permission, answer on the page, then switch away and click jump | the session appears; the answer reaches Claude; the jump brings VS Code to the front on that terminal |
