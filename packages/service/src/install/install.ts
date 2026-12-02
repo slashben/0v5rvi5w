@@ -4,11 +4,16 @@ import * as os from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Config } from '../config.js';
 import { locate, type Layout } from '../locate.js';
-import { paths, planSettings, WINDOW_CALLS, type Exec } from './plan.js';
-import { findOnPath } from '../wrap.js';
+import { formatCheck, realProbe, type Check } from '../checks.js';
+import { collectChecks, realFetchHealth } from '../doctor.js';
+import { resolveTmux } from '../tmuxpath.js';
+import { paths, planSettings, type Exec } from './plan.js';
 import { addHooks, removeHooks } from './settings.js';
 
 export type { Exec };
+/** How long `install` waits for the restarted service before reporting it down. */
+const SERVICE_WAIT_MS = 5000;
+
 export interface InstallOpts {
   dryRun?: boolean;
   /** Base for every path outside the config dirs. Defaults to the real home directory. */
@@ -25,6 +30,8 @@ export interface InstallOpts {
   nodePath?: string;
   /** `tmux` for the service (default: the first `tmux` on PATH). `null` means not found. */
   tmuxPath?: string | null;
+  /** The dependency lines printed last; the argument is whether this is a dry run. Defaults to the real checks. */
+  report?: (dryRun: boolean) => Promise<Check[]>;
   /** Called with each action line as it happens. */
   onAction?: (line: string) => void;
 }
@@ -87,7 +94,7 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
   const vsix = findVsix(layout, opts);
   const hookSrc = readFileSync(join(layout.assetsDir, 'hook.sh'), 'utf8');
   const askSrc = readFileSync(join(layout.assetsDir, 'ask.sh'), 'utf8');
-  const tmux = opts.tmuxPath === undefined ? findOnPath('tmux') : opts.tmuxPath;
+  const tmux = opts.tmuxPath === undefined ? resolveTmux() : opts.tmuxPath;
   const dry = !!opts.dryRun;
   const would = dry ? 'would ' : '';
   const planned = planSettings(config).map(plan => {
@@ -133,15 +140,13 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
     await step('restart', 'systemctl', ['--user', 'restart', '0v5rvi5w']);
   }
 
-  emit(tmux ? `tmux found at ${tmux}` : 'tmux not found: prompts will work only in VS Code terminals');
-
-  if (dry) emit(`would check that GNOME extension ${WINDOW_CALLS} is ACTIVE`);
-  else {
-    let active = false;
-    try { active = /^\s*State:\s*ACTIVE\s*$/m.test((await exec('gnome-extensions', ['info', WINDOW_CALLS])).stdout); } catch { /* not installed */ }
-    emit(active ? `GNOME extension ${WINDOW_CALLS} is active`
-      : `warning: GNOME extension ${WINDOW_CALLS} is not active; jumping to terminal windows will not work until it is enabled`);
-  }
+  // What is missing and how to fix it. These lines never change the outcome: a VS Code-only user is fine without tmux.
+  const report = opts.report ?? ((dryRun: boolean) => collectChecks(
+    { config, layout, home, probe: realProbe(), fetchHealth: realFetchHealth(config.port) },
+    // the service was restarted a moment ago: give it a few seconds to answer
+    { skipInstalled: dryRun, serviceWaitMs: dryRun ? 0 : SERVICE_WAIT_MS },
+  ));
+  for (const check of await report(dry)) emit(formatCheck(check));
   return actions;
 }
 

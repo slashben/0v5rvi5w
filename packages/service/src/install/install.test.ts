@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Config } from '../config.js';
 import { locate, type Layout } from '../locate.js';
-import { findNode, install, uninstall, type Exec } from './install.js';
+import { formatCheck, type Check } from '../checks.js';
+import { findNode, install, uninstall, type Exec, type InstallOpts } from './install.js';
 
 let root: string, home: string, cfgA: string, cfgB: string, vsix: string, config: Config;
 let calls: string[];
@@ -13,6 +14,8 @@ const exec: Exec = async (cmd, args) => {
   if (cmd === 'gnome-extensions') return { stdout: '  State: ACTIVE\n' };
   return { stdout: '' };
 };
+/** install with a stub report, so no test probes the real machine or the real service port. */
+const inst = (c: Config, opts: InstallOpts = {}): Promise<string[]> => install(c, { report: async () => [], ...opts });
 const tree = (d: string): string[] =>
   readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? tree(join(d, e.name)) : [join(d, e.name)]));
 
@@ -27,13 +30,12 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe('install', () => {
-  it('dryRun lists ask.sh and the tmux line, and writes nothing', async () => {
+  it('dryRun lists ask.sh and writes nothing', async () => {
     const one = { ...config, configDirs: [cfgA] };
     const before = tree(root);
-    const actions = await install(one, { dryRun: true, home, exec, vsixPath: vsix, tmuxPath: '/opt/tmux' });
-    expect(actions).toHaveLength(7);
+    const actions = await inst(one, { dryRun: true, home, exec, vsixPath: vsix, tmuxPath: '/opt/tmux' });
+    expect(actions).toHaveLength(5);
     expect(actions.some(a => a.includes('write') && a.includes('ask.sh'))).toBe(true);
-    expect(actions).toContain('tmux found at /opt/tmux');
     expect(tree(root)).toEqual(before);
     expect(calls).toEqual([]);
   });
@@ -42,7 +44,7 @@ describe('install', () => {
     writeFileSync(join(cfgA, 'settings.json'), JSON.stringify({ model: 'x' }));
     writeFileSync(join(cfgB, 'settings.json'), '{ not json');
     const before = new Set(tree(root));
-    const actions = await install(config, { home, exec, vsixPath: vsix, tmuxPath: null });
+    const actions = await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     const added = tree(root).filter(f => !before.has(f));
     expect(added.sort()).toEqual([
       join(cfgA, 'settings.json.0v5rvi5w-bak'),
@@ -64,7 +66,6 @@ describe('install', () => {
       'systemctl --user daemon-reload',
       'systemctl --user enable 0v5rvi5w',
       'systemctl --user restart 0v5rvi5w',
-      'gnome-extensions info window-calls@domandoman.xyz',
     ]);
     const unit = readFileSync(join(home, '.config/systemd/user/0v5rvi5w.service'), 'utf8');
     expect(unit).toContain(`ExecStart="${findNode()}" "`);
@@ -74,12 +75,12 @@ describe('install', () => {
   });
 
   it('creates settings.json when the dir exists without one; keeps first backup', async () => {
-    await install(config, { home, exec, vsixPath: vsix, tmuxPath: null });
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     expect(existsSync(join(cfgA, 'settings.json'))).toBe(true);
     expect(existsSync(join(cfgA, 'settings.json.0v5rvi5w-bak'))).toBe(false);
     expect(existsSync(join(root, 'missing'))).toBe(false);
     writeFileSync(join(cfgA, 'settings.json.0v5rvi5w-bak'), 'orig');
-    await install(config, { home, exec, vsixPath: vsix, tmuxPath: null });
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     expect(readFileSync(join(cfgA, 'settings.json.0v5rvi5w-bak'), 'utf8')).toBe('orig');
   });
 
@@ -89,24 +90,42 @@ describe('install', () => {
     expect(calls).toEqual([]);
   });
 
-  it('warns but succeeds when Window Calls is not active', async () => {
-    const e: Exec = async (cmd, args) => { if (cmd === 'gnome-extensions') throw new Error('x'); return exec(cmd, args); };
-    const actions = await install(config, { home, exec: e, vsixPath: vsix });
-    expect(actions.at(-1)).toMatch(/warning/i);
+  const report: Check[] = [
+    { id: 'tmux', status: 'warn', text: 'tmux not found: sessions in a plain terminal get no prompt box', fix: 'sudo apt install tmux' },
+    { id: 'service', status: 'fail', text: 'service is not running on port 4999' },
+  ];
+  it('ends with one formatted line per check; a fail line does not make install throw', async () => {
+    const actions = await inst(config, { home, exec, vsixPath: vsix, report: async () => report });
+    expect(actions.slice(-2)).toEqual(report.map(formatCheck));
+    expect(actions.at(-1)).toBe('FAIL  service is not running on port 4999');
+  });
+
+  it('asks for the report after the restart, with dryRun false; with true in a dry run', async () => {
+    const seen: Array<[boolean, number]> = [];
+    const r = async (dry: boolean): Promise<Check[]> => { seen.push([dry, calls.length]); return []; };
+    await inst(config, { home, exec, vsixPath: vsix, report: r });
+    await inst(config, { home, exec, vsixPath: vsix, report: r, dryRun: true });
+    expect(seen).toEqual([[false, 4], [true, 4]]);
+  });
+
+  it('no longer prints the ad hoc tmux and GNOME lines, and does not run gnome-extensions itself', async () => {
+    const actions = await inst(config, { home, exec, vsixPath: vsix, tmuxPath: '/opt/tmux' });
+    expect(actions.filter(a => /^tmux (found at|not found:)|GNOME extension/.test(a))).toEqual([]);
+    expect(calls.some(c => c.startsWith('gnome-extensions'))).toBe(false);
+  });
+
+  it('onAction sees the report lines too', async () => {
+    const seen: string[] = [];
+    const actions = await inst(config, { home, exec, vsixPath: vsix, report: async () => report, onAction: l => seen.push(l) });
+    expect(seen).toEqual(actions);
   });
 });
 
 describe('install fixes', () => {
-  it('warns when Window Calls is INACTIVE', async () => {
-    const e: Exec = async (cmd, args) => (cmd === 'gnome-extensions' ? { stdout: '  State: INACTIVE\n' } : exec(cmd, args));
-    const actions = await install(config, { home, exec: e, vsixPath: vsix });
-    expect(actions.at(-1)).toMatch(/warning/i);
-  });
-
   it('keeps 0600 on an existing settings.json and its backup; new settings.json is 0600', async () => {
     const f = join(cfgA, 'settings.json');
     writeFileSync(f, '{"env":{"T":"s"}}'); chmodSync(f, 0o600);
-    await install(config, { home, exec, vsixPath: vsix, tmuxPath: null });
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     expect(statSync(f).mode & 0o777).toBe(0o600);
     expect(statSync(f + '.0v5rvi5w-bak').mode & 0o777).toBe(0o600);
     expect(statSync(join(cfgB, 'settings.json')).mode & 0o777).toBe(0o600);
@@ -118,7 +137,7 @@ describe('install fixes', () => {
     writeFileSync(join(cfgA, 'settings.json'), '{}');
     const e: Exec = async (cmd, args) => { if (cmd === 'code') throw new Error('no code'); return exec(cmd, args); };
     const seen: string[] = [];
-    const actions = await install(config, { home, exec: e, vsixPath: vsix, onAction: l => seen.push(l) });
+    const actions = await inst(config, { home, exec: e, vsixPath: vsix, onAction: l => seen.push(l) });
     expect(seen).toEqual(actions);
     expect(actions.some(a => a.includes(`add hooks to ${join(cfgA, 'settings.json')}`))).toBe(true);
     expect(actions.some(a => /warning/i.test(a) && a.includes('code --install-extension'))).toBe(true);
@@ -135,7 +154,7 @@ describe('install fixes', () => {
   it('uses the .vsix found in vsixDir', async () => {
     const dir = join(root, 'vs'); mkdirSync(dir);
     writeFileSync(join(dir, 'a-1.vsix'), 'v');
-    await install(config, { home, exec, vsixDir: dir });
+    await inst(config, { home, exec, vsixDir: dir });
     expect(calls[0]).toBe(`code --install-extension ${join(dir, 'a-1.vsix')}`);
   });
 
@@ -153,7 +172,7 @@ describe('install fixes', () => {
     });
 
     it('installs the bundled .vsix and points the unit at the package', async () => {
-      await install(config, { home, exec, layout: packaged, nodePath: '/usr/bin/node', tmuxPath: null });
+      await inst(config, { home, exec, layout: packaged, nodePath: '/usr/bin/node', tmuxPath: null });
       expect(calls).toContain(`code --install-extension ${join(pkg, 'extension/0v5rvi5w.vsix')}`);
       expect(readFileSync(join(home, '.config/systemd/user/0v5rvi5w.service'), 'utf8'))
         .toContain(`ExecStart="/usr/bin/node" "${join(pkg, 'dist/cli.js')}" serve`);
@@ -175,7 +194,7 @@ describe('install fixes', () => {
   it('skips a file whose hooks have an unexpected shape, untouched', async () => {
     const f = join(cfgA, 'settings.json');
     writeFileSync(f, '{"hooks":[]}');
-    const actions = await install(config, { home, exec, vsixPath: vsix, tmuxPath: null });
+    const actions = await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     expect(readFileSync(f, 'utf8')).toBe('{"hooks":[]}');
     expect(existsSync(f + '.0v5rvi5w-bak')).toBe(false);
     expect(actions.some(a => /skipped/i.test(a) && /unexpected hooks shape/.test(a) && a.includes(cfgA))).toBe(true);
@@ -193,7 +212,7 @@ describe('node path for the unit', () => {
   });
 
   it('writes ask.sh with the port and mode 0755', async () => {
-    await install(config, { home, exec, vsixPath: vsix, tmuxPath: null });
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     const ask = join(home, '.local/share/0v5rvi5w/ask.sh');
     expect(statSync(ask).mode & 0o777).toBe(0o755);
     const text = readFileSync(ask, 'utf8');
@@ -201,18 +220,16 @@ describe('node path for the unit', () => {
     expect(text).not.toContain('__PORT__');
   });
 
-  it('records the tmux path in the unit; reports when tmux is missing', async () => {
+  it('records the tmux path in the unit; writes no OVERVIEW_TMUX line when tmux is missing', async () => {
     const unit = join(home, '.config/systemd/user/0v5rvi5w.service');
-    const found = await install(config, { home, exec, vsixPath: vsix, tmuxPath: '/opt/tmux' });
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: '/opt/tmux' });
     expect(readFileSync(unit, 'utf8')).toContain('Environment="OVERVIEW_TMUX=/opt/tmux"');
-    expect(found).toContain('tmux found at /opt/tmux');
-    const missing = await install(config, { home, exec, vsixPath: vsix, tmuxPath: null });
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     expect(readFileSync(unit, 'utf8')).not.toContain('OVERVIEW_TMUX');
-    expect(missing).toContain('tmux not found: prompts will work only in VS Code terminals');
   });
 
   it('the unit file uses the given node path', async () => {
-    await install(config, { home, exec, vsixPath: vsix, nodePath: '/home/x/.linuxbrew/bin/node' });
+    await inst(config, { home, exec, vsixPath: vsix, nodePath: '/home/x/.linuxbrew/bin/node' });
     expect(readFileSync(join(home, '.config/systemd/user/0v5rvi5w.service'), 'utf8')).toContain('ExecStart="/home/x/.linuxbrew/bin/node" ');
   });
 });
@@ -220,7 +237,7 @@ describe('node path for the unit', () => {
 describe('uninstall', () => {
   it('reverses install, keeps the backup, and leaves foreign settings', async () => {
     writeFileSync(join(cfgA, 'settings.json'), JSON.stringify({ model: 'x' }));
-    await install(config, { home, exec, vsixPath: vsix, tmuxPath: null });
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     calls = [];
     await uninstall(config, { home, exec });
     expect(JSON.parse(readFileSync(join(cfgA, 'settings.json'), 'utf8'))).toEqual({ model: 'x' });
@@ -231,7 +248,7 @@ describe('uninstall', () => {
   });
 
   it('replaces hook.sh with a no-op stub (mode 755) instead of deleting it', async () => {
-    await install(config, { home, exec, vsixPath: vsix, tmuxPath: null });
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     const actions = await uninstall(config, { home, exec });
     const hook = join(home, '.local/share/0v5rvi5w/hook.sh');
     expect(readFileSync(hook, 'utf8')).toBe('#!/bin/sh\nexit 0\n');
@@ -241,7 +258,7 @@ describe('uninstall', () => {
 
   it('leaves ask.sh as a no-op stub and removes its hook entry', async () => {
     writeFileSync(join(cfgA, 'settings.json'), JSON.stringify({ model: 'x' }));
-    await install(config, { home, exec, vsixPath: vsix, tmuxPath: null });
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     expect(readFileSync(join(cfgA, 'settings.json'), 'utf8')).toContain('ask.sh');
     await uninstall(config, { home, exec });
     const ask = join(home, '.local/share/0v5rvi5w/ask.sh');
@@ -251,7 +268,7 @@ describe('uninstall', () => {
   });
 
   it('dryRun changes nothing', async () => {
-    await install(config, { home, exec, vsixPath: vsix, tmuxPath: null });
+    await inst(config, { home, exec, vsixPath: vsix, tmuxPath: null });
     const before = tree(root).map(f => [f, readFileSync(f, 'utf8')]);
     calls = [];
     const actions = await uninstall(config, { dryRun: true, home, exec });
