@@ -1,6 +1,9 @@
 import { readlinkSync } from 'node:fs';
 import { ancestors, comm, ttyOf } from './proctree.js';
+import { PsTable } from './psinfo.js';
 import { procStartOf } from './registry.js';
+
+export { sameStart } from './registry.js';
 
 /**
  * What the service needs to know about a process. One implementation per platform, chosen at startup
@@ -21,16 +24,6 @@ export interface ProcInfo {
   refresh(): Promise<void>;
 }
 
-const squeeze = (s: string): string => s.trim().replace(/\s+/g, ' ');
-
-/**
- * True when two start times name the same moment: equal after trimming and collapsing runs of whitespace
- * (a date string may be padded, `Dec  2` or `Dec 2`). Never true when either side is unknown.
- */
-export function sameStart(a: string | undefined, b: string | undefined): boolean {
-  return a !== undefined && b !== undefined && squeeze(a) === squeeze(b);
-}
-
 /** The binary a process runs, from /proc. */
 export function linuxExeOf(pid: number): string | undefined {
   try { return readlinkSync(`/proc/${pid}/exe`).replace(/ \(deleted\)$/, ''); } catch { return undefined; }
@@ -38,4 +31,9 @@ export function linuxExeOf(pid: number): string | undefined {
 
 export function linuxProcInfo(): ProcInfo {
   return { startOf: procStartOf, ancestors, comm, ttyOf, exeOf: linuxExeOf, refresh: async () => {} };
+}
+
+/** macOS has no /proc and reads a ps snapshot; every other platform gets the /proc implementation. */
+export function createProcInfo(platform: NodeJS.Platform = process.platform): ProcInfo {
+  return platform === 'darwin' ? new PsTable() : linuxProcInfo();
 }

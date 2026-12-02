@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { linuxExeOf, linuxProcInfo, sameStart } from './procinfo.js';
+import { createProcInfo, linuxExeOf, linuxProcInfo, sameStart } from './procinfo.js';
+import { PsTable } from './psinfo.js';
 import { ancestors, comm, ttyOf } from './proctree.js';
 import { procStartOf } from './registry.js';
 
@@ -24,4 +25,10 @@ test('the Linux implementation is the existing /proc functions', async () => {
 
 test.skipIf(process.platform !== 'linux')('linuxExeOf gives the running binary', () => {
   expect(realpathSync(linuxExeOf(process.pid)!)).toBe(realpathSync(process.execPath));
+});
+
+test('createProcInfo picks the ps table on macOS and /proc everywhere else', () => {
+  expect(createProcInfo('darwin')).toBeInstanceOf(PsTable);
+  expect(createProcInfo('linux').ancestors).toBe(ancestors);
+  expect(createProcInfo('freebsd').ancestors).toBe(ancestors);
 });

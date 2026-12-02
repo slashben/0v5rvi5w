@@ -8,8 +8,21 @@ export interface RegistryEntry {
   bridgeSessionId?: string;
 }
 
-/** Returns the process start time (clock ticks), or undefined if there is no such live process. */
+/**
+ * Returns the process start time as the registry writes it on this platform (clock ticks on Linux, a UTC
+ * date string on macOS), or undefined if there is no such live process.
+ */
 export type ProcStartFn = (pid: number) => string | undefined;
+
+const squeeze = (s: string): string => s.trim().replace(/\s+/g, ' ');
+
+/**
+ * True when two start times name the same moment: equal after trimming and collapsing runs of whitespace
+ * (a date string may be padded, `Dec  2` or `Dec 2`). Never true when either side is unknown.
+ */
+export function sameStart(a: string | undefined, b: string | undefined): boolean {
+  return a !== undefined && b !== undefined && squeeze(a) === squeeze(b);
+}
 
 /**
  * Start time from a /proc/<pid>/stat line, or undefined for a process that can never come back:
@@ -43,7 +56,7 @@ export function scanRegistry(configDirs: string[], procStart: ProcStartFn = proc
       if (!j || typeof j.pid !== 'number' || typeof j.sessionId !== 'string') continue;
       const live = procStart(j.pid);
       if (live === undefined) continue;
-      if (j.procStart !== undefined && String(j.procStart) !== live) continue;
+      if (j.procStart !== undefined && !sameStart(String(j.procStart), live)) continue;
       out.push({
         pid: j.pid,
         procStart: j.procStart === undefined ? undefined : String(j.procStart),
