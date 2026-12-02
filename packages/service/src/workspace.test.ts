@@ -41,6 +41,12 @@ describe('resolveInside', () => {
     expect(resolveInside(root, '.gitignore')).toBe(join(root, '.gitignore'));
     expect(resolveInside(root, '.github/x')).toBe(join(root, '.github', 'x'));
   });
+  it('refuses .git in any letter case (the same folder on a case-insensitive disk)', () => {
+    for (const p of ['.GIT/config', '.Git/config', '.GIT', 'sub/.gIt/HEAD']) {
+      expect(resolveInside(root, p)).toBeUndefined();
+      expect(readFileView(root, p)).toEqual({ kind: 'error', reason: 'File not found' });
+    }
+  });
   it('refuses a symlink that leads outside and follows one that stays inside', () => {
     expect(resolveInside(root, 'out')).toBeUndefined();
     expect(resolveInside(root, 'out/f')).toBeUndefined();
@@ -89,6 +95,13 @@ describe('listDir', () => {
     expect(r!.entries).toHaveLength(2000);
     expect(r!.more).toBe(3);
     expect(r!.entries[0].name).toBe('f0000');
+  });
+  it('does not list or open a git folder spelled in another letter case', async () => {
+    mkdirSync(join(root, 'other', '.GIT'), { recursive: true });
+    writeFileSync(join(root, 'other', 'f'), 'x');
+    const r = await listDir(root, 'other', { all: true, ignored: none });
+    expect(r!.entries.map(e => e.name)).toEqual(['f']);
+    expect(await listDir(root, '.GIT', { all: true, ignored: none })).toBeUndefined();
   });
   it('returns undefined for a file, a missing folder, an outside folder and .git', async () => {
     for (const d of ['a/b.txt', 'nope', '..', 'out', '.git']) expect(await listDir(root, d, { all: true, ignored: none })).toBeUndefined();
