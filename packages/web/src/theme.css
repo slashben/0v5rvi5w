@@ -55,6 +55,10 @@ h1 { font-size: 20px; }
 .remote { color: var(--dim); text-decoration: none; font-size: 15px; line-height: 1.4; }
 .remote:hover, .remote:focus-visible { color: var(--fg); }
 .limited { color: var(--alert); cursor: help; }
+/* Background work the session launched is still running. */
+.box .bg { color: var(--dim); white-space: nowrap; flex: none; cursor: help; }
+/* Held: the turn is over and the session waits on its background agents; quieter than a running turn. */
+.box.held .line { color: var(--dim); }
 .folder { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .line { margin-top: 4px; overflow-wrap: anywhere; display: flow-root; }
 /* A right float after the text lands on the text's last row, or on a row of its own when it does not fit there. */

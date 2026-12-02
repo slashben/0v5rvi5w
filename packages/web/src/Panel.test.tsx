@@ -22,7 +22,7 @@ import { formatHash, parseHash } from './route';
 const view: SessionView = {
   key: '1', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'idle', column: 'idle',
   hooked: true, line: '', since: 0, stateSince: 0, rev: 1,
-  control: 'none', asks: [], awaitingAnswer: false, color: 0,
+  control: 'none', asks: [], awaitingAnswer: false, color: 0, background: [], held: false,
 };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.mocked(api.markSeen).mockClear(); vi.mocked(api.jump).mockClear(); });
 
