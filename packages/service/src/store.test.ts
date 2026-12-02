@@ -569,3 +569,18 @@ test('a view carries controlHint from the dep, and losing it reaches subscribers
   expect(fn).toHaveBeenCalledTimes(1);
   expect('controlHint' in s.views()[0]).toBe(false);
 });
+
+test('a view carries controlFix from the dep only together with a hint', () => {
+  let hint: 'tmux-missing' | undefined = 'tmux-missing';
+  entries = [entry()];
+  const s = new Store({ scan: () => entries, seen: new SeenFile(seenPath), now: () => clock, controlHint: () => hint, controlFix: h => `fix for ${h}` });
+  s.refresh();
+  expect(s.views()[0].controlFix).toBe('fix for tmux-missing');
+  hint = undefined;
+  s.refresh();
+  expect('controlFix' in s.views()[0]).toBe(false);
+  hint = 'tmux-missing';
+  const bare = new Store({ scan: () => entries, seen: new SeenFile(seenPath), now: () => clock, controlHint: () => hint });
+  bare.refresh();
+  expect('controlFix' in bare.views()[0]).toBe(false);
+});

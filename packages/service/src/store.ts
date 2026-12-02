@@ -28,6 +28,8 @@ export interface SessionView {
   control: ControlRoute;
   /** Present when the service knows why there is no control route. */
   controlHint?: ControlHint;
+  /** With a hint: the command that fixes it on the service's platform. */
+  controlFix?: string;
   asks: AskView[];
   /** A pending request waits for an answer: held asks, or blocked with no panel answer since the block. Gates interrupt only; prompts wait for any block. */
   awaitingAnswer: boolean;
@@ -47,6 +49,7 @@ export interface SessionView {
 export interface StoreDeps { scan(): RegistryEntry[]; seen: SeenFile; now(): number; tail?: typeof tailItems;
   asks?: (key: string) => AskView[]; control?: (entry: RegistryEntry) => ControlRoute;
   controlHint?: (entry: RegistryEntry) => ControlHint | undefined;
+  controlFix?: (hint: ControlHint) => string | undefined;
   /** Time of the last successful panel answer for a session. */
   answeredAt?: (key: string) => number | undefined;
   /** Workspace color assignment; in-memory when absent. */
@@ -328,13 +331,14 @@ export class Store {
       since = t.lastTurnEndedAt ?? t.stateSince;
     }
     const hint = this.deps.controlHint?.(e);
+    const fix = hint ? this.deps.controlFix?.(hint) : undefined;
     return {
       key, name: e.name || folder, cwd: e.cwd, folder, kind: e.kind,
       state: t.state, column: held ? 'working' : columnOf(t.state), hooked: t.hooked,
       line, blockedKind: t.state === 'blocked' ? t.blocked?.kind : undefined,
       since, stateSince: t.stateSince, rev: this.mtimeOf(this.pathOf(rec)),
       control: this.deps.control?.(e) ?? 'none', asks,
-      ...(hint ? { controlHint: hint } : {}),
+      ...(hint ? { controlHint: hint } : {}), ...(fix ? { controlFix: fix } : {}),
       ...(t.model ? { model: t.model } : {}),
       color: wc.color, ...(wc.shared ? { colorShared: true as const } : {}),
       ...(e.bridgeSessionId ? { remoteUrl: `https://claude.ai/code/${e.bridgeSessionId}` } : {}),

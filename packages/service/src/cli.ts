@@ -22,7 +22,7 @@ import { Connector } from './connect.js';
 import { WindowCallsRaiser } from './raiser.js';
 import { scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
-import { realProbe, serviceChecks } from './checks.js';
+import { realProbe, serviceChecks, tmuxFix } from './checks.js';
 import { realFetchHealth, runDoctor } from './doctor.js';
 import { ColorMap } from './colors.js';
 import { drainSpoolIfPending } from './spool.js';
@@ -57,6 +57,7 @@ async function serve(): Promise<void> {
     answeredAt: k => asks.answeredAt(k),
     control: e => control?.routeOf(e) ?? 'none',
     controlHint: e => control?.hintOf(e),
+    controlFix: () => tmuxFix(process.platform),
   });
   control = new Control({ store, panes, tmuxPath, hub, ancestors: proc.ancestors, ttyOf: proc.ttyOf, comm: proc.comm });
   asks.onChange(() => store.touch());
