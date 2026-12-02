@@ -1,14 +1,15 @@
 import { execFile } from 'node:child_process';
-import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, copyFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import * as os from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { Config } from '../config.js';
 import { locate, type Layout } from '../locate.js';
-import { formatCheck, realProbe, type Check } from '../checks.js';
+import { findCode, formatCheck, realProbe, type Check } from '../checks.js';
 import { collectChecks, realFetchHealth } from '../doctor.js';
 import { resolveTmux } from '../tmuxpath.js';
 import { findOnPath } from '../wrap.js';
 import { paths, planSettings, type Exec } from './plan.js';
+import { createServiceManager, writeAtomic, type ServiceManager } from './servicemanager.js';
 import { addHooks, hasOurHooks, removeHooks } from './settings.js';
 
 export type { Exec };
@@ -19,7 +20,7 @@ export interface InstallOpts {
   dryRun?: boolean;
   /** Base for every path outside the config dirs. Defaults to the real home directory. */
   home?: string;
-  /** Runs `code`, `systemctl` and `gnome-extensions`. Defaults to the real thing. */
+  /** Runs `code` and the service manager's command (`systemctl` or `launchctl`). Defaults to the real thing. */
   exec?: Exec;
   /** Where the hook scripts, the .vsix and cli.js live (default: found from this file; see locate). */
   layout?: Layout;
@@ -27,7 +28,15 @@ export interface InstallOpts {
   vsixPath?: string;
   /** Directory searched for a .vsix when `vsixPath` is not given (default: the layout's). */
   vsixDir?: string;
-  /** `node` for the systemd unit (default: the first `node` on PATH, symlinks kept; see findNode). */
+  /** Picks the service manager: launchd on `darwin`, systemd otherwise (default: this machine's platform). */
+  platform?: NodeJS.Platform;
+  /** The user's numeric id, for the launchd domain (default: this process's). */
+  uid?: number;
+  /** The `code` command to run (default: `code`; on macOS the one found on PATH or inside the app, see findCode). */
+  codePath?: string;
+  /** Waits between checks that an old launchd agent is gone (default: a real timer). */
+  sleep?: (ms: number) => Promise<void>;
+  /** `node` for the service definition (default: the first `node` on PATH, symlinks kept; see findNode). */
   nodePath?: string;
   /** `claude` for the service (default: the first `claude` on PATH). `null` means not found. */
   claudePath?: string | null;
@@ -75,27 +84,25 @@ export function findNode(pathEnv: string | undefined = process.env.PATH): string
   return process.execPath;
 }
 
-/** Whether a path can be written inside the quotes of a unit's `Environment="NAME=…"` line. */
-const unitSafe = (path: string): boolean => !/["\\\n]/.test(path);
-/** One `Environment=` line; `%` starts a specifier in a unit file, so it is doubled. */
-const unitEnv = (name: string, path: string): string => `Environment="${name}=${path.replaceAll('%', '%%')}"`;
-
 const HOOK_STUB = '#!/bin/sh\nexit 0\n';
 
-function writeAtomic(path: string, data: string, mode?: number): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, data, mode === undefined ? undefined : { mode });
-  if (mode !== undefined) chmodSync(tmp, mode); // writeFileSync's mode is subject to the umask
-  renameSync(tmp, path);
+/** What both `install` and `uninstall` derive from their options. */
+function setup(opts: InstallOpts, emit: (line: string) => void): { home: string; exec: Exec; dry: boolean; code: string; manager: ServiceManager } {
+  const home = opts.home ?? os.homedir();
+  const exec = opts.exec ?? realExec;
+  const dry = !!opts.dryRun;
+  const platform = opts.platform ?? process.platform;
+  // Linux keeps plain `code`, resolved by PATH when it runs; macOS rarely has it on PATH, so it is looked up.
+  const code = opts.codePath ?? (platform === 'darwin' ? findCode(process.env, home, platform) : undefined) ?? 'code';
+  const manager = createServiceManager(platform, { home, exec, uid: opts.uid, dry, emit, sleep: opts.sleep });
+  return { home, exec, dry, code, manager };
 }
 
 export async function install(config: Config, opts: InstallOpts = {}): Promise<string[]> {
-  const home = opts.home ?? os.homedir();
-  const exec = opts.exec ?? realExec;
-  const p = paths(home);
   const actions: string[] = [];
   const emit = (line: string): void => { actions.push(line); opts.onAction?.(line); };
+  const { home, exec, dry, code, manager } = setup(opts, emit);
+  const p = paths(home);
 
   // Everything that can fail without side effects comes first.
   const layout = opts.layout ?? locate();
@@ -105,11 +112,6 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
   const tmux = opts.tmuxPath === undefined ? resolveTmux() : opts.tmuxPath;
   // The service starts before the desktop session has put ~/.local/bin on the PATH: tell it where claude was found.
   const claude = opts.claudePath === undefined ? findOnPath('claude') : opts.claudePath;
-  const wanted: [string, string, string][] = [];
-  if (claude) wanted.push(['OVERVIEW_CLAUDE_FOUND', claude, 'claude']);
-  if (tmux) wanted.push(['OVERVIEW_TMUX', tmux, 'tmux']);
-  const recorded = wanted.filter(([, path]) => unitSafe(path));
-  const dry = !!opts.dryRun;
   const would = dry ? 'would ' : '';
   const planned = planSettings(config).map(plan => {
     if ('skip' in plan) return { plan, next: undefined as string | undefined };
@@ -140,24 +142,10 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
     writeAtomic(plan.file, next!, plan.mode);
   }
 
-  emit(`${would}run code --install-extension ${vsix}`);
-  await step('extension install', 'code', ['--install-extension', vsix]);
+  emit(`${would}run ${code} --install-extension ${vsix}`);
+  await step('extension install', code, ['--install-extension', vsix]);
 
-  emit(`${would}write ${p.unit}, then systemctl --user daemon-reload, enable and restart 0v5rvi5w`);
-  for (const [, path, program] of wanted.filter(([, path]) => !unitSafe(path))) {
-    emit(`warning: the path ${path} cannot be recorded for the service (it contains a quote, a backslash or a line break); the service will search its own PATH for ${program}`);
-  }
-  if (!dry) {
-    writeAtomic(p.unit, [
-      '[Unit]', 'Description=0v5rvi5w Claude Code session dashboard', '',
-      '[Service]', `ExecStart="${opts.nodePath ?? findNode()}" "${layout.cliJs}" serve`,
-      ...recorded.map(([name, path]) => unitEnv(name, path)), 'Restart=on-failure', '',
-      '[Install]', 'WantedBy=default.target', '',
-    ].join('\n'));
-    await step('daemon-reload', 'systemctl', ['--user', 'daemon-reload']);
-    await step('enable', 'systemctl', ['--user', 'enable', '0v5rvi5w']);
-    await step('restart', 'systemctl', ['--user', 'restart', '0v5rvi5w']);
-  }
+  await manager.install({ node: opts.nodePath ?? findNode(), cliJs: layout.cliJs, ...(tmux ? { tmux } : {}), ...(claude ? { claude } : {}) });
 
   // What is missing and how to fix it. These lines never change the outcome: a VS Code-only user is fine without tmux.
   const report = opts.report ?? ((dryRun: boolean) => collectChecks(
@@ -170,24 +158,19 @@ export async function install(config: Config, opts: InstallOpts = {}): Promise<s
 }
 
 export async function uninstall(config: Config, opts: InstallOpts = {}): Promise<string[]> {
-  const home = opts.home ?? os.homedir();
-  const exec = opts.exec ?? realExec;
-  const p = paths(home);
-  const dry = !!opts.dryRun;
-  const would = dry ? 'would ' : '';
   const actions: string[] = [];
   const emit = (line: string): void => { actions.push(line); opts.onAction?.(line); };
+  const { home, exec, dry, code, manager } = setup(opts, emit);
+  const p = paths(home);
+  const would = dry ? 'would ' : '';
   const attempt = async (label: string, cmd: string, args: string[]) => {
     emit(`${would}run ${cmd} ${args.join(' ')}`);
     if (dry) return;
     try { await exec(cmd, args); } catch (err) { emit(`warning: ${label} failed: ${(err as Error).message.split('\n')[0]}`); }
   };
 
-  await attempt('disable service', 'systemctl', ['--user', 'disable', '--now', '0v5rvi5w']);
-  emit(`${would}remove ${p.unit}`);
-  if (!dry) rmSync(p.unit, { force: true });
-  await attempt('daemon-reload', 'systemctl', ['--user', 'daemon-reload']);
-  await attempt('extension uninstall', 'code', ['--uninstall-extension', '0v5rvi5w.0v5rvi5w']);
+  await manager.uninstall();
+  await attempt('extension uninstall', code, ['--uninstall-extension', '0v5rvi5w.0v5rvi5w']);
 
   for (const plan of planSettings(config)) {
     if ('skip' in plan) { emit(`skipped ${plan.dir}: ${plan.skip}`); continue; }

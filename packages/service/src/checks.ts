@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { accessSync, constants, readFileSync } from 'node:fs';
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
 import type { Config } from './config.js';
@@ -12,14 +12,16 @@ import { findOnPath, resolveClaude } from './wrap.js';
 
 /** One line of `doctor` and `install` output. `path` is where a program was found. */
 export interface Check { id: string; status: 'ok' | 'warn' | 'fail'; text: string; fix?: string; path?: string }
-/** The service's own view: what it sees from inside its (systemd) environment. */
+/** The service's own view: what it sees from inside its (systemd or launchd) environment. */
 export interface Health { version: string; node: string; checks: Check[] }
 /** Everything a check reads from the machine, so tests can stand in for it. */
-export interface Probe { env: NodeJS.ProcessEnv; nodeVersion: string; exec: Exec }
+/** `platform` picks the check list and the fix texts; left out, it means Linux. */
+export interface Probe { env: NodeJS.ProcessEnv; nodeVersion: string; exec: Exec; platform?: NodeJS.Platform }
 
 export const realProbe = (): Probe => ({
   env: process.env,
   nodeVersion: process.versions.node,
+  platform: process.platform,
   exec: (cmd, args) => new Promise((res, rej) =>
     execFile(cmd, args, { timeout: 5000 }, (err, stdout) => (err ? rej(err) : res({ stdout: String(stdout) })))),
 });
@@ -31,10 +33,13 @@ export function checkNode(nodeVersion: string): Check {
     : { id: 'node', status: 'fail', text: `Node ${nodeVersion} is too old (needs ${MIN_NODE_MAJOR} or newer)`, fix: `install Node ${MIN_NODE_MAJOR} or newer` };
 }
 
+/** How to get tmux on this platform; also shown in the panel. */
+export const tmuxFix = (platform?: NodeJS.Platform): string => (platform === 'darwin' ? 'brew install tmux' : 'sudo apt install tmux');
+
 export async function checkTmux(probe: Probe): Promise<Check> {
   const path = resolveTmux(probe.env);
   if (!path) {
-    return { id: 'tmux', status: 'warn', text: 'tmux not found: sessions in a plain terminal get no prompt box', fix: 'sudo apt install tmux' };
+    return { id: 'tmux', status: 'warn', text: 'tmux not found: sessions in a plain terminal get no prompt box', fix: tmuxFix(probe.platform) };
   }
   let out = '';
   try { out = (await probe.exec(path, ['-V'])).stdout; } catch { /* version stays unknown */ }
@@ -65,7 +70,43 @@ export function checkProgram(id: Program, probe: Probe): Check {
   const path = findOnPath(id, probe.env.PATH ?? '');
   return path
     ? { id, status: 'ok', text: `${id} at ${path}`, path }
-    : { id, status: MISSING[id].required ? 'fail' : 'warn', text: `${id} not found: ${MISSING[id].why}`, fix: MISSING[id].fix };
+    : { id, status: MISSING[id].required ? 'fail' : 'warn', text: `${id} not found: ${MISSING[id].why}`, fix: missingFix(id, probe.platform) };
+}
+
+const MAC_FIX: Partial<Record<Program, string>> = {
+  curl: 'curl is part of macOS: check that /usr/bin is on the PATH',
+  code: 'install VS Code',
+};
+const missingFix = (id: Program, platform?: NodeJS.Platform): string => (platform === 'darwin' ? MAC_FIX[id] : undefined) ?? MISSING[id].fix;
+
+/** Where macOS apps are installed: for everyone, then for this user. */
+export const appDirsFor = (home: string): string[] => ['/Applications', join(home, 'Applications')];
+const CODE_IN_APP = 'Visual Studio Code.app/Contents/Resources/app/bin/code';
+
+/**
+ * The `code` command: the first on PATH. On macOS VS Code does not put it there unless asked, so the copy inside the
+ * app is the fallback, in `appDirs` order (default: /Applications, then ~/Applications).
+ */
+export function findCode(env: NodeJS.ProcessEnv, home: string, platform?: NodeJS.Platform, appDirs?: string[]): string | undefined {
+  const onPath = findOnPath('code', env.PATH ?? '');
+  if (onPath || platform !== 'darwin') return onPath;
+  for (const dir of appDirs ?? appDirsFor(home)) {
+    const candidate = join(dir, CODE_IN_APP);
+    try {
+      if (statSync(candidate).isFile()) { accessSync(candidate, constants.X_OK); return candidate; }
+    } catch { /* not here */ }
+  }
+  return undefined;
+}
+
+export function checkCode(probe: Probe, home: string, appDirs?: string[]): Check {
+  const path = findCode(probe.env, home, probe.platform, appDirs);
+  return path ? { id: 'code', status: 'ok', text: `code at ${path}`, path } : checkProgram('code', probe);
+}
+
+/** macOS only, until jump, the launcher and the folder picker exist there (issue #16). */
+export function checkDesktop(): Check {
+  return { id: 'desktop', status: 'warn', text: 'jump, New session and the folder picker are not available on macOS yet' };
 }
 
 /** claude as this process would start it: the path `install` recorded for the service, else the PATH. */
@@ -155,6 +196,7 @@ export function checkCommand(layout: Layout, env: NodeJS.ProcessEnv): Check | un
 
 /** The checks whose answer depends on the environment the service runs in. */
 export async function serviceChecks(probe: Probe): Promise<Check[]> {
+  if (probe.platform === 'darwin') return [await checkTmux(probe), checkClaude(probe)];
   return [await checkTmux(probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe), checkClaude(probe)];
 }
 

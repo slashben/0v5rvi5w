@@ -10,7 +10,7 @@ answer a session's permission requests and questions, send it a prompt, or inter
 
 ## Requirements
 
-- Linux with GNOME on Wayland
+- Linux with GNOME on Wayland. macOS is partly supported, see [macOS](#macos)
 - The "Window Calls" GNOME Shell extension (`window-calls@domandoman.xyz`), used to raise windows
 - VS Code, for jumping into integrated terminals
 - Node and npm
@@ -45,6 +45,29 @@ Uninstall: `node packages/service/dist/cli.js uninstall` (also takes `--dry-run`
 removes the unit, uninstalls the VS Code extension and removes our hook entries. The
 `.0v5rvi5w-bak` backups are kept, and the hook script stays as a no-op stub so sessions that
 still have the hook loaded are unaffected.
+
+### macOS
+
+macOS support is in progress (issue #16). The board, transcripts, `install`, `uninstall` and `doctor` are built for it; answering
+requests and sending prompts from the panel use the same code as on Linux. Not available yet: jump,
+"New session", "Resume…" and the folder picker. `doctor` prints one warning line for these.
+
+`install` and `uninstall` are the same commands. On macOS they differ from the list above in this way:
+
+- The service is a launchd agent, `~/Library/LaunchAgents/io.github.slashben.0v5rvi5w.plist`, which
+  starts at login and restarts after a crash. Running `install` again restarts it. There is no
+  systemd unit and no Window Calls check.
+- The service's output goes to `~/Library/Logs/0v5rvi5w.log`. The file is not rotated.
+- launchd gives an agent a short PATH, so the agent gets a fixed one:
+  `~/.local/bin`, `/opt/homebrew/bin`, `/opt/homebrew/sbin`, `/usr/local/bin`, `/opt/local/bin` and
+  the system folders. `tmux`, `claude` and `git` are found there; a program in another folder is not.
+  The `tmux` and `claude` found at install are also recorded for the service, as on Linux.
+- If `code` is not on your PATH, the copy inside `Visual Studio Code.app` (in `/Applications` or
+  `~/Applications`) is used to install the extension.
+- Get tmux with `brew install tmux`.
+
+Stop a `serve` you started by hand before running `install`: the agent cannot start while the port is
+taken.
 
 ## Using it
 
@@ -233,6 +256,8 @@ Tests: `npx vitest run`. Build: `npm run build`. Design: `docs/superpowers/specs
 
 - Service: `systemctl --user status 0v5rvi5w`, `journalctl --user -u 0v5rvi5w`. "port ... already in use"
   means another instance is running.
+- Service on macOS: `launchctl print gui/$(id -u)/io.github.slashben.0v5rvi5w` shows whether the agent is
+  loaded and its last exit status; its output is in `~/Library/Logs/0v5rvi5w.log`.
 - "VS Code extension not connected": the session runs under VS Code but its window has not
   registered. Check the extension is installed and enabled, reload the window, and check the port setting.
 - "window not found": no window title matched the workspace folder. Titles must contain the folder

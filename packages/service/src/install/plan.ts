@@ -5,6 +5,8 @@ import type { Config } from '../config.js';
 /** What `install` reads and where it writes. Shared with the dependency checks, which only read. */
 export type Exec = (cmd: string, args: string[]) => Promise<{ stdout: string }>;
 export const WINDOW_CALLS = 'window-calls@domandoman.xyz';
+/** The launchd agent's name on macOS. */
+export const LAUNCHD_LABEL = 'io.github.slashben.0v5rvi5w';
 
 export type SettingsPlan = { dir: string; file: string; settings: any; exists: boolean; mode: number } | { dir: string; skip: string };
 
@@ -32,5 +34,7 @@ export const paths = (home: string) => ({
   hook: join(home, '.local/share/0v5rvi5w/hook.sh'),
   ask: join(home, '.local/share/0v5rvi5w/ask.sh'),
   unit: join(home, '.config/systemd/user/0v5rvi5w.service'),
+  plist: join(home, 'Library/LaunchAgents', `${LAUNCHD_LABEL}.plist`),
+  log: join(home, 'Library/Logs/0v5rvi5w.log'),
 });
 

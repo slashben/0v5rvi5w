@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  checkClaude, checkCommand, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, serviceChecks, type Probe,
+  checkClaude, checkCode, checkCommand, checkDesktop, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, appDirsFor, findCode, formatCheck, serviceChecks, tmuxFix, type Probe,
 } from './checks.js';
 import type { Config } from './config.js';
 import { paths } from './install/plan.js';
@@ -238,6 +238,71 @@ it('formatCheck pads the label and appends the fix', () => {
   expect(formatCheck({ id: 'a', status: 'fail', text: 'x', fix: 'y' })).toBe('FAIL  x. Fix: y');
   expect(formatCheck({ id: 'a', status: 'warn', text: 'x', fix: 'y' })).toBe('warn  x. Fix: y');
   expect(formatCheck({ id: 'a', status: 'ok', text: 'x' })).toBe('ok    x');
+});
+
+describe('macOS', () => {
+  const mac = (env: NodeJS.ProcessEnv = { PATH: bin }): Probe => ({ ...probe('', env), platform: 'darwin' });
+  const app = (dir: string): string => {
+    const d = join(dir, 'Visual Studio Code.app/Contents/Resources/app/bin');
+    mkdirSync(d, { recursive: true });
+    return exe('code', d);
+  };
+
+  it('tmuxFix names the package manager of the platform', () => {
+    expect(tmuxFix('darwin')).toBe('brew install tmux');
+    expect(tmuxFix('linux')).toBe('sudo apt install tmux');
+    expect(tmuxFix()).toBe('sudo apt install tmux');
+  });
+  it('a missing tmux is fixed with brew', async () => {
+    expect((await checkTmux(mac())).fix).toBe('brew install tmux');
+  });
+  it('a missing curl has no apt in its fix', () => {
+    expect(checkProgram('curl', mac())).toMatchObject({ status: 'fail', fix: 'curl is part of macOS: check that /usr/bin is on the PATH' });
+  });
+  it('findCode: PATH wins, then the copy inside the app, in the order of the app folders', () => {
+    const apps = join(root, 'Applications'), userApps = join(home, 'Applications');
+    expect(findCode({ PATH: bin }, home, 'darwin', [apps, userApps])).toBeUndefined();
+    const inUser = app(userApps);
+    expect(findCode({ PATH: bin }, home, 'darwin', [apps, userApps])).toBe(inUser);
+    const inApps = app(apps);
+    expect(findCode({ PATH: bin }, home, 'darwin', [apps, userApps])).toBe(inApps);
+    const onPath = exe('code');
+    expect(findCode({ PATH: bin }, home, 'darwin', [apps, userApps])).toBe(onPath);
+  });
+  it('the default app folders are /Applications, then ~/Applications', () => {
+    expect(appDirsFor('/Users/alpha')).toEqual(['/Applications', '/Users/alpha/Applications']);
+  });
+  it('findCode: ignores the app on Linux and a copy that is not executable', () => {
+    const apps = join(root, 'Applications');
+    const p = app(apps);
+    expect(findCode({ PATH: bin }, home, 'linux', [apps])).toBeUndefined();
+    expect(findCode({ PATH: bin }, home, undefined, [apps])).toBeUndefined();
+    chmodSync(p, 0o644);
+    expect(findCode({ PATH: bin }, home, 'darwin', [apps])).toBeUndefined();
+  });
+  it('checkCode: ok with the copy inside the app; warn with a macOS fix', () => {
+    const apps = join(root, 'Applications');
+    expect(checkCode(mac(), home, [apps])).toEqual({
+      id: 'code', status: 'warn', text: 'code not found: the VS Code extension cannot be installed', fix: 'install VS Code',
+    });
+    const p = app(apps);
+    expect(checkCode(mac(), home, [apps])).toEqual({ id: 'code', status: 'ok', text: `code at ${p}`, path: p });
+  });
+  it('checkCode on Linux is the PATH check, as before', () => {
+    const apps = join(root, 'Applications');
+    app(apps);
+    expect(checkCode(probe(), home, [apps])).toEqual(checkProgram('code', probe()));
+    const p = exe('code');
+    expect(checkCode(probe(), home, [apps])).toEqual({ id: 'code', status: 'ok', text: `code at ${p}`, path: p });
+  });
+  it('checkDesktop is a warning about what is not there yet', () => {
+    expect(checkDesktop()).toEqual({
+      id: 'desktop', status: 'warn', text: 'jump, New session and the folder picker are not available on macOS yet',
+    });
+  });
+  it('serviceChecks reports tmux and claude', async () => {
+    expect((await serviceChecks(mac())).map(c => c.id)).toEqual(['tmux', 'claude']);
+  });
 });
 
 it('a missing claude is a warning that says what will not work', () => {
