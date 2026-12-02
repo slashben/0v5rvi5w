@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { STATIC_GLYPH, elapsed, glyphAt } from './working';
+import { STATIC_GLYPH, elapsed, glyphAt } from './spinner';
 
 const STEP_MS = 130;
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { BgTaskView } from '@0v5rvi5w/service/store';
-import { elapsed } from './working';
+import { elapsed } from './spinner';
 
 /** The session's running background tasks: what each is, for how long, and what an agent is doing now. */
 export function Background({ tasks }: { tasks: BgTaskView[] }) {

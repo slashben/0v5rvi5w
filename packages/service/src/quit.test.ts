@@ -181,3 +181,10 @@ test('processAlive: no such pid, same start time, different start time, unknown 
   expect(alive(7, undefined)).toBe(true);
   expect(alive(8, undefined)).toBe(false);
 });
+
+test('processAlive compares date start times whatever their padding', () => {
+  const alive = processAlive(() => 'Wed Dec 2 06:27:35 2026');
+  expect(alive(720, 'Wed Dec  2 06:27:35 2026')).toBe(true);
+  expect(alive(720, 'Wed Dec  2 06:27:36 2026')).toBe(false);
+  expect(processAlive(() => undefined)(720, undefined)).toBe(false);
+});

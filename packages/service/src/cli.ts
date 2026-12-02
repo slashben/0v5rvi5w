@@ -8,7 +8,7 @@ import { install, uninstall } from './install/install.js';
 import { locate } from './locate.js';
 import { Asks } from './asks.js';
 import { reconcileAsks } from './asktick.js';
-import { Commands } from './commands.js';
+import { claudePathFor, Commands } from './commands.js';
 import { Control } from './control.js';
 import { ExtHub, focusSeenDue } from './exthub.js';
 import { Git, realGitRun } from './git.js';
@@ -16,11 +16,11 @@ import { applyHook, createServer } from './http.js';
 import { makeJump } from './jump.js';
 import { isDir, Launcher, realLaunchDeps } from './launch.js';
 import { History, realHistoryDeps } from './history.js';
-import { ancestors, comm, ttyOf } from './proctree.js';
+import { createProcInfo } from './procinfo.js';
 import { processAlive, Quitter } from './quit.js';
 import { Connector } from './connect.js';
 import { WindowCallsRaiser } from './raiser.js';
-import { procStartOf, scanRegistry } from './registry.js';
+import { scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
 import { realProbe, serviceChecks } from './checks.js';
 import { realFetchHealth, runDoctor } from './doctor.js';
@@ -28,6 +28,7 @@ import { ColorMap } from './colors.js';
 import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
 import { sessionFocused } from './terminal.js';
+import { makeTick } from './tick.js';
 import { TmuxPanes } from './tmux.js';
 import { resolveTmux } from './tmuxpath.js';
 import { Workspaces } from './workspaces.js';
@@ -42,12 +43,13 @@ async function serve(): Promise<void> {
   const hub = new ExtHub();
   const asks = new Asks();
   const panes = new TmuxPanes(tmuxPath);
+  const proc = createProcInfo();
   const commands = new Commands();
   // Control needs the store and the store needs Control's routes: bind late.
   let control: Control | undefined;
   const store = new Store({
     // A command lookup is a short-lived claude of our own: it is not a session to show.
-    scan: () => scanRegistry(config.configDirs).filter(e => !commands.ownPid(e.pid)),
+    scan: () => scanRegistry(config.configDirs, proc.startOf).filter(e => !commands.ownPid(e.pid)),
     seen: new SeenFile(join(config.stateDir, 'seen.json')),
     colors: new ColorMap(join(config.stateDir, 'colors.json')),
     now: Date.now,
@@ -56,9 +58,9 @@ async function serve(): Promise<void> {
     control: e => control?.routeOf(e) ?? 'none',
     controlHint: e => control?.hintOf(e),
   });
-  control = new Control({ store, panes, tmuxPath, hub, ancestors, ttyOf, comm });
+  control = new Control({ store, panes, tmuxPath, hub, ancestors: proc.ancestors, ttyOf: proc.ttyOf, comm: proc.comm });
   asks.onChange(() => store.touch());
-  await panes.refresh();
+  await Promise.all([panes.refresh(), proc.refresh()]);
   store.refresh();
   const drainSpool = (): void => {
     drainSpoolIfPending(join(config.stateDir, 'spool.jsonl'), (p, at) => applyHook({ store, config, asks }, p, at));
@@ -72,19 +74,18 @@ async function serve(): Promise<void> {
     for (const v of store.views()) {
       if (v.state !== 'done-unseen') continue;
       const pid = Number(v.key);
-      if (!Number.isInteger(pid) || !sessionFocused(pid, f.pid, { ancestors, ttyOf, panes })) continue;
+      if (!Number.isInteger(pid) || !sessionFocused(pid, f.pid, { ancestors: proc.ancestors, ttyOf: proc.ttyOf, panes })) continue;
       if (focusSeenDue(f.since, v.stateSince, now)) store.markSeen(v.key);
     }
   };
 
-  let tick = 0;
-  setInterval(() => {
-    try {
-      store.refresh(); drainSpool(); markFocusedSeen();
-      reconcileAsks(asks, store);
-      if (++tick % 2 === 0) void panes.refresh().then(() => store.touch());
-    } catch (err) { console.error('refresh failed:', err); }
-  }, 1000);
+  // Each step first brings the process facts up to date (a ps snapshot on macOS; nothing to do on Linux).
+  const tick = makeTick(() => proc.refresh(), n => {
+    store.refresh(); drainSpool(); markFocusedSeen();
+    reconcileAsks(asks, store);
+    if (n % 2 === 0) void panes.refresh().then(() => store.touch());
+  }, err => console.error('refresh failed:', err));
+  setInterval(() => { void tick(); }, 1000);
 
   const launcher = new Launcher({
     configDirs: config.configDirs, defaultWorkspace: config.defaultWorkspace, home: homedir(), shell: process.env.SHELL,
@@ -99,7 +100,7 @@ async function serve(): Promise<void> {
       view: k => store.views().find(v => v.key === k),
       entry: k => store.entry(k),
       typistFor: k => control?.typistFor(k),
-      alive: processAlive(procStartOf),
+      alive: processAlive(proc.startOf),
       sleep: ms => new Promise(r => setTimeout(r, ms)),
       now: Date.now,
     }),
@@ -117,7 +118,9 @@ async function serve(): Promise<void> {
       list: () => history.list(running()),
       resume: body => launcher.resume(body, id => history.find(id, running())),
     },
-    jump: makeJump({ store, hub, raiser: new WindowCallsRaiser(), ancestors, comm, ttyOf, panes }),
+    jump: makeJump({ store, hub, raiser: new WindowCallsRaiser(), ancestors: proc.ancestors, comm: proc.comm, ttyOf: proc.ttyOf, panes }),
+    ancestors: proc.ancestors, comm: proc.comm,
+    claudePath: pid => claudePathFor(pid, process.env.PATH, proc.exeOf),
     onUpgrade: (req, socket, head) => hub.handleUpgrade(req, socket, head),
   });
   server.on('error', (err: NodeJS.ErrnoException) => {

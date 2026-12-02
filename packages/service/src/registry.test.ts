@@ -58,7 +58,7 @@ test('reads several config dirs; missing dir is not an error', () => {
   } finally { rmSync(other, { recursive: true, force: true }); }
 });
 
-test('procStartOf reads /proc', () => {
+test.skipIf(process.platform !== 'linux')('procStartOf reads /proc', () => {
   expect(procStartOf(process.pid)).toMatch(/^\d+$/);
   expect(procStartOf(2 ** 22 + 12345)).toBeUndefined();
 });
@@ -104,4 +104,12 @@ test('bridgeSessionId is kept only when it is a plain session_ id', () => {
   expect(ids('session_x/../evil')).toBeUndefined();
   expect(ids('https://evil.example')).toBeUndefined();
   expect(ids('cse_01abc')).toBeUndefined();
+});
+
+test('a macOS registry entry matches its process whatever the padding of the date', () => {
+  put('720.json', valid({ pid: 720, pidDomain: 'darwin', procStart: 'Wed Dec  2 06:27:35 2026' }));
+  const r = scanRegistry([dir], () => 'Wed Dec 2 06:27:35 2026');
+  expect(r).toHaveLength(1);
+  expect(r[0].procStart).toBe('Wed Dec  2 06:27:35 2026');
+  expect(scanRegistry([dir], () => 'Wed Dec 2 06:27:36 2026')).toEqual([]);
 });

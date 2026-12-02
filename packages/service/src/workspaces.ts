@@ -1,6 +1,6 @@
 import type { Git, GitSummary } from './git.js';
 import { pathKind, resolveCandidates, type Resolved } from './resolve.js';
-import { listDir, readFileView, type FileView, type TreeEntry } from './workspace.js';
+import { isGitName, listDir, readFileView, type FileView, type TreeEntry } from './workspace.js';
 
 export type { TreeEntry, FileView } from './workspace.js';
 export type { GitSummary, ChangeStatus } from './git.js';
@@ -24,7 +24,7 @@ export class Workspaces {
 
   async diff(root: string, path: string): Promise<DiffView> {
     // A deleted file has a diff but no path on disk, so the path is checked as text only; git gets it after `--`.
-    const bad = path.includes('\0') || path.split('/').some(s => s === '' || s === '.' || s === '..' || s === '.git');
+    const bad = path.includes('\0') || path.split('/').some(s => s === '' || s === '.' || s === '..' || isGitName(s));
     const d = bad ? undefined : await this.gitQueries.diff(root, path);
     return d ?? { kind: 'error', reason: 'File not found' };
   }
