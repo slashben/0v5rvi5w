@@ -8,9 +8,13 @@ printf '%s' "$payload" | curl -s --fail -o /dev/null -m 0.5 -H 'Content-Type: ap
   umask 077
   mkdir -p "$dir" 2>/dev/null
   spool="$dir/spool.jsonl"
-  size=$(stat -c %s "$spool" 2>/dev/null || echo 0)
+  # wc and plain date are portable; BSD stat has no -c and BSD date has no %N (macOS).
+  size=$(wc -c < "$spool" 2>/dev/null | tr -dc 0-9)
+  [ -n "$size" ] || size=0
   # At the cap, drop the old events and keep the newest.
   [ "$size" -ge 1048576 ] && printf '' > "$spool" 2>/dev/null
-  printf '{"at":%s,"event":%s}\n' "$(date +%s%3N)" "$(printf '%s' "$payload" | tr -d '\n')" >> "$spool" 2>/dev/null
+  now=$(date +%s%3N)
+  case "$now" in ''|*[!0-9]*) now="$(date +%s)000" ;; esac
+  printf '{"at":%s,"event":%s}\n' "$now" "$(printf '%s' "$payload" | tr -d '\n')" >> "$spool" 2>/dev/null
 }
 exit 0

@@ -11,9 +11,13 @@ if [ "$rc" -eq 7 ]; then
   umask 077
   mkdir -p "$dir" 2>/dev/null
   spool="$dir/spool.jsonl"
-  size=$(stat -c %s "$spool" 2>/dev/null || echo 0)
+  # wc and plain date are portable; BSD stat has no -c and BSD date has no %N (macOS).
+  size=$(wc -c < "$spool" 2>/dev/null | tr -dc 0-9)
+  [ -n "$size" ] || size=0
   [ "$size" -ge 1048576 ] && printf '' > "$spool" 2>/dev/null
-  printf '{"at":%s,"event":%s}\n' "$(date +%s%3N)" "$(printf '%s' "$payload" | tr -d '\n')" >> "$spool" 2>/dev/null
+  now=$(date +%s%3N)
+  case "$now" in ''|*[!0-9]*) now="$(date +%s)000" ;; esac
+  printf '{"at":%s,"event":%s}\n' "$now" "$(printf '%s' "$payload" | tr -d '\n')" >> "$spool" 2>/dev/null
 elif [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | tail -n 1)" = 200 ]; then
   printf '%s' "$out" | sed '$d'
 fi
