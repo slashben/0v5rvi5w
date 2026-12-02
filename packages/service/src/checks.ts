@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { accessSync, constants, readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
 import type { Config } from './config.js';
@@ -93,6 +94,24 @@ export function checkHooks(config: Config, home: string): Check[] {
       ? { id, status: 'ok', text: `hooks in ${show(plan.dir)}` }
       : { id, status: 'fail', text: `hooks are missing or out of date in ${show(plan.dir)}`, fix: '0v5rvi5w install' };
   });
+}
+
+/**
+ * The settings only name the hook scripts; the scripts carry the port. Ok when both are executable and are exactly
+ * what `install` would write for this port, so a port changed in the config after install is caught.
+ */
+export function checkHookScripts(port: number, home: string, assetsDir: string): Check {
+  const p = paths(home);
+  const current = ([[p.hook, 'hook.sh'], [p.ask, 'ask.sh']] as const).every(([file, name]) => {
+    try {
+      accessSync(file, constants.X_OK);
+      return readFileSync(file, 'utf8') === readFileSync(join(assetsDir, name), 'utf8').replace('__PORT__', String(port));
+    } catch { return false; }
+  });
+  const where = 'hook scripts in ~/.local/share/0v5rvi5w';
+  return current
+    ? { id: 'hook-scripts', status: 'ok', text: `${where} post to port ${port}` }
+    : { id: 'hook-scripts', status: 'fail', text: `${where} are missing or out of date (the service port is ${port})`, fix: '0v5rvi5w install' };
 }
 
 /** Whether the `0v5rvi5w` command resolves; undefined in a repo checkout, where there is no such command. */

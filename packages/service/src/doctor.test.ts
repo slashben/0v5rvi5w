@@ -16,7 +16,7 @@ const exe = (name: string, dir = bin): string => {
   mkdirSync(dir, { recursive: true });
   const p = join(dir, name); writeFileSync(p, '#!/bin/sh\n'); chmodSync(p, 0o755); return p;
 };
-const layout: Layout = { root: '/repo/packages/service', packaged: false, version: '0.1.0', assetsDir: '', webDir: '', vsixDir: '', cliJs: '' };
+let layout: Layout;
 const probe = (): Probe => ({
   env: { PATH: bin }, nodeVersion: '22.1.0',
   exec: async cmd => ({ stdout: cmd === 'gnome-extensions' ? '  State: ACTIVE\n' : 'tmux 3.4\n' }),
@@ -40,6 +40,13 @@ beforeEach(() => {
   const p = paths(home);
   writeFileSync(join(cfg, 'settings.json'), JSON.stringify(addHooks({}, p.hook, p.ask)));
   config = { configDirs: [cfg], port: 4999, stateDir: join(home, 'state') };
+  const assets = join(root, 'assets'); mkdirSync(assets);
+  mkdirSync(join(home, '.local/share/0v5rvi5w'), { recursive: true });
+  for (const [file, name] of [[p.hook, 'hook.sh'], [p.ask, 'ask.sh']] as const) {
+    writeFileSync(join(assets, name), `#!/bin/sh\n# ${name} __PORT__\n`);
+    writeFileSync(file, `#!/bin/sh\n# ${name} 4999\n`); chmodSync(file, 0o755);
+  }
+  layout = { root: '/repo/packages/service', packaged: false, version: '0.1.0', assetsDir: assets, webDir: '', vsixDir: '', cliJs: '' };
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -57,6 +64,7 @@ describe('runDoctor', () => {
       `ok    gnome-terminal at ${join(bin, 'gnome-terminal')}`,
       `ok    zenity at ${join(bin, 'zenity')}`,
       'ok    hooks in ~/.claude',
+      'ok    hook scripts in ~/.local/share/0v5rvi5w post to port 4999',
       'ok    service is running on port 4999',
     ]);
   });
@@ -115,9 +123,28 @@ describe('runDoctor', () => {
     allPrograms();
     const r = await runDoctor(deps(health({ checks: [] })));
     expect(r.exitCode).toBe(0);
-    expect(r.lines).toHaveLength(9);
+    expect(r.lines).toHaveLength(10);
   });
 
+  it('hook scripts that post to another port are a fail, even with the settings in place', async () => {
+    allPrograms();
+    const r = await runDoctor(deps(health(), { config: { ...config, port: 5001 } }));
+    expect(r.exitCode).toBe(1);
+    expect(r.lines).toContain('ok    hooks in ~/.claude');
+    expect(r.lines).toContain('FAIL  hook scripts in ~/.local/share/0v5rvi5w are missing or out of date (the service port is 5001). Fix: 0v5rvi5w install');
+  });
+  it('a service running on a Node below the minimum is a fail, whatever Node this shell has', async () => {
+    allPrograms();
+    const r = await runDoctor(deps(health({ node: '16.20.0' })));
+    expect(r.exitCode).toBe(1);
+    expect(r.lines[0]).toMatch(/^ok    Node 22\.1\.0/);
+    expect(r.lines.at(-1)).toMatch(/^FAIL  the service runs on Node 16\.20\.0, which is too old \(needs \d+ or newer\)\. Fix: install Node \d+ or newer, then run 0v5rvi5w install$/);
+  });
+  it('a health answer without a Node version adds no line', async () => {
+    allPrograms();
+    const r = await runDoctor(deps({ ...health(), node: undefined } as any));
+    expect(r.exitCode).toBe(0);
+  });
   it('a missing curl is a fail and exits 1', async () => {
     for (const n of ['tmux', 'code', 'gnome-terminal', 'zenity']) exe(n);
     const r = await runDoctor(deps());

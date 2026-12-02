@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  checkCommand, checkHooks, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, serviceChecks, type Probe,
+  checkCommand, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, serviceChecks, type Probe,
 } from './checks.js';
 import type { Config } from './config.js';
 import { paths } from './install/plan.js';
@@ -153,6 +153,39 @@ describe('checkHooks', () => {
     mkdirSync(join(home, '.claude'));
     writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify(addHooks({}, p.hook, p.ask)));
     expect(checkHooks(config([join(home, '.claude')]), home)[0].text).toBe('hooks in ~/.claude');
+  });
+});
+
+describe('checkHookScripts', () => {
+  let assets: string;
+  const installScripts = (port: number): void => {
+    const p = paths(home);
+    mkdirSync(join(home, '.local/share/0v5rvi5w'), { recursive: true });
+    for (const [file, name] of [[p.hook, 'hook.sh'], [p.ask, 'ask.sh']] as const) {
+      writeFileSync(file, `#!/bin/sh\n# ${name} posts to __PORT__\n`.replace('__PORT__', String(port))); chmodSync(file, 0o755);
+    }
+  };
+  beforeEach(() => {
+    assets = join(root, 'assets'); mkdirSync(assets);
+    for (const name of ['hook.sh', 'ask.sh']) writeFileSync(join(assets, name), `#!/bin/sh\n# ${name} posts to __PORT__\n`);
+  });
+  it('is ok when both scripts are what install would write for this port', () => {
+    installScripts(4999);
+    expect(checkHookScripts(4999, home, assets)).toEqual({ id: 'hook-scripts', status: 'ok', text: 'hook scripts in ~/.local/share/0v5rvi5w post to port 4999' });
+  });
+  it('fails when the scripts post to another port', () => {
+    installScripts(4777);
+    expect(checkHookScripts(4999, home, assets)).toEqual({
+      id: 'hook-scripts', status: 'fail', text: 'hook scripts in ~/.local/share/0v5rvi5w are missing or out of date (the service port is 4999)', fix: '0v5rvi5w install',
+    });
+  });
+  it('fails when a script is missing, not executable, or the packaged copy cannot be read', () => {
+    expect(checkHookScripts(4999, home, assets).status).toBe('fail');
+    installScripts(4999);
+    chmodSync(paths(home).ask, 0o644);
+    expect(checkHookScripts(4999, home, assets).status).toBe('fail');
+    chmodSync(paths(home).ask, 0o755);
+    expect(checkHookScripts(4999, home, join(root, 'no-assets')).status).toBe('fail');
   });
 });
 

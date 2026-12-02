@@ -1,10 +1,11 @@
 import http from 'node:http';
 import { dirname } from 'node:path';
 import {
-  checkCommand, checkHooks, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, type Check, type Health, type Probe,
+  checkCommand, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, type Check, type Health, type Probe,
 } from './checks.js';
 import type { Config } from './config.js';
 import type { Layout } from './locate.js';
+import { MIN_NODE_MAJOR } from './minimums.js';
 
 /** What asking the service for its view gave: its answer, nothing listening, a service from before /api/health, or not our service. */
 export type HealthResult = Health | 'down' | 'no-health' | 'bad-answer';
@@ -32,6 +33,13 @@ function compare(shell: Check[], h: Health, layout: Layout): Check[] {
   const out: Check[] = [];
   if (h.version !== layout.version) {
     out.push({ id: 'service-version', status: 'fail', text: `the running service is version ${h.version}, this command is ${layout.version}`, fix: '0v5rvi5w install' });
+  }
+  // The unit pins the node that install found, which need not be this shell's (nvm).
+  if (typeof h.node === 'string' && checkNode(h.node).status === 'fail') {
+    out.push({
+      id: 'service-node', status: 'fail', text: `the service runs on Node ${h.node}, which is too old (needs ${MIN_NODE_MAJOR} or newer)`,
+      fix: `install Node ${MIN_NODE_MAJOR} or newer, then run 0v5rvi5w install`,
+    });
   }
   const mine = (id: string): Check | undefined => shell.find(c => c.id === id);
   const theirs = (id: string): Check | undefined => (Array.isArray(h.checks) ? h.checks.find(c => c?.id === id) : undefined);
@@ -67,7 +75,7 @@ export async function collectChecks(deps: DoctorDeps, opts: { skipInstalled?: bo
     checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), await checkWindowCalls(probe),
     checkProgram('code', probe), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe),
   ];
-  if (!opts.skipInstalled) checks.push(...checkHooks(config, home));
+  if (!opts.skipInstalled) checks.push(...checkHooks(config, home), checkHookScripts(config.port, home, layout.assetsDir));
   const command = checkCommand(layout, probe.env);
   if (command) checks.push(command);
   if (opts.skipInstalled) return checks;
