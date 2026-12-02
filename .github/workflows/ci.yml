@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Builds, tests and packs, then checks the tarball and the move from a repo install to it.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run pack
+      - run: npm run pack:check
+      - run: scripts/upgrade-check.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarball
+          path: 0v5rvi5w-*.tgz
+          if-no-files-found: error
+
+  # Installs the tarball in a container that has Node and nothing of ours, runs it, uninstalls it.
+  container:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarball
+      - run: scripts/container-check.sh ${{ matrix.node }}
+
+  # Runs the suite, with the tests that drive a real tmux, on the stated minimums and on current versions.
+  versions:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ubuntu: "22.04", node: 18 }
+          - { ubuntu: "24.04", node: 22 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: scripts/versions-check.sh ${{ matrix.ubuntu }} ${{ matrix.node }}
