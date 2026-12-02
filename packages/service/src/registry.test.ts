@@ -58,7 +58,7 @@ test('reads several config dirs; missing dir is not an error', () => {
   } finally { rmSync(other, { recursive: true, force: true }); }
 });
 
-test('procStartOf reads /proc', () => {
+test.skipIf(process.platform !== 'linux')('procStartOf reads /proc', () => {
   expect(procStartOf(process.pid)).toMatch(/^\d+$/);
   expect(procStartOf(2 ** 22 + 12345)).toBeUndefined();
 });
