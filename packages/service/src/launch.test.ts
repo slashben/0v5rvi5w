@@ -293,3 +293,75 @@ test('realLaunchDeps: tmuxSessions rejects when tmux is not found', async () => 
   const { realLaunchDeps } = await import('./launch.js');
   await expect(realLaunchDeps(() => undefined).tmuxSessions()).rejects.toThrow('tmux not found');
 });
+
+describe('checkLaunch and checkResume', () => {
+  test('give what to run where, independent of the terminal', async () => {
+    const { checkLaunch, checkResume } = await import('./launch.js');
+    expect(checkLaunch(body({ extraArgs: '-c' }), env())).toEqual({
+      ok: true, spec: { cwd: '/w/proj', configDir: '/h/.claude-personal', args: ['--model=opus', '--name=n', '-c'] },
+    });
+    for (const configDir of ['/h/.claude']) {
+      expect(checkLaunch(body({ configDir }), env())).toMatchObject({ ok: true, spec: { configDir: null } });
+    }
+    expect(checkLaunch(body({ configDir: '/h/.claude/' }), env({ configDirs: ['/h/.claude/'] }))).toMatchObject({ spec: { configDir: null } });
+    expect(checkLaunch(body({ cwd: '/nope' }), env())).toEqual({ ok: false, reason: 'folder not found' });
+    expect(checkLaunch(body({ cwd: '/nope' }), env())).toEqual(planLaunch(body({ cwd: '/nope' }), env()));
+    expect(checkResume({ sessionId: SID, model: '', cwd: '/w/evil', configDir: '/w/evil' }, finder(), env())).toEqual({
+      ok: true, spec: { cwd: '/w/proj', configDir: '/h/.claude-personal', args: ['--model=claude-opus-5-5', '--resume', SID] },
+    });
+    expect(checkResume({ sessionId: SID, model: '' }, finder(entry({ configDir: '/h/.claude' })), env())).toMatchObject({ spec: { configDir: null } });
+    expect(checkResume({ sessionId: SID, model: '' }, finder('folder not found'), env())).toEqual({ ok: false, reason: 'folder not found' });
+  });
+});
+
+describe('Launcher with a platform opener and folder picker', () => {
+  test('launch and resume hand the spec to the opener and never run the Linux terminal', async () => {
+    const specs: unknown[] = [];
+    const d = fake({ open: async s => { specs.push(s); return { ok: false, reason: 'from the opener' }; }, tmuxSessions: async () => { throw new Error('not asked'); } });
+    const l = new Launcher(env(), d);
+    expect(await l.launch(body({ extraArgs: '' }))).toEqual({ ok: false, reason: 'from the opener' });
+    expect(await l.resume({ sessionId: SID, model: 'opus' }, finder())).toEqual({ ok: false, reason: 'from the opener' });
+    expect(specs).toEqual([
+      { cwd: '/w/proj', configDir: '/h/.claude-personal', args: ['--model=opus', '--name=n'] },
+      { cwd: '/w/proj', configDir: '/h/.claude-personal', args: ['--model=opus', '--resume', SID] },
+    ]);
+    expect(d.runs).toHaveLength(0);
+  });
+  test('a refused request does not reach the opener', async () => {
+    let called = 0;
+    const l = new Launcher(env(), fake({ open: async () => { called++; return { ok: true }; } }));
+    expect(await l.launch(body({ model: 'gpt' }))).toEqual({ ok: false, reason: 'unknown model' });
+    expect(await l.resume({ sessionId: SID, model: '' }, finder('folder not found'))).toEqual({ ok: false, reason: 'folder not found' });
+    expect(called).toBe(0);
+  });
+  test('one resume at a time also with an opener', async () => {
+    let release!: (v: { ok: boolean }) => void;
+    const l = new Launcher(env(), fake({ open: () => new Promise(r => { release = r; }) }));
+    const first = l.resume({ sessionId: SID, model: '' }, finder());
+    expect(await l.resume({ sessionId: SID, model: '' }, finder())).toEqual({ ok: false, reason: 'a resume is already starting' });
+    release({ ok: true });
+    expect(await first).toEqual({ ok: true });
+  });
+  test('browse hands the start folder and the signal to the picker; zenity is not run', async () => {
+    const got: Array<[string, AbortSignal]> = [];
+    const ac = new AbortController();
+    const d = fake({ pickFolder: async (from, signal) => { got.push([from, signal]); return { ok: true, path: '/w/a' }; } });
+    const l = new Launcher(env(), d);
+    expect(await l.browse('~/work', ac.signal)).toEqual({ ok: true, path: '/w/a' });
+    await l.browse('rel', ac.signal);
+    await l.browse('/w/proj/', ac.signal);
+    expect(got.map(g => g[0])).toEqual(['/h/work', '/h', '/w/proj/']);
+    expect(got[0][1]).toBe(ac.signal);
+    expect(d.picks).toHaveLength(0);
+  });
+  test('one dialog at a time also with a picker, and a throwing picker is a failure', async () => {
+    let finish!: (v: { ok: false; cancelled: true }) => void;
+    const l = new Launcher(env(), fake({ pickFolder: () => new Promise(r => { finish = r; }) }));
+    const first = l.browse('/h', never);
+    expect(await l.browse('/h', never)).toEqual({ ok: false, reason: 'a folder dialog is already open' });
+    finish({ ok: false, cancelled: true });
+    expect(await first).toEqual({ ok: false, cancelled: true });
+    const bad = new Launcher(env(), fake({ pickFolder: async () => { throw new Error('x'); } }));
+    expect(await bad.browse('/h', never)).toEqual({ ok: false, reason: 'the folder dialog failed' });
+  });
+});
