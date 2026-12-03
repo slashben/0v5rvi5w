@@ -13,6 +13,10 @@ answer a session's permission requests and questions, send it a prompt, or inter
 - **Linux with GNOME on Wayland.** Tested on Ubuntu 24.04 (GNOME 46) with Claude Code 2.1.334.
 - **macOS.** Tested on macOS 15.7 with Claude Code 2.1.335. Jump, "New session" and "Resume…" work
   with Terminal.app and VS Code; other terminal apps are only brought to the front. See [macOS](#macos).
+- **Claude Desktop sessions (macOS).** Code sessions started in the Claude Desktop app show on the
+  board, and Jump opens them in the app. They get a "Message to session" box instead of a prompt box:
+  the text arrives as a message from another session, and there is no interrupt, quit or Remote Control.
+  Tested with Claude Code 2.1.335. See [Control from the panel](#control-from-the-panel).
 - Other desktops and X11 are not supported.
 - It reads Claude Code's session registry, an internal file format that may change between
   Claude Code versions.
