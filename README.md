@@ -159,6 +159,9 @@ Linux. Jump, "New session", "Resume…" and the folder picker work with Terminal
   Privacy & Security → Automation. A `serve` started by hand is listed there under the terminal app it
   was started from, and after a Node upgrade macOS may ask again. While the question is open, the
   panel waits up to 10 seconds and then asks you to try again.
+- **Files in Documents, Desktop or Downloads.** When a session's workspace is under one of these
+  folders, the Workspaces tab makes macOS ask once whether "node" may access files in that folder;
+  allow it. To change the answer later: System Settings → Privacy & Security → Files and Folders.
 - Seen-on-focus works for VS Code terminals only, as on Linux.
 
 `install` and `uninstall` are the same commands. On macOS they differ from what [Install](#install) and [Uninstall](#uninstall) describe in this way:
