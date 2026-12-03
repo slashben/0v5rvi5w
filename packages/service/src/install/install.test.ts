@@ -364,12 +364,22 @@ describe('macOS', () => {
   const LABEL = 'io.github.slashben.0v5rvi5w';
   const mac = (over: InstallOpts = {}): InstallOpts => ({
     platform: 'darwin', uid: 777, home, vsixPath: vsix, tmuxPath: '/opt/homebrew/bin/tmux', claudePath: null, nodePath: '/opt/homebrew/bin/node',
-    codePath: '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code', sleep: async () => {},
+    codePath: '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code', sleep: async () => {}, portBusy: async () => false,
     // nothing is loaded: print fails
     exec: async (cmd, args) => { calls.push([cmd, ...args].join(' ')); if (args[0] === 'print') throw new Error('not loaded'); return { stdout: '' }; },
     ...over,
   });
   const plist = (): string => join(home, 'Library/LaunchAgents', `${LABEL}.plist`);
+  it('install and uninstall as root are refused before anything is written; a dry run and Linux are not', async () => {
+    const refusal = 'on macOS run this without sudo: the service belongs to your own login';
+    await expect(installOn(config, { report: async () => [], ...mac({ uid: 0 }) })).rejects.toThrow(refusal);
+    await expect(uninstallOn(config, mac({ uid: 0 }))).rejects.toThrow(refusal);
+    expect(calls).toEqual([]);
+    expect(existsSync(join(home, 'Library'))).toBe(false);
+    expect(existsSync(join(home, '.local'))).toBe(false);
+    await installOn(config, { report: async () => [], ...mac({ uid: 0, dryRun: true }) });
+    await installOn(config, { report: async () => [], ...mac({ uid: 0, platform: 'linux', dryRun: true }) });
+  });
 
   it('announces the permission prompt on macOS only, after the service step', async () => {
     const NOTE = 'note: the first jump or New session makes macOS ask whether "node" may control Terminal; allow it';

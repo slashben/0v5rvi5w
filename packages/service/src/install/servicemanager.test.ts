@@ -99,6 +99,18 @@ describe('launchd install', () => {
     await createServiceManager('darwin', deps()).install(spec);
     expect(lines.at(-1)).toBe(`warning: bootstrap failed (launchctl bootstrap gui/777 ${plistFile()}): Bootstrap failed: 5: Input/output error`);
   });
+  it('a port held by another program after the old agent is gone is one warning; the agent is still bootstrapped', async () => {
+    const order: string[] = [];
+    await createServiceManager('darwin', deps({ portBusy: async () => { order.push(calls.at(-1)!.split(' ')[1]); return true; } })).install(spec);
+    expect(order).toEqual(['print']);
+    expect(lines.at(-1)).toBe('warning: the port is held by another program (a `0v5rvi5w serve` started by hand?); stop it and the service starts within 10 seconds');
+    expect(calls.at(-1)).toBe(`launchctl bootstrap gui/777 ${plistFile()}`);
+  });
+  it('a free port, and a dry run, give no port warning', async () => {
+    await createServiceManager('darwin', deps({ portBusy: async () => false })).install(spec);
+    await createServiceManager('darwin', deps({ dry: true, portBusy: async () => { throw new Error('not asked'); } })).install(spec);
+    expect(lines.join('\n')).not.toContain('port');
+  });
   it('dry run writes and runs nothing', async () => {
     await createServiceManager('darwin', deps({ dry: true })).install(spec);
     expect(lines).toEqual([`would write ${plistFile()}, then launchctl bootout, enable and bootstrap ${LABEL}`]);

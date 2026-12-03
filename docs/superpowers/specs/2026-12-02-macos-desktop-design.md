@@ -122,8 +122,9 @@ Request validation is unchanged. On macOS the plan is then carried out like this
 3. `0v5rvi5w open-session <id>` (new subcommand) checks the id's form, reads and deletes the ticket,
    changes to the folder, sets or unsets `CLAUDE_CONFIG_DIR`, and continues exactly as
    `0v5rvi5w claude <arguments>` does. A missing ticket prints "this launch has expired" and exits 1.
-4. The launch is confirmed when the ticket is gone. The script and the wait share one limit of 10 s
-   from the click (on Linux they are 10 s each). *(My call. On Linux the
+4. The launch is confirmed when the ticket is gone. The script and the wait are limited to 10 s
+   each, as on Linux (changed 2026-12-03; at first they shared one limit, so a slow answer to the
+   permission prompt left the shell no time to start). *(My call. On Linux the
    signal is a new tmux session; that would report failure on every Mac without tmux, and tmux is
    never preinstalled on macOS. The ticket being read proves the command ran, not that `claude`
    started: if `claude` is missing, the panel reports success and the new window shows the error.)*

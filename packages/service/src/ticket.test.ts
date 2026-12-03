@@ -67,6 +67,8 @@ describe('tickets', () => {
     expect(ticketExists(dir, id)).toBe(false);
     dropTicket(dir, id);
     dropTicket(join(dir, 'missing'), id);
+    expect(dropTicket(dir, writeTicket(dir, spec))).toBe(true);
+    expect(dropTicket(dir, id)).toBe(false);
   });
 
   test('sweep deletes old tickets, keeps new ones and other files, and tolerates a missing folder', () => {
