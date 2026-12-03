@@ -87,8 +87,8 @@ Ben picked 1 after seeing the test message in the app: "not ideal, but better th
   then open the session link when `hostSessionId` has the expected shape. Both with argument arrays, no
   shell. Raising alone counts as success; the link is best effort, since the app may ignore it. Ben's
   decision: do both.
-- **Jump on Linux (my call):** open the link with `xdg-open` when the id is present; raising the window is
-  left as it is for unknown apps. Not tried.
+- **Jump on Linux:** not built. Claude Desktop is not on Linux today; `jump.ts` is unchanged. (Changed
+  while planning; the first version of this doc proposed `xdg-open`.)
 - **Docs:** README route table gets a `message` row and its limits, and the jump section a Desktop line.
 
 ## To check while building
