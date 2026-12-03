@@ -75,6 +75,20 @@ jobs:
           name: tarball
       - run: scripts/container-check.sh ${{ matrix.node }}
 
+  # Installs the tarball on macOS as the README says: the launchd agent must serve, doctor must pass, uninstall must clean up.
+  mac-install:
+    needs: package
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarball
+      - run: scripts/mac-install-check.sh 0v5rvi5w-*.tgz
+
   # Runs the suite, with the tests that drive a real tmux, on the stated minimums and on current versions.
   versions:
     runs-on: ubuntu-latest

@@ -1,0 +1,69 @@
+# Changelog
+
+All notable changes to 0v5rvi5w are listed here, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-03
+
+The first release: a local dashboard for Claude Code sessions, on Linux (GNOME on Wayland) and macOS.
+
+### The board
+
+- Every running session in three columns: Waiting, Working and Idle. Blocked sessions sort first.
+- A finished session stays in Waiting until you have seen it.
+- Each box shows the current action and how long it has run, the model, and a badge for background
+  agents, commands and monitors.
+- "Group by workspace" frames the boxes per folder. The tab title shows the Waiting count.
+- Jump brings the session's terminal to the front: VS Code terminals and GNOME Terminal on Linux,
+  Terminal.app, VS Code and the Claude Desktop app on macOS.
+
+### Control from the panel
+
+- A transcript of the selected session, with a spinner line while it works.
+- Answer permission requests and questions.
+- Send a prompt and interrupt a turn, for sessions in tmux or in a VS Code terminal.
+- "Quit session" ends a session with `/quit`, after you confirm.
+- "Message to session" for sessions without a terminal route, such as Claude Desktop sessions: the
+  text arrives as a message from another session.
+
+### Workspaces
+
+- A tab that lists each folder with a running session: its sessions, git branch, changed files and
+  file tree.
+- Files open read-only with syntax highlighting, Markdown is rendered, and a changed file can be
+  shown as its diff.
+- File references in a transcript are links into this tab.
+
+### New and resumed sessions
+
+- "New session" starts a session in a new terminal window, in its own tmux session.
+- "Resume…" brings back a closed session of a workspace.
+- `0v5rvi5w claude` starts Claude Code in tmux from a terminal, so the panel can type into it.
+
+### Remote Control
+
+- "Remote Control" connects a session to claude.ai with `/remote-control`; the button then becomes
+  an "Open on claude.ai" link.
+
+### Install
+
+- One tarball, installed with `npm install -g`. It holds the service, the web page, the hook
+  scripts and the VS Code extension.
+- `0v5rvi5w install` adds the hooks and the VS Code extension and starts the service at login
+  (a systemd user unit on Linux, a launchd agent on macOS). `0v5rvi5w uninstall` removes them.
+- `0v5rvi5w doctor` checks the install and prints a fix for each problem.
+
+### Known limits
+
+- On Linux only GNOME on Wayland is supported. Other desktops and X11 are not.
+- On macOS, jump and new sessions work with Terminal.app and VS Code. Other terminal apps are only
+  brought to the front (#16).
+- The dashboard listens on loopback only; there is no remote access (#17).
+- Only Claude Code sessions are shown (#18).
+- It reads Claude Code's session registry and messaging socket, which are internal and may change
+  between Claude Code versions. Tested with Claude Code 2.1.334 and 2.1.335.
+- Open bugs: installer and `doctor` edge cases (#28), and two tests that failed once and passed
+  on a rerun (#27).
+
+[0.1.0]: https://github.com/slashben/0v5rvi5w/releases/tag/v0.1.0
