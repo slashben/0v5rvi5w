@@ -113,3 +113,32 @@ test('a macOS registry entry matches its process whatever the padding of the dat
   expect(r[0].procStart).toBe('Wed Dec  2 06:27:35 2026');
   expect(scanRegistry([dir], () => 'Wed Dec 2 06:27:36 2026')).toEqual([]);
 });
+
+test('keeps the messaging socket, protocol, entrypoint and Desktop id', () => {
+  put('11.json', valid({
+    pid: 11, messagingSocketPath: '/tmp/cc-socks/11.sock', peerProtocol: 1,
+    entrypoint: 'claude-desktop', hostSessionId: 'local_ab-12',
+  }));
+  put('11.abc.key', '{}');
+  const [e] = scanRegistry([dir], () => '77');
+  expect(e.messagingSocketPath).toBe('/tmp/cc-socks/11.sock');
+  expect(e.peerProtocol).toBe(1);
+  expect(e.entrypoint).toBe('claude-desktop');
+  expect(e.hostSessionId).toBe('local_ab-12');
+  expect(e.hasPeerKey).toBe(true);
+});
+
+test('drops a relative or non-.sock socket path and a malformed Desktop id; no key file means hasPeerKey false', () => {
+  put('11.json', valid({ pid: 11, messagingSocketPath: 'cc/11.sock', hostSessionId: 'local_a/../b', peerProtocol: '1' }));
+  put('12.json', valid({ pid: 12, messagingSocketPath: '/tmp/x.txt' }));
+  put('13.json', valid({ pid: 13, messagingSocketPath: '/tmp/a\0.sock' }));
+  put('111.abc.key', '{}');
+  const r = scanRegistry([dir], () => '77');
+  expect(r).toHaveLength(3);
+  for (const e of r) {
+    expect(e.messagingSocketPath).toBeUndefined();
+    expect(e.hostSessionId).toBeUndefined();
+    expect(e.peerProtocol).toBeUndefined();
+    expect(e.hasPeerKey).toBe(false);
+  }
+});

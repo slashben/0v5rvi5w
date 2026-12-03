@@ -1,11 +1,20 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 export interface RegistryEntry {
   pid: number; procStart?: string; sessionId: string; cwd: string; name?: string; kind: string;
   status: string; waitingFor?: string; statusUpdatedAt: number; configDir: string;
   /** Remote Control session id (`session_…`), only when Remote Control is on and the value is a plain id. */
   bridgeSessionId?: string;
+  /** The session's local socket for messages from other sessions; only an absolute path ending in `.sock`. */
+  messagingSocketPath?: string;
+  peerProtocol?: number;
+  /** What started the session: `cli`, `claude-desktop`, … */
+  entrypoint?: string;
+  /** Claude Desktop's own id for the session (`local_…`), only when it has that shape, so it can go in a link. */
+  hostSessionId?: string;
+  /** A key file for the messaging socket (`<pid>.<hash>.key`) is beside the entry. */
+  hasPeerKey: boolean;
 }
 
 /**
@@ -43,13 +52,18 @@ export const procStartOf: ProcStartFn = pid => {
 /** Claude Code writes `null` when Remote Control is turned off; anything not a plain id is ignored so it can go in a URL. */
 const BRIDGE_ID = /^session_[A-Za-z0-9]+$/;
 
+const HOST_ID = /^local_[A-Za-z0-9-]{1,64}$/;
+const socketPath = (v: unknown): string | undefined =>
+  typeof v === 'string' && isAbsolute(v) && v.endsWith('.sock') && !v.includes('\0') ? v : undefined;
+
 const safeReaddir = (d: string) => { try { return readdirSync(d); } catch { return []; } };
 
 export function scanRegistry(configDirs: string[], procStart: ProcStartFn = procStartOf): RegistryEntry[] {
   const out: RegistryEntry[] = [];
   for (const configDir of configDirs) {
     const sdir = join(configDir, 'sessions');
-    for (const f of safeReaddir(sdir)) {
+    const files = safeReaddir(sdir);
+    for (const f of files) {
       if (!f.endsWith('.json')) continue;
       let j: any;
       try { j = JSON.parse(readFileSync(join(sdir, f), 'utf8')); } catch { continue; }
@@ -69,6 +83,11 @@ export function scanRegistry(configDirs: string[], procStart: ProcStartFn = proc
         statusUpdatedAt: typeof j.statusUpdatedAt === 'number' ? j.statusUpdatedAt : 0,
         configDir,
         bridgeSessionId: typeof j.bridgeSessionId === 'string' && BRIDGE_ID.test(j.bridgeSessionId) ? j.bridgeSessionId : undefined,
+        messagingSocketPath: socketPath(j.messagingSocketPath),
+        peerProtocol: typeof j.peerProtocol === 'number' ? j.peerProtocol : undefined,
+        entrypoint: typeof j.entrypoint === 'string' ? j.entrypoint : undefined,
+        hostSessionId: typeof j.hostSessionId === 'string' && HOST_ID.test(j.hostSessionId) ? j.hostSessionId : undefined,
+        hasPeerKey: files.some(k => k.startsWith(`${j.pid}.`) && k.endsWith('.key')),
       });
     }
   }
