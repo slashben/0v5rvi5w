@@ -8,10 +8,12 @@
     "build": "npm run build --workspaces --if-present",
     "prepack": "node scripts/prepack-guard.mjs",
     "pack": "node scripts/pack.mjs",
-    "pack:check": "node scripts/pack-check.mjs"
+    "pack:check": "node scripts/pack-check.mjs",
+    "demo": "node scripts/demo/run.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.24.0",
+    "puppeteer-core": "^26.0.0",
     "typescript": "^5.6.0",
     "vitest": "^2.1.0"
   }

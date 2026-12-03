@@ -8,6 +8,12 @@ export function ago(ms: number): string {
   return `${Math.floor(s / 86400)}d`;
 }
 
+/** `9 min ago`; in the first minute `just now`, which takes no "ago". */
+export function timeAgo(ms: number): string {
+  const a = ago(ms);
+  return a === 'just now' ? a : `${a} ago`;
+}
+
 const MODEL_ID = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{6,})?(\[1m\])?$/;
 
 /** `claude-opus-5-5` gives `Opus 5.5`; an ID that does not fit the pattern is returned as it is. */
@@ -30,8 +36,8 @@ export function boxLine(v: SessionView, now: number): string {
     case 'working': return `${v.line} · ${ago(now - v.since)}`;
     case 'blocked': return v.blockedKind === 'question' ? `? ${v.line}` : `⚠ Permission: ${v.line}`;
     case 'done-unseen':
-      return v.line ? `✓ Done ${ago(now - v.since)} ago: "${v.line}"` : `✓ Done ${ago(now - v.since)} ago`;
-    case 'idle': return v.since === 0 ? 'No activity yet' : `Finished ${ago(now - v.since)} ago`;
+      return v.line ? `✓ Done ${timeAgo(now - v.since)}: "${v.line}"` : `✓ Done ${timeAgo(now - v.since)}`;
+    case 'idle': return v.since === 0 ? 'No activity yet' : `Finished ${timeAgo(now - v.since)}`;
   }
 }
 
