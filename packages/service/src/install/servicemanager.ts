@@ -20,6 +20,8 @@ export interface ManagerDeps {
   /** Receives each action and warning line. */
   emit: (line: string) => void;
   sleep?: (ms: number) => Promise<void>;
+  /** Whether something listens on the service's port. Only launchd asks, once its own agent is stopped. */
+  portBusy?: () => Promise<boolean>;
 }
 
 /** Starts the service at login and keeps it running: systemd user units on Linux, a launchd agent on macOS. */
@@ -162,6 +164,10 @@ function launchd(deps: ManagerDeps): ServiceManager {
       // Stops a loaded agent so the new definition is the one that runs. None loaded is the normal first install.
       try { await deps.exec('launchctl', ['bootout', target]); } catch { /* not loaded */ }
       for (let waited = 0; waited < BOOTOUT_WAIT_MS && await loaded(); waited += BOOTOUT_POLL_MS) await sleep(BOOTOUT_POLL_MS);
+      // The agent is stopped, so a listener is someone else's; the new agent would fail and be restarted in a loop.
+      if (await deps.portBusy?.().catch(() => false)) {
+        deps.emit('warning: the port is held by another program (a `0v5rvi5w serve` started by hand?); stop it and the service starts within 10 seconds');
+      }
       await step('enable', 'launchctl', ['enable', target]); // clears a "disabled" mark from an earlier manual disable
       await step('bootstrap', 'launchctl', ['bootstrap', domain, plist]);
     },

@@ -12,12 +12,12 @@ const ok: OsaResult = { code: 0, stdout: '', stderr: '', timedOut: false };
 const spec = { cwd: '/w/proj', configDir: '/h/.claude-b', args: ['--name=it\'s "x" \\ $(y)', '-c'] };
 const never = new AbortController().signal;
 
-function rig(answer: (line: string, dir: string) => OsaResult | Promise<OsaResult> = () => ok, over: { node?: string; cli?: string; onSleep?: (t: number) => void } = {}) {
+function rig(answer: (line: string, dir: string) => OsaResult | Promise<OsaResult> = () => ok, over: { node?: string; cli?: string; onSleep?: (t: number) => void; osaTakes?: number; onNow?: (t: number) => void } = {}) {
   const dir = join(mkdtempSync(join(tmpdir(), 'macdesk-')), 'launch');
   let t = 0;
   const calls: Array<{ script: string; args: string[]; timeoutMs?: number }> = [];
-  const osa: Osa = async (script, args, opts) => { calls.push({ script, args, timeoutMs: opts.timeoutMs }); return answer(args[0], dir); };
-  const open = macOpen({ osa, dir, node: over.node ?? '/opt/homebrew/bin/node', cli: over.cli ?? '/s/cli.js', now: () => t, sleep: async ms => { t += ms; over.onSleep?.(t); } });
+  const osa: Osa = async (script, args, opts) => { calls.push({ script, args, timeoutMs: opts.timeoutMs }); t += over.osaTakes ?? 0; return answer(args[0], dir); };
+  const open = macOpen({ osa, dir, node: over.node ?? '/opt/homebrew/bin/node', cli: over.cli ?? '/s/cli.js', now: () => { over.onNow?.(t); return t; }, sleep: async ms => { t += ms; over.onSleep?.(t); } });
   return { dir, calls, open, time: () => t };
 }
 const idIn = (line: string): string => /open-session ([0-9a-f]{32})$/.exec(line)![1];
@@ -72,6 +72,18 @@ describe('macOpen', () => {
     expect(await r.open(spec)).toEqual({ ok: false, reason: 'The terminal was opened, but the session did not start.' });
     expect(r.time()).toBe(10_000);
     expect(ticketExists(r.dir, idIn(line))).toBe(false);
+  });
+  test('the wait for the ticket starts when the script returns: a slow permission click does not use it up', async () => {
+    let line = '';
+    const r = rig(l => { line = l; return ok; }, { osaTakes: 8000, onSleep: t => { if (t === 13_000) dropTicket(r.dir, idIn(line)); } });
+    expect(await r.open(spec)).toEqual({ ok: true });
+    expect(r.time()).toBe(13_000);
+  });
+  test('a ticket collected at the very deadline counts as started', async () => {
+    let line = '';
+    // collected after the last look at the ticket and before the service deletes it
+    const r = rig(l => { line = l; return ok; }, { onNow: t => { if (t >= 10_000) dropTicket(r.dir, idIn(line)); } });
+    expect(await r.open(spec)).toEqual({ ok: true });
   });
   test('a refused permission, a silent Terminal and other errors are reported, and the ticket is deleted', async () => {
     const cases: Array<[OsaResult, string]> = [

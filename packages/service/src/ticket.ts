@@ -37,10 +37,11 @@ export function ticketExists(dir: string, id: string): boolean {
   return file !== undefined && existsSync(file);
 }
 
-export function dropTicket(dir: string, id: string): void {
+/** Deletes a ticket. False when there was none to delete: it was collected, or never existed. */
+export function dropTicket(dir: string, id: string): boolean {
   const file = fileOf(dir, id);
-  if (!file) return;
-  try { unlinkSync(file); } catch { /* already gone */ }
+  if (!file) return false;
+  try { unlinkSync(file); return true; } catch { return false; }
 }
 
 const clean = (s: unknown): s is string => typeof s === 'string' && !s.includes('\0');

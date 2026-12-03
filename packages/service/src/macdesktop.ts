@@ -122,7 +122,6 @@ export function macOpen(deps: MacOpenDeps): (spec: SessionSpec) => Promise<JumpR
     for (const path of [deps.node, deps.cli]) {
       if (UNSAFE_IN_QUOTES.test(path)) return { ok: false, reason: `0v5rvi5w cannot open a terminal from this install path (${path})` };
     }
-    const start = deps.now();
     sweepTickets(dir, Date.now());
     let id: string;
     try { id = writeTicket(dir, spec); } catch { return { ok: false, reason: 'the terminal could not be opened' }; }
@@ -133,11 +132,14 @@ export function macOpen(deps: MacOpenDeps): (spec: SessionSpec) => Promise<JumpR
       dropTicket(dir, id);
       return { ok: false, reason: result ? osaFailure(result, 'the terminal could not be opened') : 'the terminal could not be opened' };
     }
+    // Counted from here: the time the user took to answer the permission prompt is not the shell's.
+    const start = deps.now();
     for (;;) {
       if (!ticketExists(dir, id)) return { ok: true };
       if (deps.now() - start >= DESKTOP_TIMEOUT_MS) {
-        // Deleted so that a window which opens late (a permission prompt answered late) cannot start a session.
-        dropTicket(dir, id);
+        // Deleted so that a window which opens late cannot start a session. Nothing to delete means the
+        // window collected it this instant: only one of the two deletes can succeed.
+        if (!dropTicket(dir, id)) return { ok: true };
         return { ok: false, reason: 'The terminal was opened, but the session did not start.' };
       }
       await deps.sleep(POLL_MS);
