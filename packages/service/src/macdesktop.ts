@@ -61,10 +61,9 @@ export const JUMP_SCRIPT = `on run argv
   tell application "Terminal"
     repeat with wanted in argv
       repeat with w in windows
-        repeat with t in tabs of w
-          if (tty of t) is (wanted as text) then
-            set wid to id of w
-            set tid to index of t
+        set wid to id of w
+        repeat with tid from 1 to (count of tabs of window id wid)
+          if (tty of tab tid of window id wid) is (wanted as text) then
             if miniaturized of window id wid then set miniaturized of window id wid to false
             set selected of tab tid of window id wid to true
             set frontmost of window id wid to true
