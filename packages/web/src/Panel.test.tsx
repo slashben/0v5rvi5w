@@ -166,6 +166,18 @@ describe('Panel', () => {
     };
     const btn = () => screen.getByText('Remote Control') as HTMLButtonElement;
 
+    it('on the message route: no Remote Control or Quit session button; Jump stays', () => {
+      open({ ...view, control: 'message' as const });
+      expect(screen.queryByText('Remote Control')).toBeNull();
+      expect(screen.queryByText('Quit session')).toBeNull();
+      expect(screen.getByText('Jump to terminal')).toBeTruthy();
+    });
+    it('on the tmux route: Remote Control and Quit session are shown', () => {
+      open(ctl);
+      expect(screen.getByText('Remote Control')).toBeTruthy();
+      expect(screen.getByText('Quit session')).toBeTruthy();
+    });
+
     it('shows no Remote Control button without a control route', () => {
       open(view);
       expect(screen.queryByText('Remote Control')).toBeNull();

@@ -116,6 +116,8 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
 
   // The prompt rule: the command's Enter would land in whatever dialog is open.
   const canType = view.state !== 'blocked' && view.asks.length === 0;
+  // Quit and Remote Control are slash commands typed into a terminal; the message route has none.
+  const typed = view.control === 'tmux' || view.control === 'vscode';
   const doConnect = async () => {
     if (connecting.current) return;
     connecting.current = true;
@@ -222,7 +224,7 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
               <a class="remote-link" href={view.remoteUrl} target="_blank" rel="noopener noreferrer" title={REMOTE_TITLE}>Open on claude.ai</a>
             ) : remote !== 'off' ? (
               <span class="remote-pending" role="status">Connecting…</span>
-            ) : view.control !== 'none' && (
+            ) : typed && (
               <button
                 class="remotebtn" disabled={!canType}
                 title={canType ? undefined : 'Answer the pending request first'}
@@ -232,7 +234,7 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
           </span>
           {quit === 'off' && (
             <span class="panel-actions">
-              {view.control !== 'none' && (
+              {typed && (
                 <button
                   class="quitbtn" disabled={view.awaitingAnswer}
                   title={view.awaitingAnswer ? 'Answer the pending request first' : undefined}

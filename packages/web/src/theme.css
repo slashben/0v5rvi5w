@@ -167,6 +167,8 @@ h1 { font-size: 20px; }
 .slash-hint { color: var(--dim); flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
 .slash-desc { color: #c8ffd6; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .prompt-foot { font-size: 12px; margin-top: 4px; }
+.message-head { margin-bottom: 4px; font-size: 12px; }
+.message-title { font-weight: 600; font-size: 13px; }
 button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 700; }
 button.deny { color: var(--alert); border-color: var(--alert); }
 button:disabled { opacity: 0.4; cursor: not-allowed; }
