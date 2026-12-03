@@ -152,3 +152,48 @@ test('hintOf is undefined when tmux is found, for a bg session, under VS Code, a
   expect(hinted({ comm: { 5: 'bash', 2: 'code' } }).hintOf(entry())).toBeUndefined();
   expect(hinted({ win: true }).hintOf(entry())).toBeUndefined();
 });
+
+const msg = { messagingSocketPath: '/tmp/cc-socks/11.sock', peerProtocol: 1, hasPeerKey: true } as const;
+
+test('message route: after tmux and vscode, never for bg, needs protocol 1 and a key', () => {
+  expect(make({}).routeOf(entry(msg))).toBe('message');
+  expect(make({ pane: '%1' }).routeOf(entry(msg))).toBe('tmux');
+  expect(make({ win: true }).routeOf(entry(msg))).toBe('vscode');
+  expect(make({}).routeOf(entry({ ...msg, kind: 'bg' }))).toBe('none');
+  expect(make({}).routeOf(entry({ ...msg, peerProtocol: 2 }))).toBe('none');
+  expect(make({}).routeOf(entry({ ...msg, hasPeerKey: false }))).toBe('none');
+});
+
+test('message typist: sends through the sender, holds back when no longer clear, refuses interrupt', async () => {
+  const sent: [number, string][] = [];
+  const e = entry(msg);
+  const c = new Control({
+    store: { entry: () => e } as any, panes: { paneForTty: () => undefined } as any, tmuxPath: () => '/bin/tmux',
+    hub: { windowForPid: () => undefined } as any, ancestors: () => [5, 2], ttyOf: () => undefined,
+    send: async (to, text) => { sent.push([to.pid, text]); return { ok: true }; },
+  });
+  const t = c.typistFor('11')!;
+  expect(await t.prompt('hello', () => true)).toEqual({ ok: true });
+  expect(sent).toEqual([[11, 'hello']]);
+  expect((await t.prompt('again', () => false)).ok).toBe(false);
+  expect(sent).toHaveLength(1);
+  expect(await t.interrupt()).toEqual({ ok: false, reason: 'not available for a message route' });
+  expect(await t.clearInput()).toEqual({ ok: false, reason: 'not available for a message route' });
+});
+
+test('tmux hint: kept for a plain-terminal message route, not for a Desktop session', () => {
+  const c = new Control({
+    store: { entry: () => undefined } as any, panes: { paneForTty: () => undefined } as any, tmuxPath: () => undefined,
+    hub: { windowForPid: () => undefined } as any, ancestors: () => [5, 2], ttyOf: () => undefined, comm: () => 'zsh',
+  });
+  expect(c.hintOf(entry(msg))).toBe('tmux-missing');
+  expect(c.hintOf(entry({ ...msg, entrypoint: 'claude-desktop' }))).toBeUndefined();
+  expect(c.hintOf(entry({ entrypoint: 'claude-desktop' }))).toBeUndefined();
+});
+
+test('wrapper hint: a plain-terminal session on the message route with tmux installed; not Desktop, not VS Code, not other routes', () => {
+  expect(make({}).hintOf(entry(msg))).toBe('use-wrapper');
+  expect(make({}).hintOf(entry({ ...msg, entrypoint: 'claude-desktop' }))).toBeUndefined();
+  expect(make({ pane: '%1' }).hintOf(entry(msg))).toBeUndefined();
+  expect(make({}).hintOf(entry())).toBeUndefined();
+});

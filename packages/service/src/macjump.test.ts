@@ -15,6 +15,8 @@ interface Opts {
   windowPids?: number[]; show?: { ok: boolean; workspaceName?: string; workspacePath?: string }; showRejects?: boolean;
   tmux?: { name: string; clients: number[] };
   osa?: OsaResult | Error; openFails?: boolean; existing?: string[];
+  /** Only an `open` whose first argument starts with this fails. */
+  openFailsFor?: string;
 }
 function setup(o: Opts = {}) {
   const log: string[] = [];
@@ -37,7 +39,8 @@ function setup(o: Opts = {}) {
       if (o.osa instanceof Error) throw o.osa;
       return o.osa ?? okOut('ok\n');
     },
-    open: async args => { log.push(`open ${JSON.stringify(args)}`); if (o.openFails) throw new Error('nope'); },
+    open: async args => { log.push(`open ${JSON.stringify(args)}`); if (o.openFails || (o.openFailsFor !== undefined && args[0].startsWith(o.openFailsFor))) throw new Error('nope'); },
+    sleep: async ms => { log.push(`sleep ${ms}`); },
     exists: p => (o.existing ?? ['/w/proj', '/w/all.code-workspace']).includes(p),
   });
   return { jump, log, osaCalls };
@@ -149,5 +152,41 @@ describe('jump on macOS', () => {
       expect(await s.jump('k')).toEqual({ ok: true });
       expect(s.log).toEqual(['show 40', 'open ["-a","/Applications/Visual Studio Code.app"]']);
     });
+  });
+});
+
+describe('jump to a Claude Desktop session', () => {
+  const desktop = { pid: 10, kind: 'interactive', cwd: '/w/proj', entrypoint: 'claude-desktop', hostSessionId: 'local_ab-12' };
+
+  test('raises the app, waits, then opens the session link', async () => {
+    const { jump, log } = setup({ entry: desktop });
+    expect(await jump('k')).toEqual({ ok: true });
+    expect(log).toEqual([
+      'open ["-b","com.anthropic.claudefordesktop"]', 'sleep 1000', 'open ["claude://code/continue?session=local_ab-12"]',
+    ]);
+  });
+
+  test('without a Desktop id: raises the app only', async () => {
+    const { jump, log } = setup({ entry: { ...desktop, hostSessionId: undefined } });
+    expect(await jump('k')).toEqual({ ok: true });
+    expect(log).toEqual(['open ["-b","com.anthropic.claudefordesktop"]']);
+  });
+
+  test('a failing link is still a successful jump', async () => {
+    const { jump } = setup({ entry: desktop, openFailsFor: 'claude://' });
+    expect(await jump('k')).toEqual({ ok: true });
+  });
+
+  test('the app cannot be raised: a reason, and no link', async () => {
+    const { jump, log } = setup({ entry: desktop, openFails: true });
+    expect(await jump('k')).toEqual({ ok: false, reason: 'Claude Desktop could not be brought to the front' });
+    expect(log).toHaveLength(1);
+  });
+
+  test('does not look for a terminal or VS Code window', async () => {
+    const { jump, log, osaCalls } = setup({ ...inTerminal, entry: desktop });
+    expect(await jump('k')).toEqual({ ok: true });
+    expect(osaCalls).toHaveLength(0);
+    expect(log.some(l => l.startsWith('show'))).toBe(false);
   });
 });

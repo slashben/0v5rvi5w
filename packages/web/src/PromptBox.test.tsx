@@ -242,3 +242,55 @@ describe('PromptBox', () => {
     });
   });
 });
+
+describe('PromptBox on the message route', () => {
+  const msg: SessionView = { ...view, control: 'message' };
+  const NOTE = 'Arrives as a message from another session, not as a typed prompt. Slash commands do not work.';
+
+  it('is titled "Message to session" with the note, has no interrupt and fetches no commands', async () => {
+    vi.mocked(api.fetchCommands).mockClear();
+    render(<PromptBox view={msg} />);
+    expect(screen.getByText('Message to session')).toBeTruthy();
+    expect(screen.getByText(NOTE)).toBeTruthy();
+    expect(box().placeholder).toBe('type a message…');
+    expect(screen.queryByLabelText('Interrupt')).toBeNull();
+    expect(api.fetchCommands).not.toHaveBeenCalled();
+    type('hello');
+    fireEvent.click(screen.getByText('Send'));
+    await waitFor(() => expect(api.sendPrompt).toHaveBeenCalledWith('k', 'hello'));
+  });
+  it('the standard box has no such title or note', () => {
+    render(<PromptBox view={view} />);
+    expect(screen.queryByText('Message to session')).toBeNull();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(screen.getByLabelText('Interrupt')).toBeTruthy();
+  });
+  it('typing "/" shows no suggestions and sends as text at the first Enter', async () => {
+    vi.mocked(api.fetchCommands).mockResolvedValue({ commands: [{ name: 'status', description: 'd' }], available: true } as any);
+    render(<PromptBox view={msg} />);
+    // long enough for a command list to arrive, had one been asked for
+    await new Promise(r => setTimeout(r, 0));
+    type('/sta');
+    await new Promise(r => setTimeout(r, 0));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() => expect(api.sendPrompt).toHaveBeenCalledWith('k', '/sta'));
+    vi.mocked(api.fetchCommands).mockResolvedValue({ commands: [], available: false });
+  });
+  it('with the tmux hint, shows the install line next to the box', () => {
+    render(<PromptBox view={{ ...msg, controlHint: 'tmux-missing', controlFix: 'brew install tmux' }} />);
+    expect(box()).toBeTruthy();
+    expect(screen.getByText('brew install tmux')).toBeTruthy();
+    expect(screen.getByText(/For a full prompt box, install tmux/)).toBeTruthy();
+  });
+  it('is still gated while the session waits on a request', () => {
+    render(<PromptBox view={{ ...msg, state: 'blocked' }} />);
+    expect(box().disabled).toBe(true);
+    expect(screen.getByText('Answer the request above first.')).toBeTruthy();
+  });
+  it('with the wrapper hint, says how to get the full prompt box', () => {
+    render(<PromptBox view={{ ...msg, controlHint: 'use-wrapper' }} />);
+    expect(screen.getByText('For a full prompt box, start the session with "0v5rvi5w claude" or in a VS Code terminal.')).toBeTruthy();
+    expect(screen.queryByText(/install tmux/)).toBeNull();
+  });
+});

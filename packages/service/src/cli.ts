@@ -61,7 +61,7 @@ async function serve(): Promise<void> {
     answeredAt: k => asks.answeredAt(k),
     control: e => control?.routeOf(e) ?? 'none',
     controlHint: e => control?.hintOf(e),
-    controlFix: () => tmuxFix(process.platform),
+    controlFix: hint => (hint === 'tmux-missing' ? tmuxFix(process.platform) : undefined),
   });
   control = new Control({ store, panes, tmuxPath, hub, ancestors: proc.ancestors, ttyOf: proc.ttyOf, comm: proc.comm });
   asks.onChange(() => store.touch());

@@ -35,6 +35,8 @@ export class Connector {
     const view = deps.view(key);
     const entry = deps.entry(key);
     if (!view || !entry) return refuse(NOT_FOUND);
+    // No terminal on the message route: the command would reach the session's Claude as a message and start a turn.
+    if (view.control === 'message') return refuse('not available for a message route');
     if (entry.bridgeSessionId) return DONE;
     // The prompt rule: Enter would land in whatever dialog is open.
     const clear = (v: SessionView | undefined) => !!v && v.state !== 'blocked' && v.asks.length === 0;

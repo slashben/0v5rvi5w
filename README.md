@@ -13,6 +13,10 @@ answer a session's permission requests and questions, send it a prompt, or inter
 - **Linux with GNOME on Wayland.** Tested on Ubuntu 24.04 (GNOME 46) with Claude Code 2.1.334.
 - **macOS.** Tested on macOS 15.7 with Claude Code 2.1.335. Jump, "New session" and "Resume…" work
   with Terminal.app and VS Code; other terminal apps are only brought to the front. See [macOS](#macos).
+- **Claude Desktop sessions (macOS).** Code sessions started in the Claude Desktop app show on the
+  board, and Jump opens them in the app. They get a "Message to session" box instead of a prompt box:
+  the text arrives as a message from another session, and there is no interrupt, quit or Remote Control.
+  Tested with Claude Code 2.1.335. See [Control from the panel](#control-from-the-panel).
 - Other desktops and X11 are not supported.
 - It reads Claude Code's session registry, an internal file format that may change between
   Claude Code versions.
@@ -31,7 +35,8 @@ Recommended:
 
 - tmux 3.2 or newer. Without it, a session in a plain terminal can still be watched, answered and
   jumped to, but it gets no prompt box: you cannot send it a prompt, interrupt it, quit it or turn on
-  Remote Control from the panel. Sessions in a VS Code terminal do not need tmux.
+  Remote Control from the panel. It usually gets the weaker "Message to session" box instead (see the
+  routes table). Sessions in a VS Code terminal do not need tmux.
 
 For jumping to a session's window:
 
@@ -148,7 +153,9 @@ Linux. Jump, "New session", "Resume…" and the folder picker work with Terminal
   (a window with an unsaved multi-folder workspace, or without the extension connected: VS Code comes
   to the front, you pick the window). For another terminal app, such as Ghostty, the app comes to
   the front and you pick the window; a terminal whose shells do not run under its app is answered
-  with "terminal not recognized".
+  with "terminal not recognized". For a session started in the Claude Desktop app, the app comes to
+  the front and is then asked to open that session; the app may ignore the request, and then you
+  pick the session yourself.
 - **"New session" and "Resume…"** open a new Terminal.app window, whatever terminal you normally use.
   The window runs your login shell, so `claude` and `tmux` are found as in a window you open yourself.
   When the session ends the window stays open, unless your Terminal profile closes it. A profile
@@ -289,7 +296,17 @@ Prompts and interrupts are typed into the session's terminal, so they need a rou
 |---|---|---|
 | tmux | the session runs in a tmux pane | `tmux` on the machine |
 | VS Code | the session runs in a VS Code integrated terminal | the 0v5rvi5w extension, which `0v5rvi5w install` installs |
+| message | no tmux or VS Code route, and the session has a messaging socket: Claude Desktop sessions, and plain-terminal sessions without tmux | nothing |
 | none | anything else, and background sessions | the panel shows no prompt box; use jump |
+
+The message route is not a prompt box. The panel shows "Message to session": the text reaches the
+session over the local socket Claude Code sessions use to message each other, and the session's
+Claude reads it as a message from another session (sent as `0v5rvi5w`), not as something you typed.
+It normally acts on it, but it will not take it as approval for a pending request. Slash commands
+are not run, and there is no interrupt, "Quit session" or "Remote Control" on this route. The same
+waiting rule applies: no message while the session waits on a request. This socket is not a
+documented interface (it was read from Claude Code 2.1.335); if a later version changes it, the box
+goes away or a send reports that the session could not be reached or refused the message.
 
 For a session inside tmux, jump and seen-on-focus follow the terminal of the attached tmux client;
 a detached tmux session cannot be jumped to (attach it first).

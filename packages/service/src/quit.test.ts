@@ -188,3 +188,9 @@ test('processAlive compares date start times whatever their padding', () => {
   expect(alive(720, 'Wed Dec  2 06:27:36 2026')).toBe(false);
   expect(processAlive(() => undefined)(720, undefined)).toBe(false);
 });
+
+test('a session on the message route is refused and nothing is sent to it', async () => {
+  const { w, q } = world({ state: 'idle', awaitingAnswer: false, control: 'message' } as any);
+  expect(await q.quit('k')).toEqual({ ok: false, reason: 'not available for a message route' });
+  expect(w.keys).toEqual([]);
+});

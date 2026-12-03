@@ -13,6 +13,16 @@ export interface MacJumpDeps extends TerminalDeps {
   /** Runs /usr/bin/open with these arguments; rejects when it fails. */
   open: (args: string[]) => Promise<void>;
   exists: (path: string) => boolean;
+  /** Waits between raising Claude Desktop and opening its link; a real timer unless a test passes one. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export const DESKTOP_BUNDLE_ID = 'com.anthropic.claudefordesktop';
+/** Seen by hand: the app ignored a link sent while it was in the background, and took one sent a second after raising. */
+export const DESKTOP_LINK_DELAY_MS = 1000;
+/** The link Claude Desktop opens a session with. The id is the registry's `hostSessionId`, already checked for shape. */
+export function desktopLink(hostSessionId: string): string {
+  return `claude://code/continue?session=${hostSessionId}`;
 }
 
 const fail = (reason: string): JumpResult => ({ ok: false, reason });
@@ -25,12 +35,14 @@ export function bundleOf(exe: string | undefined): string | undefined {
 }
 
 /**
- * Jump on macOS. Tried in this order across every chain that leads to a window showing the session: a VS Code
+ * Jump on macOS. A Claude Desktop session has no terminal: the app is raised, then asked to open the session
+ * (the app may ignore the link, so raising alone counts). Otherwise tried in this order across every chain that leads to a window showing the session: a VS Code
  * window with the extension, a Terminal tab (by tty, so the exact tab), then whatever app the chain is in,
  * which can only be brought to the front. Nothing is typed or changed in any window.
  */
 export function makeMacJump(deps: MacJumpDeps): (key: string) => Promise<JumpResult> {
   const { store, hub } = deps;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
   const bundleIn = (chain: number[]): string | undefined => {
     for (const pid of chain) { const b = bundleOf(deps.exeOf(pid)); if (b) return b; }
     return undefined;
@@ -43,6 +55,15 @@ export function makeMacJump(deps: MacJumpDeps): (key: string) => Promise<JumpRes
     const e = store.entry(key);
     if (!e) return fail('session not found');
     if (e.kind === 'bg') return fail(`background session, use \`claude attach ${e.name ?? e.sessionId}\``);
+
+    if (e.entrypoint === 'claude-desktop') {
+      try { await deps.open(['-b', DESKTOP_BUNDLE_ID]); } catch { return fail('Claude Desktop could not be brought to the front'); }
+      if (e.hostSessionId !== undefined) {
+        await sleep(DESKTOP_LINK_DELAY_MS);
+        try { await deps.open([desktopLink(e.hostSessionId)]); } catch { /* the app is in front; the link is best effort */ }
+      }
+      return { ok: true };
+    }
 
     const tmux = tmuxSessionOf(e.pid, deps);
     if (tmux && tmux.clients.length === 0) return fail(`tmux session is detached; attach with \`tmux attach -t ${tmux.name}\``);

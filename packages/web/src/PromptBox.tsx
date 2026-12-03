@@ -18,15 +18,18 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
   const [unknown, setUnknown] = useState<string | undefined>();
   const { failure, show, clear } = useFailure();
   const controllable = view.control !== 'none';
+  // No terminal behind this route: the text reaches the session as a message from another session, so there are
+  // no slash commands to offer and no key to interrupt with.
+  const message = view.control === 'message';
 
   // The list takes a few seconds the first time, so it is fetched when the panel opens, not at the first "/".
   useEffect(() => {
-    if (!controllable) return;
+    if (!controllable || message) return;
     let live = true;
     setKnown(NO_COMMANDS);
     void fetchCommands(view.key).then(l => { if (live) setKnown(l); });
     return () => { live = false; };
-  }, [view.key, controllable]);
+  }, [view.key, controllable, message]);
 
   if (!controllable && view.controlHint === 'tmux-missing') {
     return (
@@ -51,7 +54,7 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
   const canInterrupt = view.state === 'working' || (view.state === 'blocked' && !view.awaitingAnswer);
 
   const typed = typingCommand(text);
-  const options = typed === undefined || dismissed || gated ? [] : suggest(known.commands, typed);
+  const options = typed === undefined || dismissed || gated || message ? [] : suggest(known.commands, typed);
   const exact = typed !== undefined && known.commands.some(c => c.name === typed);
   const picked = options[Math.min(pick, options.length - 1)];
 
@@ -62,7 +65,7 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
     if (gated || busy || !text.trim()) return;
     // The terminal runs its top suggestion for a name it does not know, which may be a different command.
     const name = commandOf(text);
-    if (name !== undefined && known.available && !known.commands.some(c => c.name === name) && unknown !== text) {
+    if (!message && name !== undefined && known.available && !known.commands.some(c => c.name === name) && unknown !== text) {
       setUnknown(text);
       return;
     }
@@ -115,17 +118,33 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
           ))}
         </ul>
       )}
+      {message && (
+        <div class="message-head">
+          <div class="message-title">Message to session</div>
+          <div class="dim">Arrives as a message from another session, not as a typed prompt. Slash commands do not work.</div>
+          {view.controlHint === 'tmux-missing' && (
+            <div class="dim">
+              For a full prompt box, install tmux (<code>{view.controlFix ?? 'sudo apt install tmux'}</code>) and start the session again.
+            </div>
+          )}
+          {view.controlHint === 'use-wrapper' && (
+            <div class="dim">For a full prompt box, start the session with "0v5rvi5w claude" or in a VS Code terminal.</div>
+          )}
+        </div>
+      )}
       <div class="prompt-row">
         <textarea
           rows={2}
-          placeholder="type a prompt, or / for commands…"
+          placeholder={message ? 'type a message…' : 'type a prompt, or / for commands…'}
           value={text}
           disabled={gated}
           onInput={e => edit((e.currentTarget as HTMLTextAreaElement).value)}
           onKeyDown={onKeyDown}
         />
         <button class="primary" disabled={gated || busy} onClick={() => void submit()}>Send</button>
-        <button class="deny" aria-label="Interrupt" title="Interrupt" disabled={!canInterrupt} onClick={() => void stop()}>■</button>
+        {!message && (
+          <button class="deny" aria-label="Interrupt" title="Interrupt" disabled={!canInterrupt} onClick={() => void stop()}>■</button>
+        )}
       </div>
       {gated && <div class="dim">Answer the request above first.</div>}
       {unknown !== undefined && unknown === text && (
