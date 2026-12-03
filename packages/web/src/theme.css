@@ -37,6 +37,7 @@
   --hl-title: #c8ff9a;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
   --user-bg: rgba(51, 255, 102, .10);
+  --disabled-opacity: 0.4;
   color-scheme: dark;
 }
 /* The themes. :root above is "green", the default; a page with no data-theme, or an unknown one, is green.
@@ -78,6 +79,7 @@
   --hl-number: #ff9e64;
   --hl-title: #c8ff9a;
   --user-bg: rgba(255, 255, 255, .08);
+  --disabled-opacity: 0.4;
   color-scheme: dark;
 }
 /* Light: the workspace colours are darker versions of the same hues, each at least 3:1 on both backgrounds. */
@@ -118,6 +120,7 @@
   --hl-number: #b3470d;
   --hl-title: #2f6f1e;
   --user-bg: rgba(0, 0, 0, .06);
+  --disabled-opacity: 0.6;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -267,7 +270,7 @@ h1 { font-size: 20px; }
 .message-title { font-weight: 600; font-size: 13px; }
 button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 700; }
 button.deny { color: var(--alert); border-color: var(--alert); }
-button:disabled { opacity: 0.4; cursor: not-allowed; }
+button:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .top-actions { display: flex; gap: 20px; align-items: center; }
 .newbtn { padding: 2px 10px; }
 .overlay { position: fixed; inset: 0; background: var(--backdrop); display: flex; align-items: flex-start; justify-content: center; padding: 10vh 16px 16px; z-index: 10; }

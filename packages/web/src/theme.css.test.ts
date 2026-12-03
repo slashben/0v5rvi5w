@@ -103,3 +103,10 @@ test('your own messages have a left border and a tint from the theme', () => {
   expect(rule).toMatch(/background:\s*var\(--user-bg\)/);
   expect(rule).toMatch(/padding:\s*6px 10px/);
 });
+
+test('a disabled button is faded by the theme, and less on the light background', () => {
+  expect(css).toMatch(/button:disabled\s*\{[^}]*opacity:\s*var\(--disabled-opacity\)/);
+  const { green, dark, light } = themeBlocks(css);
+  expect([green['--disabled-opacity'], dark['--disabled-opacity']]).toEqual(['0.4', '0.4']);
+  expect(Number(light['--disabled-opacity'])).toBeGreaterThanOrEqual(0.55);
+});
