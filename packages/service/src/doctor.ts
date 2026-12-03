@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { dirname } from 'node:path';
 import {
-  checkClaude, checkCode, checkCommand, checkDesktop, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, type Check, type Health, type Probe,
+  checkClaude, checkCode, checkCommand, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, formatCheck, type Check, type Health, type Probe,
 } from './checks.js';
 import type { Config } from './config.js';
 import type { Layout } from './locate.js';
@@ -82,7 +82,7 @@ function compare(shell: Check[], h: Health, layout: Layout): Check[] {
 export async function collectChecks(deps: DoctorDeps, opts: { skipInstalled?: boolean; serviceWaitMs?: number } = {}): Promise<Check[]> {
   const { probe, config, layout, home } = deps;
   const checks: Check[] = probe.platform === 'darwin'
-    ? [checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), checkClaude(probe), checkCode(probe, home, deps.appDirs), checkDesktop()]
+    ? [checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), checkClaude(probe), checkCode(probe, home, deps.appDirs)]
     : [
       checkNode(probe.nodeVersion), checkProgram('curl', probe), await checkTmux(probe), await checkWindowCalls(probe),
       checkCode(probe, home), checkProgram('gnome-terminal', probe), checkProgram('zenity', probe), checkClaude(probe),

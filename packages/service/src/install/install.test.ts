@@ -371,6 +371,17 @@ describe('macOS', () => {
   });
   const plist = (): string => join(home, 'Library/LaunchAgents', `${LABEL}.plist`);
 
+  it('announces the permission prompt on macOS only, after the service step', async () => {
+    const NOTE = 'note: the first jump or New session makes macOS ask whether "node" may control Terminal; allow it';
+    const actions = await installOn({ ...config, configDirs: [cfgA] }, { report: async () => [], ...mac() });
+    expect(actions.filter(a => a.startsWith('note:'))).toEqual([NOTE]);
+    expect(actions.indexOf(NOTE)).toBeGreaterThan(actions.findIndex(a => a.includes('launchctl')));
+    const dry = await installOn({ ...config, configDirs: [cfgA] }, { report: async () => [], ...mac({ dryRun: true }) });
+    expect(dry).toContain(NOTE);
+    const linux = await installOn({ ...config, configDirs: [cfgA] }, { report: async () => [], ...mac({ platform: 'linux' }) });
+    expect(linux.some(a => a.startsWith('note:'))).toBe(false);
+  });
+
   it('writes the agent instead of a systemd unit, and installs the extension with the code it was given', async () => {
     writeFileSync(join(cfgA, 'settings.json'), JSON.stringify({ model: 'x' }));
     const before = new Set(tree(root));

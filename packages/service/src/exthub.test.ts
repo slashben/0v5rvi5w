@@ -57,6 +57,19 @@ describe('ExtHub', () => {
     expect(await hub.show([11])).toEqual({ ok: true, workspaceName: 'w' });
   });
 
+  it('the workspace path is kept when it is a sensible string and returned by show', async () => {
+    const ws = await connect(st({ workspacePath: '/w/proj' }));
+    expect(hub.windowForPid([11])?.workspacePath).toBe('/w/proj');
+    ws.on('message', d => ws.send(JSON.stringify({ type: 'shown', id: JSON.parse(String(d)).id, ok: true })));
+    expect(await hub.show([11])).toEqual({ ok: true, workspaceName: 'w', workspacePath: '/w/proj' });
+    for (const bad of [7, '', 'x'.repeat(4097), null, ['/w']]) {
+      send(ws, st({ workspacePath: bad }));
+      await settle();
+      expect(hub.windowForPid([11])?.workspacePath, String(bad).slice(0, 10)).toBeUndefined();
+    }
+    expect('workspacePath' in (await hub.show([11]))).toBe(false);
+  });
+
   it('show resolves {ok:false} after 1000 ms with no reply', async () => {
     await connect(st());
     vi.useFakeTimers();

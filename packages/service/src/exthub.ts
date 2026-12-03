@@ -8,7 +8,11 @@ const SHOW_TIMEOUT_MS = 1000;
 
 export interface WindowInfo {
   workspaceName: string; terminalPids: number[]; activePid: number | null; focused: boolean; focusSince: number;
+  /** The window's workspace file or single folder, as the extension reported it. Untrusted: check before use. */
+  workspacePath?: string;
 }
+const MAX_PATH = 4096;
+export interface ShowResult { ok: boolean; workspaceName?: string; workspacePath?: string }
 
 export function focusSeenDue(focusSince: number, stateSince: number, now: number): boolean {
   return now - Math.max(focusSince, stateSince) >= FOCUS_SEEN_MS;
@@ -50,6 +54,7 @@ export class ExtHub {
     const next = {
       workspaceName: typeof m.workspaceName === 'string' ? m.workspaceName : '',
       terminalPids: m.terminalPids as number[], activePid, focused: m.focused === true,
+      ...(typeof m.workspacePath === 'string' && m.workspacePath !== '' && m.workspacePath.length <= MAX_PATH ? { workspacePath: m.workspacePath as string } : {}),
     };
     const prev = this.windows.get(ws);
     const same = prev && prev.activePid === next.activePid && prev.focused === next.focused;
@@ -66,7 +71,7 @@ export class ExtHub {
   }
 
   /** Sends `frame` (given a fresh id) to the window owning one of `pids` and waits up to 1 s for its reply. */
-  private request(pids: number[], frame: (id: string, pid: number) => object): Promise<{ ok: boolean; workspaceName?: string }> {
+  private request(pids: number[], frame: (id: string, pid: number) => object): Promise<ShowResult> {
     const found = this.find(pids);
     if (!found) return Promise.resolve({ ok: false });
     const [ws, info] = found;
@@ -76,7 +81,9 @@ export class ExtHub {
       const done = (ok: boolean) => {
         clearTimeout(timer);
         this.pending.delete(id);
-        resolve(ok ? { ok, workspaceName: info.workspaceName } : { ok });
+        // the window's state as it is now: it may have changed since the request went out
+        const now = this.windows.get(ws) ?? info;
+        resolve(ok ? { ok, workspaceName: now.workspaceName, ...(now.workspacePath ? { workspacePath: now.workspacePath } : {}) } : { ok });
       };
       const timer = setTimeout(() => done(false), SHOW_TIMEOUT_MS);
       this.pending.set(id, done);
@@ -84,7 +91,7 @@ export class ExtHub {
     });
   }
 
-  show(pids: number[]): Promise<{ ok: boolean; workspaceName?: string }> {
+  show(pids: number[]): Promise<ShowResult> {
     return this.request(pids, (id, pid) => ({ type: 'show', id, pid }));
   }
 

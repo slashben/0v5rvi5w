@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildState, latestOnly, parseShow, parseType, reconnectDelay, shownReply, typedReply } from './protocol.js';
+import { buildState, workspacePathOf, latestOnly, parseShow, parseType, reconnectDelay, shownReply, typedReply } from './protocol.js';
 
 describe('protocol', () => {
   it('buildState skips undefined pids and maps a missing active terminal to null', () => {
@@ -7,6 +7,23 @@ describe('protocol', () => {
       type: 'state', workspaceName: '', terminalPids: [1, 3], activePid: null, focused: false,
     });
     expect(buildState('w', [5], 5, true)).toMatchObject({ workspaceName: 'w', activePid: 5, focused: true });
+  });
+  it('buildState carries the workspace path only when there is one', () => {
+    expect(buildState('w', [5], 5, true, '/w/proj')).toMatchObject({ workspaceName: 'w', workspacePath: '/w/proj' });
+    expect('workspacePath' in buildState('w', [5], 5, true)).toBe(false);
+  });
+  it('workspacePathOf: the saved workspace file, or the folder of a single-folder window, local files only', () => {
+    const f = (fsPath: string, scheme = 'file') => ({ scheme, fsPath });
+    expect(workspacePathOf(f('/w/all.code-workspace'), [f('/w/a'), f('/w/b')])).toBe('/w/all.code-workspace');
+    expect(workspacePathOf(undefined, [f('/w/proj')])).toBe('/w/proj');
+    // an unsaved multi-folder workspace: opening one of its folders would open another window
+    expect(workspacePathOf(f('/x/Untitled-1', 'untitled'), [f('/w/a'), f('/w/b')])).toBeUndefined();
+    expect(workspacePathOf(f('/x/Untitled-1', 'untitled'), [f('/w/a')])).toBeUndefined();
+    expect(workspacePathOf(undefined, [f('/w/a'), f('/w/b')])).toBeUndefined();
+    expect(workspacePathOf(undefined, [f('/w/proj', 'vscode-remote')])).toBeUndefined();
+    expect(workspacePathOf(f('/w/all.code-workspace', 'vscode-remote'), [f('/w/a')])).toBeUndefined();
+    expect(workspacePathOf(undefined, [])).toBeUndefined();
+    expect(workspacePathOf(undefined, undefined)).toBeUndefined();
   });
   it('parseShow accepts only well-formed show frames', () => {
     expect(parseShow('{"type":"show","id":"a","pid":7}')).toEqual({ id: 'a', pid: 7 });

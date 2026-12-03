@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { execFile, spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from './config.js';
@@ -14,6 +14,10 @@ import { ExtHub, focusSeenDue } from './exthub.js';
 import { Git, realGitRun } from './git.js';
 import { applyHook, createServer } from './http.js';
 import { makeJump } from './jump.js';
+import { macOpen, macPick, realOsa } from './macdesktop.js';
+import { makeMacJump } from './macjump.js';
+import { enterSession } from './opensession.js';
+import { sweepTickets, takeTicket, ticketDir } from './ticket.js';
 import { isDir, Launcher, realLaunchDeps } from './launch.js';
 import { History, realHistoryDeps } from './history.js';
 import { createProcInfo } from './procinfo.js';
@@ -88,10 +92,28 @@ async function serve(): Promise<void> {
   }, err => console.error('refresh failed:', err));
   setInterval(() => { void tick(); }, 1000);
 
+  // macOS has no gnome-terminal, zenity or Window Calls: Terminal and the folder dialog are scripted instead.
+  const mac = process.platform === 'darwin';
+  const launchDeps = realLaunchDeps(tmuxPath);
+  if (mac) {
+    const dir = ticketDir(homedir());
+    sweepTickets(dir, Date.now());
+    launchDeps.open = macOpen({ osa: realOsa, dir, node: process.execPath, cli: layout.cliJs, now: launchDeps.now, sleep: launchDeps.sleep });
+    launchDeps.pickFolder = macPick(realOsa);
+  }
   const launcher = new Launcher({
     configDirs: config.configDirs, defaultWorkspace: config.defaultWorkspace, home: homedir(), shell: process.env.SHELL,
     node: process.execPath, cli: layout.cliJs, isDir,
-  }, realLaunchDeps(tmuxPath));
+  }, launchDeps);
+  const jumpDeps = { store, hub, ancestors: proc.ancestors, comm: proc.comm, ttyOf: proc.ttyOf, panes };
+  const jump = mac
+    ? makeMacJump({
+      ...jumpDeps, exeOf: proc.exeOf, osa: realOsa, exists: existsSync,
+      open: args => new Promise<void>((resolve, reject) => {
+        execFile('/usr/bin/open', args, { timeout: 5000 }, err => (err ? reject(err) : resolve()));
+      }),
+    })
+    : makeJump({ ...jumpDeps, raiser: new WindowCallsRaiser() });
   const history = new History(config.configDirs, homedir(), realHistoryDeps);
   const running = (): Set<string> => new Set(store.sessionIds());
   const staticDir = layout.webDir;
@@ -119,7 +141,7 @@ async function serve(): Promise<void> {
       list: () => history.list(running()),
       resume: body => launcher.resume(body, id => history.find(id, running())),
     },
-    jump: makeJump({ store, hub, raiser: new WindowCallsRaiser(), ancestors: proc.ancestors, comm: proc.comm, ttyOf: proc.ttyOf, panes }),
+    jump,
     ancestors: proc.ancestors, comm: proc.comm,
     claudePath: pid => claudePathFor(pid, process.env.PATH, proc.exeOf),
     onUpgrade: (req, socket, head) => hub.handleUpgrade(req, socket, head),
@@ -161,8 +183,21 @@ async function doctor(): Promise<void> {
   process.exit(exitCode);
 }
 
-function wrapClaude(): void {
-  const args = process.argv.slice(3);
+/**
+ * Runs in the Terminal window that "New session" opened: collects what to start from the one-use ticket the
+ * service wrote, so that no value of the request was ever part of a command line.
+ */
+function openSession(): void {
+  const dir = ticketDir(homedir());
+  const entered = enterSession(process.argv[3] ?? '', { take: id => takeTicket(dir, id), chdir: d => process.chdir(d), env: process.env });
+  if (!entered.ok) {
+    console.error(`0v5rvi5w: ${entered.message}`);
+    process.exit(1);
+  }
+  wrapClaude(entered.args);
+}
+
+function wrapClaude(args: string[] = process.argv.slice(3)): void {
   const tty = { stdinTTY: !!process.stdin.isTTY, stdoutTTY: !!process.stdout.isTTY };
   const tmuxPath = resolveTmux();
   if (!tmuxPath && !process.env.TMUX && shouldWrap(args, tty)) console.error('0v5rvi5w: tmux not found, running claude directly');
@@ -187,6 +222,7 @@ function wrapClaude(): void {
 const cmd = process.argv[2];
 if (cmd === 'serve') await serve();
 else if (cmd === 'claude') wrapClaude();
+else if (cmd === 'open-session') openSession();
 else if (cmd === 'install') await manage(install);
 else if (cmd === 'uninstall') await manage(uninstall);
 else if (cmd === 'doctor') await doctor();

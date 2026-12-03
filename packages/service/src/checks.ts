@@ -104,11 +104,6 @@ export function checkCode(probe: Probe, home: string, appDirs?: string[]): Check
   return path ? { id: 'code', status: 'ok', text: `code at ${path}`, path } : checkProgram('code', probe);
 }
 
-/** macOS only, until jump, the launcher and the folder picker exist there (issue #16). */
-export function checkDesktop(): Check {
-  return { id: 'desktop', status: 'warn', text: 'jump, New session and the folder picker are not available on macOS yet' };
-}
-
 /** claude as this process would start it: the path `install` recorded for the service, else the PATH. */
 export function checkClaude(probe: Probe): Check {
   const path = resolveClaude(probe.env);
