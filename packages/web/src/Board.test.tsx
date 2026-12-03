@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import type { SessionView } from '@0v5rvi5w/service/store';
 
@@ -31,9 +31,45 @@ vi.mock('./api', () => ({
 import { Board } from './Board';
 import { navigate } from './route';
 
-afterEach(() => { cleanup(); history.replaceState(null, '', '#/'); });
+// The test environment has no working localStorage (the page code treats that as "storage unavailable"), so the tests bring one.
+function memoryStorage() {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, String(v)); }, removeItem: (k: string) => { m.delete(k); }, clear: () => m.clear() };
+}
+beforeEach(() => { vi.stubGlobal('localStorage', memoryStorage()); });
+afterEach(() => { cleanup(); history.replaceState(null, '', '#/'); vi.unstubAllGlobals(); delete document.documentElement.dataset.theme; });
 
 describe('Board', () => {
+  it('the theme button steps through the themes and remembers the choice', () => {
+    render(<Board />);
+    const btn = screen.getByRole('button', { name: 'theme: green' });
+    expect(btn.textContent).toBe('green');
+    fireEvent.click(btn);
+    expect(btn.textContent).toBe('dark');
+    expect(btn.getAttribute('aria-label')).toBe('theme: dark');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(localStorage.getItem('0v5rvi5w.theme')).toBe('dark');
+    fireEvent.click(btn);
+    expect(btn.textContent).toBe('light');
+    expect(localStorage.getItem('0v5rvi5w.theme')).toBe('light');
+    fireEvent.click(btn);
+    expect(btn.textContent).toBe('green');
+    expect(document.documentElement.dataset.theme).toBe('green');
+  });
+
+  it('the theme button is shown on the Workspaces tab too', () => {
+    render(<Board />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspaces' }));
+    expect(screen.queryByText('group by workspace')).toBeNull();
+    expect(screen.getByRole('button', { name: 'theme: green' })).toBeTruthy();
+  });
+
+  it('the board starts with the stored theme', () => {
+    localStorage.setItem('0v5rvi5w.theme', 'light');
+    render(<Board />);
+    expect(screen.getByRole('button', { name: 'theme: light' }).textContent).toBe('light');
+  });
+
   it("switching the open session drops the previous session's transcript while the new fetch is pending", async () => {
     render(<Board />);
     fireEvent.click(screen.getByText('alpha'));

@@ -4,6 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>0v5rvi5w</title>
+    <!-- Applies the stored theme before the first paint, so another theme never starts with a green frame. Same key as src/theme.ts. -->
+    <script>
+      try {
+        var t = localStorage.getItem("0v5rvi5w.theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+      } catch (e) { /* storage unavailable: green */ }
+    </script>
   </head>
   <body>
     <div id="app"></div>
