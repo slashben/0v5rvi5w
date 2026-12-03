@@ -96,3 +96,10 @@ test('each theme tells the browser its colour scheme', () => {
   expect(css).toMatch(/^:root\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark/m);
   expect(css).toMatch(/^:root\[data-theme="light"\]\s*\{[^}]*color-scheme:\s*light/m);
 });
+
+test('your own messages have a left border and a tint from the theme', () => {
+  const rule = /\.item\.user\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(rule).toMatch(/border-left:\s*3px solid var\(--fg\)/);
+  expect(rule).toMatch(/background:\s*var\(--user-bg\)/);
+  expect(rule).toMatch(/padding:\s*6px 10px/);
+});

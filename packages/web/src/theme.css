@@ -190,6 +190,8 @@ h1 { font-size: 20px; }
 .item .who { color: var(--dim); font-size: 12px; text-transform: uppercase; }
 .item .text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
 .item.user .text { color: var(--strong); }
+/* Your own messages: a border and a tint, so each turn is easy to find without relying on text colour. */
+.item.user { border-left: 3px solid var(--fg); background: var(--user-bg); padding: 6px 10px; }
 .item.marker { display: flex; align-items: center; gap: 10px; color: var(--dim); font-size: 12px; text-transform: uppercase; }
 .item.marker::before, .item.marker::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
 .item.output .text { color: var(--dim); border-left: 2px solid var(--border); padding-left: 10px; }
