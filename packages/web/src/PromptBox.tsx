@@ -127,6 +127,9 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
               For a full prompt box, install tmux (<code>{view.controlFix ?? 'sudo apt install tmux'}</code>) and start the session again.
             </div>
           )}
+          {view.controlHint === 'use-wrapper' && (
+            <div class="dim">For a full prompt box, start the session with "0v5rvi5w claude" or in a VS Code terminal.</div>
+          )}
         </div>
       )}
       <div class="prompt-row">

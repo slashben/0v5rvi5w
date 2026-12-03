@@ -46,6 +46,8 @@ export class Quitter {
     const view = deps.view(key);
     const entry = deps.entry(key);
     if (!view || !entry) return refuse('session not found');
+    // No terminal on the message route: the command would reach the session's Claude as a message and start a turn.
+    if (view.control === 'message') return refuse('not available for a message route');
     if (view.awaitingAnswer) return refuse(PENDING);
     const typist = deps.typistFor(key);
     if (!typist) return refuse('no control route for this session');

@@ -32,7 +32,7 @@ function readKey(e: RegistryEntry): { token: string; procStart?: string } | unde
     if (!name) return undefined;
     const j = JSON.parse(readFileSync(join(sdir, name), 'utf8'));
     if (!j || typeof j.peerToken !== 'string' || j.peerToken === '') return undefined;
-    return { token: j.peerToken, procStart: typeof j.procStart === 'string' ? j.procStart : undefined };
+    return { token: j.peerToken, procStart: j.procStart === undefined ? undefined : String(j.procStart) };
   } catch { return undefined; }
 }
 

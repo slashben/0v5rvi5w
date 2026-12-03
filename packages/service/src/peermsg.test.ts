@@ -115,3 +115,14 @@ test('canMessage: needs protocol 1, a socket path and a key', () => {
   expect(canMessage(entry({ messagingSocketPath: undefined }))).toBe(false);
   expect(canMessage(entry({ hasPeerKey: false }))).toBe(false);
 });
+
+test('a key whose procStart is a number is compared like the registry does: a different one is stale', async () => {
+  await listen(); key({ peerToken: 'ab12', procStart: 999 });
+  expect(await sendPeerMessage(entry({ procStart: '500' }), 'hello', fast)).toEqual({ ok: false, reason: UNREACHABLE });
+  expect(connections).toBe(0);
+});
+
+test('a key whose numeric procStart equals the entry is used', async () => {
+  await listen(); key({ peerToken: 'ab12', procStart: 500 });
+  expect(await sendPeerMessage(entry({ procStart: '500' }), 'hello', fast)).toEqual({ ok: true });
+});

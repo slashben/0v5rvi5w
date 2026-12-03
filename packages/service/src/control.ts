@@ -76,14 +76,17 @@ export class Control {
   /**
    * Set when a session in a plain terminal cannot be typed into because there is no tmux; the message route does
    * not count as typing. A session under VS Code is left out: there the missing route means the extension is not
-   * connected. So is a Claude Desktop session, which has no terminal for tmux to hold.
+   * connected. So is a Claude Desktop session, which has no terminal for tmux to hold. With tmux installed, a
+   * plain-terminal session on the message route is told how to get the full one.
    */
   hintOf(entry: RegistryEntry): ControlHint | undefined {
     const route = this.routeOf(entry);
-    if (entry.kind === 'bg' || (route !== 'none' && route !== 'message') || this.deps.tmuxPath()) return undefined;
+    if (entry.kind === 'bg' || route === 'tmux' || route === 'vscode') return undefined;
     if (entry.entrypoint === 'claude-desktop') return undefined;
     if (this.deps.ancestors(entry.pid).some(p => this.deps.comm?.(p) === 'code')) return undefined;
-    return 'tmux-missing';
+    if (!this.deps.tmuxPath()) return 'tmux-missing';
+    // tmux is there, the session was just not started in it: the wrapper gives the full route.
+    return route === 'message' ? 'use-wrapper' : undefined;
   }
 
   typistFor(key: string): Typist | undefined {

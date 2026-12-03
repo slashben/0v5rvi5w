@@ -288,5 +288,9 @@ describe('PromptBox on the message route', () => {
     expect(box().disabled).toBe(true);
     expect(screen.getByText('Answer the request above first.')).toBeTruthy();
   });
+  it('with the wrapper hint, says how to get the full prompt box', () => {
+    render(<PromptBox view={{ ...msg, controlHint: 'use-wrapper' }} />);
+    expect(screen.getByText('For a full prompt box, start the session with "0v5rvi5w claude" or in a VS Code terminal.')).toBeTruthy();
+    expect(screen.queryByText(/install tmux/)).toBeNull();
+  });
 });
-

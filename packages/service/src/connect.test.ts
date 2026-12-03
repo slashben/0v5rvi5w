@@ -152,3 +152,9 @@ test('a throwing typist answers connect failed and releases the guard', async ()
   connectsAfter(w);
   expect(await c.connect('7')).toEqual(OK);
 });
+
+test('a session on the message route is refused and nothing is sent to it', async () => {
+  const { w, c } = world({ state: 'idle', asks: [], control: 'message' } as any);
+  expect(await c.connect('k')).toEqual({ ok: false, reason: 'not available for a message route' });
+  expect(w.keys).toEqual([]);
+});

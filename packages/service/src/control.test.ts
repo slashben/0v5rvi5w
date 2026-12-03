@@ -190,3 +190,10 @@ test('tmux hint: kept for a plain-terminal message route, not for a Desktop sess
   expect(c.hintOf(entry({ ...msg, entrypoint: 'claude-desktop' }))).toBeUndefined();
   expect(c.hintOf(entry({ entrypoint: 'claude-desktop' }))).toBeUndefined();
 });
+
+test('wrapper hint: a plain-terminal session on the message route with tmux installed; not Desktop, not VS Code, not other routes', () => {
+  expect(make({}).hintOf(entry(msg))).toBe('use-wrapper');
+  expect(make({}).hintOf(entry({ ...msg, entrypoint: 'claude-desktop' }))).toBeUndefined();
+  expect(make({ pane: '%1' }).hintOf(entry(msg))).toBeUndefined();
+  expect(make({}).hintOf(entry())).toBeUndefined();
+});

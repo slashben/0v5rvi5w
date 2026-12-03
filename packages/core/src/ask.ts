@@ -4,7 +4,8 @@ import { describeTool } from './describe.js';
 /** `message`: no terminal to type into; text goes to the session as a message from another session. */
 export type ControlRoute = 'tmux' | 'vscode' | 'message' | 'none';
 /** Why a session has no control route, when the service knows a reason the user can act on. */
-export type ControlHint = 'tmux-missing';
+/** `use-wrapper`: the session has only the message route, and starting it through the wrapper would give the full one. */
+export type ControlHint = 'tmux-missing' | 'use-wrapper';
 export interface AskQuestion { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string }[] }
 export interface AskView {
   id: string; kind: 'permission' | 'question'; tool: string; summary: string;
