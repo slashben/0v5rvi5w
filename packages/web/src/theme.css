@@ -36,7 +36,89 @@
   --hl-number: #ff9e64;
   --hl-title: #c8ff9a;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  --user-bg: rgba(51, 255, 102, .10);
   color-scheme: dark;
+}
+/* The themes. :root above is "green", the default; a page with no data-theme, or an unknown one, is green.
+   Each block below sets every colour variable of :root (a test checks it), so nothing falls back to green. */
+:root[data-theme="dark"] {
+  --bg: #161616;
+  --bg-2: #1f1f1f;
+  --fg: #e8e8e8;
+  --dim: #8c8c8c;
+  --border: #3a3a3a;
+  --alert: #ffb000;
+  --alert-bg: #2a1f00;
+  --ws-0: #00e5ff;
+  --ws-1: #ff2bd6;
+  --ws-2: #ffb000;
+  --ws-3: #a855f7;
+  --ws-4: #b8ff00;
+  --ws-5: #ff5470;
+  --ws-6: #3b82ff;
+  --ws-7: #ff7a00;
+  --ws-8: #fff35c;
+  --ws-9: #e5e7eb;
+  --ws-10: #14b8a6;
+  --ws-11: #ffb3d9;
+  --ws-12: #c4b5fd;
+  --ws-13: #c8874a;
+  --ws-14: #6366f1;
+  --ws-15: #be123c;
+  --text: #d6d6d6;
+  --strong: #fff;
+  --glow: none;
+  --link: #6cb6ff;
+  --backdrop: rgba(0, 0, 0, .7);
+  --diff-add: rgba(70, 200, 110, .16);
+  --diff-del: rgba(255, 80, 80, .16);
+  --diff-del-fg: #ff9a9a;
+  --hl-keyword: #7fd4ff;
+  --hl-string: #ffd479;
+  --hl-number: #ff9e64;
+  --hl-title: #c8ff9a;
+  --user-bg: rgba(255, 255, 255, .08);
+  color-scheme: dark;
+}
+/* Light: the workspace colours are darker versions of the same hues, each at least 3:1 on both backgrounds. */
+:root[data-theme="light"] {
+  --bg: #ffffff;
+  --bg-2: #f4f4f1;
+  --fg: #1a1a1a;
+  --dim: #6a6a6a;
+  --border: #cfcfca;
+  --alert: #9a5200;
+  --alert-bg: #fff3d9;
+  --ws-0: #0086a8;
+  --ws-1: #c2189a;
+  --ws-2: #b26a00;
+  --ws-3: #7e3fd0;
+  --ws-4: #5a8a00;
+  --ws-5: #d42a4a;
+  --ws-6: #1f5fd6;
+  --ws-7: #c85a00;
+  --ws-8: #8a7400;
+  --ws-9: #5b6470;
+  --ws-10: #0b8076;
+  --ws-11: #c4487f;
+  --ws-12: #8370d8;
+  --ws-13: #96602a;
+  --ws-14: #4447c9;
+  --ws-15: #9c0f32;
+  --text: #262626;
+  --strong: #000;
+  --glow: none;
+  --link: #0550ae;
+  --backdrop: rgba(0, 0, 0, .35);
+  --diff-add: rgba(0, 150, 60, .15);
+  --diff-del: rgba(220, 40, 40, .12);
+  --diff-del-fg: #a01818;
+  --hl-keyword: #0550ae;
+  --hl-string: #8a5a00;
+  --hl-number: #b3470d;
+  --hl-title: #2f6f1e;
+  --user-bg: rgba(0, 0, 0, .06);
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 14px/1.45 var(--mono); }

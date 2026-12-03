@@ -44,3 +44,55 @@ test('the green theme keeps today\'s values', () => {
   expect(g['--diff-del-fg']).toBe('#ff9a9a');
   expect(g['--hl-keyword']).toBe('#7fd4ff');
 });
+
+/** WCAG 2 contrast ratio of two #rrggbb colours. */
+function contrast(a: string, b: string): number {
+  const lum = (h: string) => {
+    const [r, g, bl] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+test('contrast follows the WCAG formula', () => {
+  expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
+  expect(contrast('#777777', '#ffffff')).toBeGreaterThan(4.47);
+  expect(contrast('#777777', '#ffffff')).toBeLessThan(4.49);
+});
+
+test('dark and light define every variable that green defines', () => {
+  const { green, dark, light } = themeBlocks(css);
+  const wanted = Object.keys(green).filter(k => k !== '--mono').sort();
+  expect(Object.keys(dark).sort()).toEqual(wanted);
+  expect(Object.keys(light).sort()).toEqual(wanted);
+});
+
+test('the themes have the agreed base colours', () => {
+  const { dark, light } = themeBlocks(css);
+  expect([dark['--bg'], dark['--bg-2'], dark['--fg'], dark['--text'], dark['--dim'], dark['--border']])
+    .toEqual(['#161616', '#1f1f1f', '#e8e8e8', '#d6d6d6', '#8c8c8c', '#3a3a3a']);
+  expect([light['--bg'], light['--bg-2'], light['--fg'], light['--text'], light['--dim'], light['--border']])
+    .toEqual(['#ffffff', '#f4f4f1', '#1a1a1a', '#262626', '#6a6a6a', '#cfcfca']);
+  expect([dark['--alert'], dark['--alert-bg'], light['--alert'], light['--alert-bg']]).toEqual(['#ffb000', '#2a1f00', '#9a5200', '#fff3d9']);
+  expect(dark['--glow']).toBe('none');
+  expect(light['--glow']).toBe('none');
+});
+
+test('the dark theme keeps the workspace colours of the green theme', () => {
+  const { green, dark } = themeBlocks(css);
+  for (let i = 0; i < 16; i++) expect(dark[`--ws-${i}`]).toBe(green[`--ws-${i}`]);
+});
+
+test('each light workspace colour has a contrast of 3:1 or more on both light backgrounds', () => {
+  const { light } = themeBlocks(css);
+  const ws = Array.from({ length: 16 }, (_, i) => light[`--ws-${i}`]);
+  expect(new Set(ws).size).toBe(16);
+  for (const c of ws) for (const bg of ['#ffffff', '#f4f4f1']) expect([c, bg, contrast(c, bg) >= 3]).toEqual([c, bg, true]);
+});
+
+test('each theme tells the browser its colour scheme', () => {
+  expect(css).toMatch(/^:root\s*\{[^}]*color-scheme:\s*dark/m);
+  expect(css).toMatch(/^:root\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark/m);
+  expect(css).toMatch(/^:root\[data-theme="light"\]\s*\{[^}]*color-scheme:\s*light/m);
+});
