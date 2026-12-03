@@ -11,9 +11,8 @@ answer a session's permission requests and questions, send it a prompt, or inter
 ## What works
 
 - **Linux with GNOME on Wayland.** Tested on Ubuntu 24.04 (GNOME 46) with Claude Code 2.1.334.
-- **macOS support is partial.** The board, the panel, `install`, `uninstall` and `doctor` are built
-  for it. Jump, "New session" and "Resume…" work with Terminal.app and VS Code. Full support is coming
-  ([#16](https://github.com/slashben/0v5rvi5w/issues/16)); see [macOS](#macos).
+- **macOS.** Tested on macOS 15.7 with Claude Code 2.1.335. Jump, "New session" and "Resume…" work
+  with Terminal.app and VS Code; other terminal apps are only brought to the front. See [macOS](#macos).
 - Other desktops and X11 are not supported.
 - It reads Claude Code's session registry, an internal file format that may change between
   Claude Code versions.
@@ -137,9 +136,12 @@ What is left afterwards:
 
 ## macOS
 
-macOS support is in progress (issue #16). The board, transcripts, `install`, `uninstall` and `doctor` are built for it; answering
-requests and sending prompts from the panel use the same code as on Linux. Jump, "New session",
-"Resume…" and the folder picker work with Terminal.app and VS Code:
+Required: Node 18 or newer with npm, `curl` and Claude Code. Optional: tmux 3.2 or newer
+(`brew install tmux`) and VS Code, with the same roles as on Linux. Nothing else is
+needed: Terminal.app, `osascript` and `open` are part of macOS.
+
+The board, transcripts, answering requests and sending prompts from the panel use the same code as on
+Linux. Jump, "New session", "Resume…" and the folder picker work with Terminal.app and VS Code:
 
 - **Jump** to a session in Terminal.app selects its tab and brings its window to the front. For a
   session in a VS Code terminal, the terminal is shown and that VS Code window comes to the front
@@ -171,7 +173,9 @@ requests and sending prompts from the panel use the same code as on Linux. Jump,
   The `tmux` and `claude` found at install are also recorded for the service, as on Linux.
 - If `code` is not on your PATH, the copy inside `Visual Studio Code.app` (in `/Applications` or
   `~/Applications`) is used to install the extension.
-- Get tmux with `brew install tmux`.
+- Config, state and hook scripts are in the same folders as on Linux (`~/.config/0v5rvi5w/`,
+  `~/.local/state/0v5rvi5w/`, `~/.local/share/0v5rvi5w/`). Only the agent file and the log follow
+  the macOS layout.
 
 Stop a `serve` you started by hand before running `install`: the agent cannot start while the port is
 taken.
@@ -188,7 +192,7 @@ Open http://127.0.0.1:4777.
 A finished session counts as seen when you click its `↗` and the jump succeeds; when its panel is
 open and the page is visible and the browser window focused (including when its turn ends
 meanwhile); or when its terminal tab is active in a focused VS Code window for about two seconds.
-GNOME Terminal sessions cannot be observed, so they need a click on the board. A blocked session
+Sessions in GNOME Terminal or Terminal.app cannot be observed, so they need a click on the board. A blocked session
 leaves Waiting only when the session moves on.
 
 While you work in the panel (click in it, or focus or type in its fields) it widens to about two
@@ -246,7 +250,8 @@ per column. Each workspace folder always has its own stripe color. The tab title
 the workspace folder ("Browse…" opens the desktop's folder dialog), the model, and optionally a name and
 extra `claude` arguments. It opens a new GNOME Terminal window that runs the wrapper through your
 interactive shell, so the session has the same environment as one you typed, and its own tmux session.
-It needs `gnome-terminal`, and `zenity` for "Browse…".
+It needs `gnome-terminal`, and `zenity` for "Browse…". On macOS it opens a Terminal.app window and needs
+neither; see [macOS](#macos).
 
 "Resume…" brings back a closed session: choose the workspace (newest activity first; each workspace in the
 Workspaces tab has its own "Resume…"), then one of its closed sessions, shown by its `/rename` name or
@@ -256,7 +261,7 @@ sessions and sessions whose folder no longer exists are not listed.
 
 Jump selects the terminal tab in VS Code and raises its window. The VS Code window must have a
 folder open, because the window is found by the folder name in its title. For GNOME Terminal it raises
-the window only, not the tab. Background sessions have no terminal; use `claude attach <name>`.
+the window only, not the tab. For macOS see [macOS](#macos). Background sessions have no terminal; use `claude attach <name>`.
 
 ## Control from the panel
 
