@@ -1,7 +1,8 @@
 import type { HookPayload } from './types.js';
 import { describeTool } from './describe.js';
 
-export type ControlRoute = 'tmux' | 'vscode' | 'none';
+/** `message`: no terminal to type into; text goes to the session as a message from another session. */
+export type ControlRoute = 'tmux' | 'vscode' | 'message' | 'none';
 /** Why a session has no control route, when the service knows a reason the user can act on. */
 export type ControlHint = 'tmux-missing';
 export interface AskQuestion { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string }[] }
