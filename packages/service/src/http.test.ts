@@ -873,6 +873,33 @@ describe('remote route', () => {
     expect(await reason(post(ctl()))).toEqual({ ok: false, reason: 'no control route for this session' });
   });
 
+  test('an unknown session key goes to the connector and its refusal comes back', async () => {
+    await startRemote();
+    connect.mockResolvedValueOnce({ ok: false, reason: 'session not found' });
+    const r = await req('POST', '/api/sessions/nope/remote', { headers: ctl(), body: '{}' });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ ok: false, reason: 'session not found' });
+    expect(connect).toHaveBeenCalledWith('nope');
+  });
+
+  test('a connection closed before the answer: the connect runs to the end and the server keeps serving', async () => {
+    await startRemote();
+    let finish!: (r: { ok: boolean }) => void;
+    connect.mockReturnValueOnce(new Promise(r => { finish = r; }));
+    const closed = new Promise<void>(resolve => {
+      const r = http.request({ host: '127.0.0.1', port, method: 'POST', path: `/api/sessions/${KEY}/remote`, headers: ctl() });
+      r.on('error', () => resolve());
+      r.end('{}');
+      const wait = setInterval(() => { if (connect.mock.calls.length) { clearInterval(wait); r.destroy(); } }, 5);
+    });
+    await closed;
+    await new Promise(r => setTimeout(r, 30));
+    finish({ ok: true });
+    await new Promise(r => setTimeout(r, 30));
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(await reason(post(ctl()))).toEqual({ ok: false, reason: 'already connecting' });
+  });
+
   test('does not mark the session seen; GET is not a connect', async () => {
     await startRemote();
     connect.mockResolvedValueOnce({ ok: true });

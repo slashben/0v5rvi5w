@@ -18,6 +18,8 @@ export interface QuitDeps {
   alive(pid: number, procStart: string | undefined): boolean;
   sleep(ms: number): Promise<void>;
   now(): number;
+  /** Sessions a typed command sequence is running for; shared with the connector so the two never type side by side. */
+  busy?: Set<string>;
 }
 
 /** True while `pid` is the same process: it exists and, when `procStart` is known, still has that start time. */
@@ -52,12 +54,14 @@ export class Quitter {
     const typist = deps.typistFor(key);
     if (!typist) return refuse('no control route for this session');
     if (this.running.has(key)) return refuse('already quitting');
+    if (deps.busy?.has(key)) return refuse('Remote Control is connecting, try again in a moment');
     const { pid, procStart } = entry;
     const gone = () => !deps.alive(pid, procStart);
     const waiting = () => deps.view(key)?.awaitingAnswer === true;
     const idle = () => deps.entry(key)?.status === 'idle';
 
     this.running.add(key);
+    deps.busy?.add(key);
     try {
       // "blocked" with nothing to answer is an approved tool still running: a turn to interrupt.
       if (view.state === 'working' || view.state === 'blocked') {
@@ -91,6 +95,7 @@ export class Quitter {
       return refuse('quit failed');
     } finally {
       this.running.delete(key);
+      deps.busy?.delete(key);
     }
   }
 }

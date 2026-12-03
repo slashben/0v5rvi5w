@@ -375,6 +375,21 @@ describe('Panel', () => {
       expect(api.quitSession).toHaveBeenCalledWith('1');
     });
 
+    it('Remote Control cannot be clicked while a quit is confirmed or running', async () => {
+      open();
+      vi.mocked(api.quitSession).mockReturnValue(new Promise(() => {}));
+      vi.mocked(api.connectRemote).mockClear();
+      const remote = () => screen.getByText('Remote Control') as HTMLButtonElement;
+      expect(remote().disabled).toBe(false);
+      fireEvent.click(quitBtn());
+      expect(remote().disabled).toBe(true);
+      fireEvent.click(screen.getByText('Quit'));
+      await waitFor(() => expect(screen.getByText('Quitting…')).toBeTruthy());
+      expect(remote().disabled).toBe(true);
+      fireEvent.click(remote());
+      expect(api.connectRemote).not.toHaveBeenCalled();
+    });
+
     it('a refusal shows the reason and restores the buttons; it is still there after 7 s', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
