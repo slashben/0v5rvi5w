@@ -257,6 +257,9 @@ be missed. Restart the session for full tracking.
 "group by workspace" (top right, remembered in the browser) wraps boxes in a frame per folder,
 per column. Each workspace folder always has its own stripe color. The tab title shows the Waiting count.
 
+The "theme" button (top right, remembered in the browser) steps through three themes: green (the
+default), dark and light. In the transcript, your own messages have a left border and a tinted background.
+
 "New session" (top right) starts a session without leaving the board: choose the Claude config folder,
 the workspace folder ("Browse…" opens the desktop's folder dialog), the model, and optionally a name and
 extra `claude` arguments. It opens a new GNOME Terminal window that runs the wrapper through your

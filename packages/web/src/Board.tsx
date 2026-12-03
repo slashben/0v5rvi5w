@@ -1,5 +1,6 @@
 import type { FunctionComponent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { loadTheme, nextTheme, setTheme } from './theme';
 import type { Column } from '@0v5rvi5w/core';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { subscribe } from './api';
@@ -27,6 +28,7 @@ export function Board() {
   const [up, setUp] = useState(true);
   const [now, setNow] = useState(Date.now());
   const [group, setGroup] = useState(loadGroup);
+  const [theme, setThemeName] = useState(loadTheme);
   const [openKey, setOpenKey] = useState<string | undefined>();
   const [creating, setCreating] = useState(false);
   // Open while the resume dialog shows; `cwd` is the workspace it starts on (absent: the newest).
@@ -73,6 +75,8 @@ export function Board() {
     try { localStorage.setItem(GROUP_KEY, next ? '1' : '0'); } catch { /* storage unavailable */ }
   };
 
+  const stepTheme = () => { const next = nextTheme(theme); setTheme(next); setThemeName(next); };
+
   const openView = views.find(v => v.key === openKey);
   const box = (v: SessionView) => <Box key={v.key} view={v} now={now} selected={v.key === openKey} onOpen={select} />;
 
@@ -96,6 +100,10 @@ export function Board() {
               <button role="switch" aria-checked={group} onClick={toggle}>{group ? 'on' : 'off'}</button>
             </label>
           )}
+          <label class="toggle">
+            theme
+            <button aria-label={`theme: ${theme}`} onClick={stepTheme}>{theme}</button>
+          </label>
         </div>
       </header>
       <div class="main" hidden={!onSessions}>
