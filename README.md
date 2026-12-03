@@ -12,7 +12,7 @@ answer a session's permission requests and questions, send it a prompt, or inter
 
 - **Linux with GNOME on Wayland.** Tested on Ubuntu 24.04 (GNOME 46) with Claude Code 2.1.334.
 - **macOS support is partial.** The board, the panel, `install`, `uninstall` and `doctor` are built
-  for it. Jump, "New session" and "Resume…" are not available yet. Full support is coming
+  for it. Jump, "New session" and "Resume…" work with Terminal.app and VS Code. Full support is coming
   ([#16](https://github.com/slashben/0v5rvi5w/issues/16)); see [macOS](#macos).
 - Other desktops and X11 are not supported.
 - It reads Claude Code's session registry, an internal file format that may change between
