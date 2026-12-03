@@ -112,13 +112,13 @@ const listing = (panes: string, clients: string | Error): Run => async (_c, args
 
 test('panes: learns each pane\'s tmux session and the clients attached to it', async () => {
   const seen: string[][] = [];
-  const base = listing('/dev/pts/7\t%3\twork space\n/dev/pts/9\t%4\tapi-refactor\n/dev/pts/10\t%5\twork space\n',
-    '4100\twork space\n4200\twork space\n4300\tother\n');
+  const base = listing('/dev/pts/7 %3 work space\n/dev/pts/9 %4 api-refactor\n/dev/pts/10 %5 work space\n',
+    '4100 work space\n4200 work space\n4300 other\n');
   const panes = new TmuxPanes(() => '/bin/tmux', async (c, args, i) => { seen.push(args); return base(c, args, i); });
   await panes.refresh();
   expect(seen).toEqual([
-    ['list-panes', '-a', '-F', '#{pane_tty}\t#{pane_id}\t#{session_name}'],
-    ['list-clients', '-F', '#{client_pid}\t#{session_name}'],
+    ['list-panes', '-a', '-F', '#{pane_tty} #{pane_id} #{session_name}'],
+    ['list-clients', '-F', '#{client_pid} #{session_name}'],
   ]);
   expect(panes.paneForTty('/dev/pts/7')).toBe('%3');
   expect(panes.sessionForTty('/dev/pts/7')).toEqual({ name: 'work space', clients: [4100, 4200] });
@@ -128,14 +128,14 @@ test('panes: learns each pane\'s tmux session and the clients attached to it', a
 });
 
 test('panes: a failing list-clients gives no clients but keeps the panes', async () => {
-  const panes = new TmuxPanes(() => '/bin/tmux', listing('/dev/pts/7\t%3\tworkspace-alpha\n', new Error('no clients')));
+  const panes = new TmuxPanes(() => '/bin/tmux', listing('/dev/pts/7 %3 workspace-alpha\n', new Error('no clients')));
   await panes.refresh();
   expect(panes.paneForTty('/dev/pts/7')).toBe('%3');
   expect(panes.sessionForTty('/dev/pts/7')).toEqual({ name: 'workspace-alpha', clients: [] });
 });
 
 test('panes: parses list output; missing tmux gives an empty map', async () => {
-  const panes = new TmuxPanes(() => '/bin/tmux', listing('/dev/pts/7\t%3\ta\n/dev/pts/9\t%4\tb\n', ''));
+  const panes = new TmuxPanes(() => '/bin/tmux', listing('/dev/pts/7 %3 a\n/dev/pts/9 %4 b\n', ''));
   await panes.refresh();
   expect(panes.paneForTty('/dev/pts/9')).toBe('%4');
   expect(panes.paneForTty('/dev/pts/1')).toBeUndefined();
@@ -211,7 +211,7 @@ test('clearInput refuses a changed pane tty and reports a failing tmux', async (
 test('panes: refresh with no tmux clears panes and runs nothing', async () => {
   let tmux: string | undefined = '/bin/tmux';
   const calls: string[] = [];
-  const base = listing('/dev/pts/7\t%3\ta\n', '');
+  const base = listing('/dev/pts/7 %3 a\n', '');
   const panes = new TmuxPanes(() => tmux, async (c, args, i) => { calls.push(c); return base(c, args, i); });
   await panes.refresh();
   expect(panes.paneForTty('/dev/pts/7')).toBe('%3');

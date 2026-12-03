@@ -36,11 +36,12 @@ export class TmuxPanes {
     const tmuxPath = this.tmux();
     if (!tmuxPath) { this.panes = new Map(); this.clients = new Map(); return; }
     try {
-      const { stdout } = await this.run(tmuxPath, ['list-panes', '-a', '-F', '#{pane_tty}\t#{pane_id}\t#{session_name}']);
+      // Space, not tab: without a UTF-8 locale (a launchd agent has none) tmux prints "_" for a tab.
+      const { stdout } = await this.run(tmuxPath, ['list-panes', '-a', '-F', '#{pane_tty} #{pane_id} #{session_name}']);
       const next = new Map<string, { pane: string; session: string }>();
       for (const line of stdout.split('\n')) {
-        const [tty, pane, ...name] = line.split('\t');
-        if (tty && pane) next.set(tty, { pane: pane.trim(), session: name.join('\t') });
+        const [tty, pane, ...name] = line.split(' ');
+        if (tty && pane) next.set(tty, { pane: pane.trim(), session: name.join(' ') });
       }
       this.panes = next;
     } catch { this.panes = new Map(); this.clients = new Map(); return; }
@@ -50,9 +51,9 @@ export class TmuxPanes {
   private async listClients(tmuxPath: string): Promise<Map<string, number[]>> {
     const out = new Map<string, number[]>();
     try {
-      const { stdout } = await this.run(tmuxPath, ['list-clients', '-F', '#{client_pid}\t#{session_name}']);
+      const { stdout } = await this.run(tmuxPath, ['list-clients', '-F', '#{client_pid} #{session_name}']);
       for (const line of stdout.split('\n')) {
-        const i = line.indexOf('\t');
+        const i = line.indexOf(' ');
         const pid = Number(line.slice(0, i));
         if (i <= 0 || !Number.isInteger(pid) || pid <= 0) continue;
         const name = line.slice(i + 1);
