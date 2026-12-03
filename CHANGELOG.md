@@ -4,6 +4,13 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Themes: green (the default), dark and light, chosen with the theme button in the top bar. The browser remembers the choice. (#44)
+- Your own messages in the transcript have a left border and a tinted background. (#42)
+
 ## [0.1.0] - 2026-12-03
 
 The first release: a local dashboard for Claude Code sessions, on Linux (GNOME on Wayland) and macOS.
