@@ -117,6 +117,8 @@ async function serve(): Promise<void> {
   const history = new History(config.configDirs, homedir(), realHistoryDeps);
   const running = (): Set<string> => new Set(store.sessionIds());
   const staticDir = layout.webDir;
+  // Quit and Remote Control both type a slash command; one at a time per session.
+  const typing = new Set<string>();
   const server = createServer({
     store, config, staticDir, asks, control, commands,
     quitter: new Quitter({
@@ -126,6 +128,7 @@ async function serve(): Promise<void> {
       alive: processAlive(proc.startOf),
       sleep: ms => new Promise(r => setTimeout(r, ms)),
       now: Date.now,
+      busy: typing,
     }),
     connector: new Connector({
       view: k => store.views().find(v => v.key === k),
@@ -133,6 +136,7 @@ async function serve(): Promise<void> {
       typistFor: k => control?.typistFor(k),
       sleep: ms => new Promise(r => setTimeout(r, ms)),
       now: Date.now,
+      busy: typing,
     }),
     workspaces: new Workspaces(new Git(realGitRun(findOnPath('git') ?? 'git'))),
     launcher,

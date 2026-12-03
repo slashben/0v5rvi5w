@@ -119,7 +119,8 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
   // Quit and Remote Control are slash commands typed into a terminal; the message route has none.
   const typed = view.control === 'tmux' || view.control === 'vscode';
   const doConnect = async () => {
-    if (connecting.current) return;
+    // Not beside a quit: both type a slash command into the same input line.
+    if (connecting.current || quit !== 'off') return;
     connecting.current = true;
     setQuitFailure(undefined);
     setRemoteFailure(undefined);
@@ -226,7 +227,7 @@ export function Panel({ view, now, onClose, onActivate, active = true }: {
               <span class="remote-pending" role="status">Connecting…</span>
             ) : typed && (
               <button
-                class="remotebtn" disabled={!canType}
+                class="remotebtn" disabled={!canType || quit !== 'off'}
                 title={canType ? undefined : 'Answer the pending request first'}
                 onClick={() => void doConnect()}
               >Remote Control</button>

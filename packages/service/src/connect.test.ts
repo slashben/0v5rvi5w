@@ -14,7 +14,7 @@ function world(view: V = { state: 'idle', asks: [] }) {
   const w = {
     view: view as V | undefined,
     entry: {} as { bridgeSessionId?: string } | undefined,
-    typist: true, t: 0,
+    typist: true, t: 0, busy: new Set<string>(),
     keys: [] as string[], sleeps: [] as number[], clears: [] as boolean[],
     results: {} as Record<string, JumpResult | Error>,
     on: {} as Record<string, () => void>,
@@ -22,6 +22,7 @@ function world(view: V = { state: 'idle', asks: [] }) {
     at(ms: number, fn: () => void) { w.timers.push({ at: w.t + ms, fn }); },
   };
   const c = new Connector({
+    busy: w.busy,
     view: () => w.view as SessionView | undefined,
     entry: () => w.entry,
     typistFor: () => (w.typist ? {
@@ -136,7 +137,8 @@ test('session gone while waiting', async () => {
 test('a second connect for the same key is refused while one runs, and accepted afterwards', async () => {
   const { w, c } = world();
   let second: Promise<JumpResult> | undefined;
-  w.on[PASTE] = () => { second ??= c.connect('7'); };
+  // During the wait for the registry, not during the paste.
+  w.on[PASTE] = () => w.at(500, () => { second ??= c.connect('7'); });
   expect(await c.connect('7')).toEqual({ ok: false, reason: NOT_CONNECTED });
   expect(await second).toEqual({ ok: false, reason: 'already connecting' });
   expect(w.keys).toEqual([PASTE]);
@@ -157,4 +159,21 @@ test('a session on the message route is refused and nothing is sent to it', asyn
   const { w, c } = world({ state: 'idle', asks: [], control: 'message' } as any);
   expect(await c.connect('k')).toEqual({ ok: false, reason: 'not available for a message route' });
   expect(w.keys).toEqual([]);
+});
+
+test('refused while another command sequence (a quit) runs for the session; nothing is typed', async () => {
+  const { w, c } = world();
+  w.busy.add('7');
+  expect(await c.connect('7')).toEqual({ ok: false, reason: 'the session is quitting' });
+  expect(w.keys).toEqual([]);
+  expect(w.busy.has('7')).toBe(true);
+});
+
+test('marks the session busy from the paste to the end of the wait, then releases it', async () => {
+  const { w, c } = world();
+  const seen: boolean[] = [];
+  w.on[PASTE] = () => { seen.push(w.busy.has('7')); w.at(500, () => { seen.push(w.busy.has('7')); w.entry!.bridgeSessionId = 's'; }); };
+  expect(await c.connect('7')).toEqual(OK);
+  expect(seen).toEqual([true, true]);
+  expect(w.busy.has('7')).toBe(false);
 });

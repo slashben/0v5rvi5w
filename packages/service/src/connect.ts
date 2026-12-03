@@ -15,6 +15,8 @@ export interface ConnectDeps {
   typistFor(key: string): Typist | undefined;
   sleep(ms: number): Promise<void>;
   now(): number;
+  /** Sessions a typed command sequence is running for; shared with the quitter so the two never type side by side. */
+  busy?: Set<string>;
 }
 
 const refuse = (reason: string): JumpResult => ({ ok: false, reason });
@@ -44,8 +46,10 @@ export class Connector {
     const typist = deps.typistFor(key);
     if (!typist) return refuse('no control route for this session');
     if (this.running.has(key)) return refuse('already connecting');
+    if (deps.busy?.has(key)) return refuse('the session is quitting');
 
     this.running.add(key);
+    deps.busy?.add(key);
     try {
       const typed = await typist.prompt('/remote-control', () => clear(deps.view(key)));
       if (!typed.ok) return typed;
@@ -61,6 +65,7 @@ export class Connector {
       return refuse('connect failed');
     } finally {
       this.running.delete(key);
+      deps.busy?.delete(key);
     }
   }
 }

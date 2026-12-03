@@ -14,7 +14,7 @@ function world(view: V = { state: 'idle', awaitingAnswer: false }, status = 'idl
   const w = {
     view: view as V | undefined,
     entry: { pid: 7, procStart: '100', status } as { pid: number; procStart?: string; status: string } | undefined,
-    alive: true, typist: true, t: 0,
+    alive: true, typist: true, t: 0, busy: new Set<string>(),
     keys: [] as string[], sleeps: [] as number[], clears: [] as boolean[],
     results: {} as Record<string, JumpResult | Error>,
     on: {} as Record<string, () => void>,
@@ -29,6 +29,7 @@ function world(view: V = { state: 'idle', awaitingAnswer: false }, status = 'idl
     return r;
   };
   const q = new Quitter({
+    busy: w.busy,
     view: () => w.view as SessionView | undefined,
     entry: () => w.entry,
     typistFor: () => (w.typist ? {
@@ -193,4 +194,22 @@ test('a session on the message route is refused and nothing is sent to it', asyn
   const { w, q } = world({ state: 'idle', awaitingAnswer: false, control: 'message' } as any);
   expect(await q.quit('k')).toEqual({ ok: false, reason: 'not available for a message route' });
   expect(w.keys).toEqual([]);
+});
+
+test('refused while Remote Control is being connected for the session; nothing is typed', async () => {
+  const { w, q } = world();
+  w.busy.add('7');
+  expect(await q.quit('7')).toEqual({ ok: false, reason: 'Remote Control is connecting, try again in a moment' });
+  expect(w.keys).toEqual([]);
+  expect(w.busy.has('7')).toBe(true);
+});
+
+test('marks the session busy while it runs, then releases it', async () => {
+  const { w, q } = world();
+  const seen: boolean[] = [];
+  w.on.clear = () => { seen.push(w.busy.has('7')); };
+  exitsAfterQuit(w);
+  expect(await q.quit('7')).toEqual(OK);
+  expect(seen).toEqual([true]);
+  expect(w.busy.has('7')).toBe(false);
 });

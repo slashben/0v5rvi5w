@@ -417,6 +417,11 @@ npm install -g ./0v5rvi5w-<version>.tgz
 - `scripts/container-check.sh`, `scripts/upgrade-check.sh`, `scripts/versions-check.sh` and
   `scripts/sudo-install-check.sh` install the tarball in throwaway containers (they need Docker).
   `scripts/desktop-vm/` holds a desktop VM and a checklist for the parts that need a person.
+- `scripts/mac-install-check.sh` does the same on a macOS CI runner. It installs into the real home
+  folder, so it refuses to run outside CI.
+- To release: set the same version in every `package.json`, add its entry to `CHANGELOG.md`, and push
+  the tag `v<version>`. The Release workflow builds the tarball and the `.vsix` and attaches them to a
+  draft release with that entry as its notes. Check the draft, then publish it.
 - `npm run demo` records `docs/images/demo.gif` again. It starts a second service on port 4787 in a
   temporary home with stand-in sessions, and drives the page in headless Chrome. Run `npm run build`
   first. It needs Linux, Node 22.12 or newer, tmux, `curl`, `google-chrome` and `ffmpeg`, and does not
