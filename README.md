@@ -5,6 +5,7 @@ session in three columns (Waiting, Working, Idle), a transcript panel for the on
 select, and a button that jumps to the terminal hosting it. From that panel you can also
 answer a session's permission requests and questions, send it a prompt, or interrupt it
 (see [Control from the panel](#control-from-the-panel)). It listens on loopback only.
+It runs on Linux (GNOME on Wayland) and macOS.
 
 ![The board: a prompt is sent from the panel, the session works, asks for a permission and finishes](docs/images/demo.gif)
 
