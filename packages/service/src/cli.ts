@@ -27,6 +27,7 @@ import { WindowCallsRaiser } from './raiser.js';
 import { scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
 import { realProbe, serviceChecks, tmuxFix } from './checks.js';
+import { USAGE, usageFor } from './usage.js';
 import { realFetchHealth, runDoctor } from './doctor.js';
 import { ColorMap } from './colors.js';
 import { drainSpoolIfPending } from './spool.js';
@@ -232,6 +233,7 @@ else if (cmd === 'uninstall') await manage(uninstall);
 else if (cmd === 'doctor') await doctor();
 else if (cmd === '--version' || cmd === '-v') console.log(locate().version);
 else {
-  console.error('usage: 0v5rvi5w serve | claude [args…] | install [--dry-run] | uninstall [--dry-run] | doctor | --version');
-  process.exit(1);
+  const { stream, code } = usageFor(cmd);
+  process[stream].write(USAGE + '\n');
+  process.exit(code);
 }
