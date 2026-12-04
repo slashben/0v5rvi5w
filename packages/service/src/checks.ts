@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { accessSync, constants, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Config } from './config.js';
 import { paths, planSettings, WINDOW_CALLS, type Exec } from './install/plan.js';
 import { addHooks } from './install/settings.js';
@@ -16,12 +16,14 @@ export interface Check { id: string; status: 'ok' | 'warn' | 'fail'; text: strin
 export interface Health { version: string; node: string; checks: Check[] }
 /** Everything a check reads from the machine, so tests can stand in for it. */
 /** `platform` picks the check list and the fix texts; left out, it means Linux. */
-export interface Probe { env: NodeJS.ProcessEnv; nodeVersion: string; exec: Exec; platform?: NodeJS.Platform }
+/** `realpath` follows symlinks (it may throw); left out, programs are taken for what their name says. */
+export interface Probe { env: NodeJS.ProcessEnv; nodeVersion: string; exec: Exec; platform?: NodeJS.Platform; realpath?: (path: string) => string }
 
 export const realProbe = (): Probe => ({
   env: process.env,
   nodeVersion: process.versions.node,
   platform: process.platform,
+  realpath: realpathSync,
   exec: (cmd, args) => new Promise((res, rej) =>
     execFile(cmd, args, { timeout: 5000 }, (err, stdout) => (err ? rej(err) : res({ stdout: String(stdout) })))),
 });
@@ -68,6 +70,18 @@ const MISSING: Record<Program, { why: string; fix: string; required?: true }> = 
 
 export function checkProgram(id: Program, probe: Probe): Check {
   const path = findOnPath(id, probe.env.PATH ?? '');
+  if (path && id === 'gnome-terminal') {
+    // Some distributions link the name to another terminal, which does not take GNOME Terminal's arguments.
+    let real = path;
+    try { real = probe.realpath?.(path) ?? path; } catch { /* cannot be resolved: taken for what its name says */ }
+    if (!basename(real).startsWith('gnome-terminal')) {
+      return {
+        id, status: 'warn', path,
+        text: `gnome-terminal at ${path} is ${real}, not GNOME Terminal: "New session" and "Resume…" cannot open a terminal`,
+        fix: 'install GNOME Terminal (sudo apt install gnome-terminal) and make sure it comes first on the PATH',
+      };
+    }
+  }
   return path
     ? { id, status: 'ok', text: `${id} at ${path}`, path }
     : { id, status: MISSING[id].required ? 'fail' : 'warn', text: `${id} not found: ${MISSING[id].why}`, fix: missingFix(id, probe.platform) };
@@ -113,6 +127,35 @@ export function checkClaude(probe: Probe): Check {
       id: 'claude', status: 'warn', text: 'claude not found: "New session" and "Resume…" cannot start Claude Code',
       fix: 'install Claude Code (https://code.claude.com/docs/en/setup), then run 0v5rvi5w install',
     };
+}
+
+/**
+ * The Linux desktop, from the two variables a desktop session sets. Only what is set can speak against
+ * GNOME on Wayland: with one or both unset (ssh, a service started outside the session) it is unknown.
+ */
+export function desktopKind(env: NodeJS.ProcessEnv): 'gnome-wayland' | 'unsupported' | 'unknown' {
+  const desktop = env.XDG_CURRENT_DESKTOP || undefined, type = env.XDG_SESSION_TYPE || undefined;
+  const gnome = desktop?.split(':').some(d => d.toLowerCase() === 'gnome');
+  const wayland = type === undefined ? undefined : type.toLowerCase() === 'wayland';
+  if (gnome === false || wayland === false) return 'unsupported';
+  return gnome && wayland ? 'gnome-wayland' : 'unknown';
+}
+
+export function checkDesktop(probe: Probe): Check {
+  const kind = desktopKind(probe.env);
+  if (kind === 'gnome-wayland') return { id: 'desktop', status: 'ok', text: 'desktop: GNOME on Wayland' };
+  if (kind === 'unknown') {
+    return {
+      id: 'desktop', status: 'warn', text: 'no desktop session here: cannot tell whether this desktop is supported',
+      fix: 'run 0v5rvi5w doctor in a terminal on the desktop',
+    };
+  }
+  const desktop = probe.env.XDG_CURRENT_DESKTOP || 'an unknown desktop', type = probe.env.XDG_SESSION_TYPE || 'an unknown session type';
+  return {
+    id: 'desktop', status: 'warn',
+    text: `desktop ${desktop} on ${type} is not supported (only GNOME on Wayland): Jump, "New session" and "Resume…" will not work`,
+    fix: 'support for other desktops is tracked in https://github.com/slashben/0v5rvi5w/issues/50',
+  };
 }
 
 export async function checkWindowCalls(probe: Probe): Promise<Check> {

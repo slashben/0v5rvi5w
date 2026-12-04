@@ -383,6 +383,8 @@ command line.
 
 - Start with `0v5rvi5w doctor`: it checks every dependency, the hooks and the service, and prints a
   fix for each problem.
+  On a Linux desktop other than GNOME on Wayland it says so in one line and leaves out the checks that
+  only apply to GNOME.
 - Service: `systemctl --user status 0v5rvi5w`, `journalctl --user -u 0v5rvi5w`. "port ... already in use"
   means another instance is running.
 - Service on macOS: `launchctl print gui/$(id -u)/io.github.slashben.0v5rvi5w` shows whether the agent is
