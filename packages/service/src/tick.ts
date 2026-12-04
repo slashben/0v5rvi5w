@@ -20,3 +20,12 @@ export function makeTick(
     }
   };
 }
+
+/**
+ * Whether step `n` asks tmux for its panes: every 2 steps while a browser tab is connected, every 10 otherwise.
+ * Nobody types into a session or looks at its route without a tab, so the slower pace only delays
+ * "seen on focus" for a tmux session that is new.
+ */
+export function panesDue(n: number, tabs: number): boolean {
+  return n % (tabs > 0 ? 2 : 10) === 0;
+}

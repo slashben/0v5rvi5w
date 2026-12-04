@@ -24,6 +24,8 @@ import type { Health } from './checks.js';
 export interface JumpResult { ok: boolean; reason?: string }
 export interface ServerDeps {
   store: Store; config: Config; staticDir?: string;
+  /** Told the number of open event streams (browser tabs) each time one opens or closes. */
+  onTabs?: (count: number) => void;
   jump?: (key: string) => Promise<JumpResult>;
   asks?: Asks;
   control?: Pick<Control, 'typistFor'>;
@@ -205,12 +207,27 @@ export function writeOrDrop(res: Pick<http.ServerResponse, 'write' | 'destroy' |
   return false;
 }
 
+/** Open event streams per server. */
+const tabs = new WeakMap<ServerDeps, number>();
+
 function sse(deps: ServerDeps, req: IncomingMessage, res: http.ServerResponse): void {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
   const send = () => { writeOrDrop(res, `event: sessions\ndata: ${JSON.stringify(deps.store.views())}\n\n`); };
   const off = deps.store.onChange(send);
   const ping = setInterval(() => writeOrDrop(res, ': ping\n\n'), 20_000);
-  const cleanup = () => { off(); clearInterval(ping); };
+  // close and error can both fire, on the request and on the response: the tab is counted down once.
+  let open = true;
+  const cleanup = () => {
+    off(); clearInterval(ping);
+    if (!open) return;
+    open = false;
+    const count = (tabs.get(deps) ?? 1) - 1;
+    tabs.set(deps, count);
+    deps.onTabs?.(count);
+  };
+  const count = (tabs.get(deps) ?? 0) + 1;
+  tabs.set(deps, count);
+  deps.onTabs?.(count);
   req.on('close', cleanup);
   res.on('close', cleanup);
   res.on('error', cleanup);

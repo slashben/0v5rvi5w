@@ -33,7 +33,7 @@ import { ColorMap } from './colors.js';
 import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
 import { sessionFocused } from './terminal.js';
-import { makeTick } from './tick.js';
+import { makeTick, panesDue } from './tick.js';
 import { TmuxPanes } from './tmux.js';
 import { resolveTmux } from './tmuxpath.js';
 import { Workspaces } from './workspaces.js';
@@ -85,11 +85,14 @@ async function serve(): Promise<void> {
     }
   };
 
+  // Open browser tabs. Without one, tmux is asked less often; the first tab to connect asks at once.
+  let tabs = 0;
+  const refreshPanes = (): void => { void panes.refresh().then(() => store.touch()); };
   // Each step first brings the process facts up to date (a ps snapshot on macOS; nothing to do on Linux).
   const tick = makeTick(() => proc.refresh(), n => {
     store.refresh(); drainSpool(); markFocusedSeen();
     reconcileAsks(asks, store);
-    if (n % 2 === 0) void panes.refresh().then(() => store.touch());
+    if (panesDue(n, tabs)) refreshPanes();
   }, err => console.error('refresh failed:', err));
   setInterval(() => { void tick(); }, 1000);
 
@@ -122,6 +125,7 @@ async function serve(): Promise<void> {
   const typing = new Set<string>();
   const server = createServer({
     store, config, staticDir, asks, control, commands,
+    onTabs: count => { const first = tabs === 0 && count > 0; tabs = count; if (first) refreshPanes(); },
     quitter: new Quitter({
       view: k => store.views().find(v => v.key === k),
       entry: k => store.entry(k),

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { makeTick } from './tick.js';
+import { makeTick, panesDue } from './tick.js';
 
 test('each step refreshes, then works with a running count', async () => {
   const seen: number[] = [];
@@ -38,4 +38,11 @@ test('failing work is reported and the next step still runs', async () => {
   await tick(); await tick();
   expect(seen).toEqual([1, 2]);
   expect(errors).toHaveLength(1);
+});
+
+test('panes are due every 2 steps with a tab open and every 10 without', () => {
+  const due = (tabs: number) => Array.from({ length: 20 }, (_, i) => i + 1).filter(n => panesDue(n, tabs));
+  expect(due(1)).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18, 20]);
+  expect(due(3)).toEqual(due(1));
+  expect(due(0)).toEqual([10, 20]);
 });
