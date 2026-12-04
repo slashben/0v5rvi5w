@@ -22,10 +22,15 @@ export function makeTick(
 }
 
 /**
- * Whether step `n` asks tmux for its panes: every 2 steps while a browser tab is connected, every 10 otherwise.
- * Nobody types into a session or looks at its route without a tab, so the slower pace only delays
- * "seen on focus" for a tmux session that is new.
+ * Whether anything acts on the tmux pane and client map right now: a browser tab (routes, typing, jump), or
+ * "seen on focus", which decides by the tmux client in the focused editor window and so must not see a map
+ * that is 10 s old. It can only act when a window is focused and a session is finished and not yet seen.
  */
-export function panesDue(n: number, tabs: number): boolean {
-  return n % (tabs > 0 ? 2 : 10) === 0;
+export function panesWatched(tabs: number, focused: boolean, unseen: boolean): boolean {
+  return tabs > 0 || (focused && unseen);
+}
+
+/** Whether step `n` asks tmux for its panes: every 2 steps while the map is watched, every 10 otherwise. */
+export function panesDue(n: number, watched: boolean): boolean {
+  return n % (watched ? 2 : 10) === 0;
 }

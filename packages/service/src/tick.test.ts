@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { makeTick, panesDue } from './tick.js';
+import { makeTick, panesDue, panesWatched } from './tick.js';
 
 test('each step refreshes, then works with a running count', async () => {
   const seen: number[] = [];
@@ -40,9 +40,18 @@ test('failing work is reported and the next step still runs', async () => {
   expect(errors).toHaveLength(1);
 });
 
-test('panes are due every 2 steps with a tab open and every 10 without', () => {
-  const due = (tabs: number) => Array.from({ length: 20 }, (_, i) => i + 1).filter(n => panesDue(n, tabs));
-  expect(due(1)).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18, 20]);
-  expect(due(3)).toEqual(due(1));
-  expect(due(0)).toEqual([10, 20]);
+test('panes are due every 2 steps while something reads them and every 10 otherwise', () => {
+  const due = (watched: boolean) => Array.from({ length: 20 }, (_, i) => i + 1).filter(n => panesDue(n, watched));
+  expect(due(true)).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18, 20]);
+  expect(due(false)).toEqual([10, 20]);
+});
+
+test('panes are watched with a tab open, or when a focused editor window could mark an unseen session as seen', () => {
+  expect(panesWatched(1, false, false)).toBe(true);
+  expect(panesWatched(3, true, true)).toBe(true);
+  // "Seen on focus" decides by which tmux client shows which session: that must not be 10 s old.
+  expect(panesWatched(0, true, true)).toBe(true);
+  expect(panesWatched(0, true, false)).toBe(false);
+  expect(panesWatched(0, false, true)).toBe(false);
+  expect(panesWatched(0, false, false)).toBe(false);
 });

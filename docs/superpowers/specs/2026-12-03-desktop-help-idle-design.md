@@ -13,7 +13,8 @@ idle service: steady CPU with no browser tab open, and a high memory peak at sta
 
 - `doctor` (and `install`, which prints the same checks) says plainly when the desktop is not supported.
 - `0v5rvi5w --help` and `-h` behave as users expect.
-- The idle service spawns fewer processes, and startup uses less memory, with numbers before and after.
+- The idle service spawns fewer processes, with numbers before and after. (Less startup memory was a goal;
+  the change for it was measured and dropped, see below.)
 
 ## Non-goals
 
@@ -72,18 +73,18 @@ Measure first, on a spare port (never 4777) with a throwaway home that holds a f
 peak memory at startup and CPU time over five idle minutes with no tab. Repeat after the changes. The
 numbers go in the pull request text and in a comment on #39.
 
-- **Tail reader.** `tailItems` keeps the same contract (the last `wanted` conversation items, at most
-  `MAX_TAIL_BYTES` read) but no longer re-joins and re-decodes everything on each step. Each newly read
-  chunk is decoded once and split into lines; a line cut at the chunk's start is carried to the next step.
-  Existing tests must pass unchanged; a new test covers a multi-byte character and a line that span two
-  chunks.
-- **tmux poll.** The pane map is refreshed every 2 s while at least one browser tab is connected (an SSE
-  client on `/api/events`), and every 10 s otherwise. A tab that connects triggers a refresh at once.
-  Left to the builder: how the server reports the client count to the tick.
+- **Tail reader: measured and dropped.** The plan was to decode each newly read chunk once instead of
+  re-joining everything. It was built and measured: startup peak 279 MB before and 296 MB after, and only
+  about 9% less time per read. It was reverted; only a guard test (a multi-byte character and a line that
+  span two read chunks) stays. Startup memory is therefore unchanged by this work.
+- **tmux poll.** The pane map is refreshed every 2 s while it is watched, and every 10 s otherwise. It is
+  watched while at least one browser tab is connected (an SSE client on `/api/events`), or while "seen on
+  focus" could act: an editor window is focused and a session is finished and not yet seen. A tab that
+  connects triggers a refresh at once.
 - **`store.touch()`.** No change: it already publishes only when the views changed. This is said in the
   reply on #39.
-- Known effect: with no tab open, a new tmux session can take up to 10 s to be known to the service. This
-  delays "seen on focus" for VS Code terminals by that much; nothing else reads the map without a tab.
+- Known effect: while the map is not watched, the route shown for a new tmux session can be up to 10 s old.
+  Nothing acts on it in that state.
 
 ## Delivery
 
