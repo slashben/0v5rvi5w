@@ -11,7 +11,7 @@ idle service: steady CPU with no browser tab open, and a high memory peak at sta
 
 ## Goals
 
-- `doctor` and the panel's health check say plainly when the desktop is not supported.
+- `doctor` (and `install`, which prints the same checks) says plainly when the desktop is not supported.
 - `0v5rvi5w --help` and `-h` behave as users expect.
 - The idle service spawns fewer processes, and startup uses less memory, with numbers before and after.
 
@@ -53,12 +53,13 @@ means one element equals `GNOME`, ignoring case.
 | Case | Line | Other Linux desktop checks |
 |---|---|---|
 | GNOME and `wayland` | `ok`: GNOME on Wayland | as today |
-| A desktop or session type is set, and it is not GNOME on Wayland | `warn`: names what was found, says it is not supported and that Jump, "New session" and "Resume…" will not work; fix text points to issue #50 | `window-calls`, `gnome-terminal` and `zenity` are left out |
-| Both variables unset | `warn`: no desktop session here; fix: run `0v5rvi5w doctor` in a terminal on the desktop | `window-calls` is left out; `gnome-terminal` and `zenity` stay |
+| The desktop is set and is not GNOME, or the session type is set and is not `wayland` | `warn`: names what was found, says it is not supported and that Jump, "New session" and "Resume…" will not work; fix text points to issue #50 | `window-calls`, `gnome-terminal` and `zenity` are left out |
+| Neither of the above: one or both variables unset, and nothing set speaks against GNOME on Wayland | `warn`: no desktop session here; fix: run `0v5rvi5w doctor` in a terminal on the desktop | `window-calls` is left out; `gnome-terminal` and `zenity` stay |
 
-- The line comes right after `node` in `collectChecks`, and first in `serviceChecks`, so the panel's health
-  check shows it too. The lines that compare the shell with the service (`service-gnome-terminal`,
-  `service-zenity`) only run for checks that are present.
+- The line comes right after `node` in `collectChecks`. The service's own list (`serviceChecks`, served at
+  `/api/health`) is not changed: only `doctor` reads it, to compare the shell with the service, and the
+  board does not show it. The comparison lines (`service-gnome-terminal`, `service-zenity`) already run
+  only for checks that are present.
 - `install` prints the same checks; it does not refuse to install on an unsupported desktop.
 - On GNOME, `checkProgram('gnome-terminal')` also resolves symlinks. When the resolved file's name does not
   start with `gnome-terminal`, the line is a `warn`: it names the target and says "New session" and
