@@ -25,11 +25,8 @@ export function tailItems(path: string, wanted = 30): PanelItem[] {
   try {
     const size = fs.fstatSync(fd).size;
     let start = size;
+    let buf = Buffer.alloc(0);
     let chunk = FIRST_CHUNK;
-    // The lines read so far, and the bytes of the line that the last read cut at its start. Lines are split
-    // on the newline byte, which is never part of a multi-byte character, so each byte is decoded once.
-    let lines: string[] = [];
-    let carry: Buffer = Buffer.alloc(0);
     let items: PanelItem[] = [];
     while (start > 0 && size - start < MAX_TAIL_BYTES) {
       const len = Math.min(chunk, start, MAX_TAIL_BYTES - (size - start));
@@ -41,17 +38,15 @@ export function tailItems(path: string, wanted = 30): PanelItem[] {
         got += n;
       }
       start -= len;
+      buf = Buffer.concat([part.subarray(0, got), buf]);
       chunk *= 2;
-      let region = carry.length ? Buffer.concat([part.subarray(0, got), carry]) : part.subarray(0, got);
-      carry = Buffer.alloc(0);
+      let text = buf.toString('utf8');
       if (start > 0) {
-        // The first line may be cut off mid-way: it waits for the next read.
-        const nl = region.indexOf(0x0a);
-        carry = nl < 0 ? region : region.subarray(0, nl);
-        region = nl < 0 ? Buffer.alloc(0) : region.subarray(nl + 1);
+        // The first line may be cut off mid-way: drop it.
+        const nl = text.indexOf('\n');
+        text = nl < 0 ? '' : text.slice(nl + 1);
       }
-      lines = region.toString('utf8').split('\n').filter(Boolean).concat(lines);
-      items = assemble(lines);
+      items = assemble(text.split('\n').filter(Boolean));
       const hit = lastConversation(items, wanted);
       if (hit) return hit;
     }

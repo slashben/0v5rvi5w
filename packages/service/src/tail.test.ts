@@ -72,11 +72,3 @@ test('a multi-byte character and a line that span two chunks give the same items
   expect(got.filter(i => i.kind === 'user' || i.kind === 'assistant')).toHaveLength(30);
   expect(JSON.stringify(got)).not.toContain('\uFFFD');
 });
-
-test('the bytes already read are not joined again on each step', () => {
-  fs.writeFileSync(file, Array.from({ length: 4000 }, (_, i) => msg(i, 'x'.repeat(2000))).join(''));
-  const concat = vi.spyOn(Buffer, 'concat');
-  tailItems(file, 3000);
-  const largest = Math.max(0, ...concat.mock.calls.map(([list]) => list.reduce((n, b) => n + b.length, 0)));
-  expect(largest).toBeLessThan(5 * 1024 * 1024); // before, the last join was the whole 8 MB
-});
