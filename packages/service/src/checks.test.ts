@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  checkClaude, checkCode, checkCommand, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, appDirsFor, findCode, formatCheck, serviceChecks, tmuxFix, type Probe,
+  checkClaude, checkCode, checkCommand, checkDesktop, checkHooks, checkHookScripts, checkNode, checkProgram, checkTmux, checkWindowCalls, appDirsFor, findCode, formatCheck, serviceChecks, tmuxFix, type Probe,
 } from './checks.js';
 import type { Config } from './config.js';
 import { paths } from './install/plan.js';
@@ -104,6 +104,59 @@ describe('checkProgram', () => {
     expect(checkProgram('zenity', probe())).toEqual({
       id: 'zenity', status: 'warn', text: 'zenity not found: "New session" cannot ask for a folder', fix: 'sudo apt install zenity',
     });
+  });
+});
+
+describe('checkDesktop', () => {
+  const d = (desktop?: string, type?: string) => checkDesktop(probe('', { PATH: bin, XDG_CURRENT_DESKTOP: desktop, XDG_SESSION_TYPE: type }));
+  it('GNOME on Wayland is ok, whatever the case and the other elements', () => {
+    for (const name of ['GNOME', 'ubuntu:GNOME', 'gnome', 'GNOME-Classic:GNOME']) {
+      expect(d(name, 'wayland')).toEqual({ id: 'desktop', status: 'ok', text: 'desktop: GNOME on Wayland' });
+    }
+  });
+  it('another desktop is a warn that names it and points to the issue', () => {
+    expect(d('MATE', 'x11')).toEqual({
+      id: 'desktop', status: 'warn',
+      text: 'desktop MATE on x11 is not supported (only GNOME on Wayland): Jump, "New session" and "Resume…" will not work',
+      fix: 'support for other desktops is tracked in https://github.com/slashben/0v5rvi5w/issues/50',
+    });
+  });
+  it('GNOME on X11 and a non-GNOME desktop with no session type are not supported', () => {
+    expect(d('ubuntu:GNOME', 'x11').text).toContain('desktop ubuntu:GNOME on x11 is not supported');
+    expect(d('MATE').text).toContain('desktop MATE on an unknown session type is not supported');
+    expect(d(undefined, 'tty').text).toContain('desktop an unknown desktop on tty is not supported');
+  });
+  it('nothing set, or only one variable and it fits: no desktop session here', () => {
+    for (const c of [d(), d('', ''), d('GNOME'), d(undefined, 'wayland')]) {
+      expect(c).toEqual({
+        id: 'desktop', status: 'warn', text: 'no desktop session here: cannot tell whether this desktop is supported',
+        fix: 'run 0v5rvi5w doctor in a terminal on the desktop',
+      });
+    }
+  });
+});
+
+describe('gnome-terminal that is another terminal', () => {
+  const p = (realpath: (s: string) => string): Probe => ({ ...probe(), realpath });
+  it('warns when it resolves to another program', () => {
+    const path = exe('gnome-terminal');
+    expect(checkProgram('gnome-terminal', p(() => '/usr/bin/mate-terminal'))).toEqual({
+      id: 'gnome-terminal', status: 'warn', path,
+      text: `gnome-terminal at ${path} is /usr/bin/mate-terminal, not GNOME Terminal: "New session" and "Resume…" cannot open a terminal`,
+      fix: 'install GNOME Terminal (sudo apt install gnome-terminal) and make sure it comes first on the PATH',
+    });
+  });
+  it('is ok for itself, for a name that starts with gnome-terminal, without a resolver, and when resolving throws', () => {
+    const path = exe('gnome-terminal');
+    const ok = { id: 'gnome-terminal', status: 'ok', text: `gnome-terminal at ${path}`, path };
+    expect(checkProgram('gnome-terminal', p(s => s))).toEqual(ok);
+    expect(checkProgram('gnome-terminal', p(() => '/usr/bin/gnome-terminal.real'))).toEqual(ok);
+    expect(checkProgram('gnome-terminal', probe())).toEqual(ok);
+    expect(checkProgram('gnome-terminal', p(() => { throw new Error('ELOOP'); }))).toEqual(ok);
+  });
+  it('other programs are never resolved', () => {
+    exe('zenity');
+    expect(checkProgram('zenity', p(() => '/usr/bin/other')).status).toBe('ok');
   });
 });
 

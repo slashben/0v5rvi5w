@@ -23,7 +23,7 @@ const entry = (over: Partial<RegistryEntry> = {}): RegistryEntry => ({
   statusUpdatedAt: 1000, configDir: dir, ...over,
 });
 
-async function start(ancestors?: (pid: number) => number[], comm?: (pid: number) => string | undefined) {
+async function start(ancestors?: (pid: number) => number[], comm?: (pid: number) => string | undefined, extra: Partial<Parameters<typeof createServer>[0]> = {}) {
   entries = [entry()];
   mkdirSync(join(dir, 'projects', 'p'), { recursive: true });
   writeFileSync(join(dir, 'projects', 'p', 's-11.jsonl'), '');
@@ -38,7 +38,7 @@ async function start(ancestors?: (pid: number) => number[], comm?: (pid: number)
   writeFileSync(join(dir, 'static', 'index.html'), '<h1>idx</h1>');
   server = createServer({
     store, config: { configDirs: [], port: 0, stateDir: dir }, staticDir: join(dir, 'static'),
-    ancestors, comm, asks,
+    ancestors, comm, asks, ...extra,
   });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   port = (server.address() as AddressInfo).port;
@@ -171,6 +171,23 @@ test('B3: a 2 MB hook payload (large Write) is accepted and applied', async () =
     tool_input: { file_path: '/a', content: 'x'.repeat(2 * 1024 * 1024) } });
   expect(res.status).toBe(204);
   expect(store.views()[0].state).toBe('working');
+});
+
+test('onTabs reports each /api/events connection once when it opens and once when it closes', async () => {
+  const counts: number[] = [];
+  await start(undefined, undefined, { onTabs: c => counts.push(c) });
+  const until = async (n: number) => { for (let i = 0; i < 40 && counts.length < n; i++) await new Promise(r => setTimeout(r, 20)); };
+  const open = () => http.get({ host: '127.0.0.1', port, path: '/api/events' }, res => res.resume());
+  const a = open();
+  await until(1);
+  const b = open();
+  await until(2);
+  a.destroy();
+  await until(3);
+  b.destroy();
+  await until(4);
+  await new Promise(r => setTimeout(r, 50)); // a second close event of the same connection would show here
+  expect(counts).toEqual([1, 2, 1, 0]);
 });
 
 test('B5: SSE client that stops reading is destroyed once its buffer passes 1 MB', () => {

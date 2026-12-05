@@ -27,12 +27,13 @@ import { WindowCallsRaiser } from './raiser.js';
 import { scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
 import { realProbe, serviceChecks, tmuxFix } from './checks.js';
+import { USAGE, usageFor } from './usage.js';
 import { realFetchHealth, runDoctor } from './doctor.js';
 import { ColorMap } from './colors.js';
 import { drainSpoolIfPending } from './spool.js';
 import { Store } from './store.js';
 import { sessionFocused } from './terminal.js';
-import { makeTick } from './tick.js';
+import { makeTick, panesDue, panesWatched } from './tick.js';
 import { TmuxPanes } from './tmux.js';
 import { resolveTmux } from './tmuxpath.js';
 import { Workspaces } from './workspaces.js';
@@ -84,11 +85,15 @@ async function serve(): Promise<void> {
     }
   };
 
+  // Open browser tabs. With none, and nothing for "seen on focus" to decide, tmux is asked less often; the first tab to connect asks at once.
+  let tabs = 0;
+  const refreshPanes = (): void => { void panes.refresh().then(() => store.touch()); };
   // Each step first brings the process facts up to date (a ps snapshot on macOS; nothing to do on Linux).
   const tick = makeTick(() => proc.refresh(), n => {
     store.refresh(); drainSpool(); markFocusedSeen();
     reconcileAsks(asks, store);
-    if (n % 2 === 0) void panes.refresh().then(() => store.touch());
+    const watched = panesWatched(tabs, hub.focusedPidSince() !== undefined, store.views().some(v => v.state === 'done-unseen'));
+    if (panesDue(n, watched)) refreshPanes();
   }, err => console.error('refresh failed:', err));
   setInterval(() => { void tick(); }, 1000);
 
@@ -121,6 +126,7 @@ async function serve(): Promise<void> {
   const typing = new Set<string>();
   const server = createServer({
     store, config, staticDir, asks, control, commands,
+    onTabs: count => { const first = tabs === 0 && count > 0; tabs = count; if (first) refreshPanes(); },
     quitter: new Quitter({
       view: k => store.views().find(v => v.key === k),
       entry: k => store.entry(k),
@@ -232,6 +238,7 @@ else if (cmd === 'uninstall') await manage(uninstall);
 else if (cmd === 'doctor') await doctor();
 else if (cmd === '--version' || cmd === '-v') console.log(locate().version);
 else {
-  console.error('usage: 0v5rvi5w serve | claude [args…] | install [--dry-run] | uninstall [--dry-run] | doctor | --version');
-  process.exit(1);
+  const { stream, code } = usageFor(cmd);
+  process[stream].write(USAGE + '\n');
+  process.exit(code);
 }

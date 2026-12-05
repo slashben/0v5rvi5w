@@ -17,8 +17,9 @@ const exe = (name: string, dir = bin): string => {
   const p = join(dir, name); writeFileSync(p, '#!/bin/sh\n'); chmodSync(p, 0o755); return p;
 };
 let layout: Layout;
-const probe = (): Probe => ({
-  env: { PATH: bin }, nodeVersion: '22.1.0',
+const GNOME = { XDG_CURRENT_DESKTOP: 'ubuntu:GNOME', XDG_SESSION_TYPE: 'wayland' };
+const probe = (desktop: NodeJS.ProcessEnv = GNOME): Probe => ({
+  env: { PATH: bin, ...desktop }, nodeVersion: '22.1.0',
   exec: async cmd => ({ stdout: cmd === 'gnome-extensions' ? '  State: ACTIVE\n' : 'tmux 3.4\n' }),
 });
 const okCheck = (id: string, path?: string): Check => ({ id, status: 'ok', text: `${id} ok`, ...(path ? { path } : {}) });
@@ -57,6 +58,7 @@ describe('runDoctor', () => {
     expect(r.exitCode).toBe(0);
     expect(r.lines).toEqual([
       'ok    Node 22.1.0 (needs 20 or newer)'.replace('20', String((await import('./minimums.js')).MIN_NODE_MAJOR)),
+      'ok    desktop: GNOME on Wayland',
       `ok    curl at ${join(bin, 'curl')}`,
       `ok    tmux 3.4 at ${join(bin, 'tmux')}`,
       'ok    Window Calls extension is active',
@@ -68,6 +70,20 @@ describe('runDoctor', () => {
       'ok    hook scripts in ~/.local/share/0v5rvi5w post to port 4999',
       'ok    service is running on port 4999',
     ]);
+  });
+  it('on another desktop: one warn, no Window Calls, gnome-terminal or zenity lines, exit 0', async () => {
+    allPrograms();
+    const r = await runDoctor(deps(health(), { probe: probe({ XDG_CURRENT_DESKTOP: 'MATE', XDG_SESSION_TYPE: 'x11' }) }));
+    expect(r.exitCode).toBe(0);
+    expect(r.lines[1]).toMatch(/^warn  desktop MATE on x11 is not supported/);
+    expect(r.lines.join('\n')).not.toMatch(/Window Calls|gnome-terminal|zenity|GNOME desktop/);
+  });
+  it('with no desktop session: one warn, no Window Calls line, the programs are still checked', async () => {
+    allPrograms();
+    const r = await runDoctor(deps(health(), { probe: probe({}) }));
+    expect(r.lines[1]).toMatch(/^warn  no desktop session here/);
+    expect(r.lines.join('\n')).not.toMatch(/Window Calls/);
+    expect(r.lines.some(l => l.includes('gnome-terminal at'))).toBe(true);
   });
   it('a missing optional program is a warn and still exits 0, with no comparison line', async () => {
     for (const n of ['curl', 'code', 'gnome-terminal', 'zenity']) exe(n);
@@ -130,7 +146,7 @@ describe('runDoctor', () => {
     allPrograms();
     const r = await runDoctor(deps(health({ checks: [] })));
     expect(r.exitCode).toBe(0);
-    expect(r.lines).toHaveLength(11);
+    expect(r.lines).toHaveLength(12);
   });
 
   it('hook scripts that post to another port are a fail, even with the settings in place', async () => {
@@ -156,7 +172,7 @@ describe('runDoctor', () => {
     for (const n of ['tmux', 'code', 'gnome-terminal', 'zenity']) exe(n);
     const r = await runDoctor(deps());
     expect(r.exitCode).toBe(1);
-    expect(r.lines[1]).toMatch(/^FAIL  curl not found: .*Fix: sudo apt install curl$/);
+    expect(r.lines[2]).toMatch(/^FAIL  curl not found: .*Fix: sudo apt install curl$/);
   });
 });
 
@@ -165,7 +181,7 @@ describe('collectChecks', () => {
     allPrograms();
     let asked = 0;
     const out = await collectChecks(deps(async () => { asked++; return health(); }), { skipInstalled: true });
-    expect(out.map(c => c.id)).toEqual(['node', 'curl', 'tmux', 'window-calls', 'code', 'gnome-terminal', 'zenity', 'claude']);
+    expect(out.map(c => c.id)).toEqual(['node', 'desktop', 'curl', 'tmux', 'window-calls', 'code', 'gnome-terminal', 'zenity', 'claude']);
     expect(asked).toBe(0);
   });
   it('retries a down service until serviceWaitMs', async () => {
@@ -244,6 +260,7 @@ describe('macOS', () => {
     const d = macDeps();
     const checks = await collectChecks(d);
     expect(checks.map(c => c.id)).toEqual(['node', 'curl', 'tmux', 'claude', 'code', `hooks:${cfg}`, 'hook-scripts', 'service']);
+    expect(checks.some(c => c.text.includes('desktop'))).toBe(false);
     expect(checks.filter(c => c.status !== 'ok').map(c => c.id)).toEqual([]);
     expect(d.ran).toEqual([join(bin, 'tmux')]);
     expect((await runDoctor(macDeps())).exitCode).toBe(0);

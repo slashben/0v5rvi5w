@@ -11,6 +11,16 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 - Themes: green (the default), dark and light, chosen with the theme button in the top bar. The browser remembers the choice. (#44)
 - Your own messages in the transcript have a left border and a tinted background. (#42)
 
+### Changed
+
+- The idle service uses less CPU: tmux is asked every 10 s, not every 2 s, while no browser tab is open. Measured with 12 idle sessions over 5 minutes: 1.97 s of CPU time, down from 3.23 s. (#39)
+
+### Fixed
+
+- `0v5rvi5w doctor` says in one line when the desktop is not GNOME on Wayland, instead of GNOME-only advice. (#38)
+- `0v5rvi5w doctor` warns when `gnome-terminal` is a link to another terminal. (#37)
+- `0v5rvi5w --help` and `-h` print the usage and exit with code 0. (#40)
+
 ## [0.1.0] - 2026-12-03
 
 The first release: a local dashboard for Claude Code sessions, on Linux (GNOME on Wayland) and macOS.
