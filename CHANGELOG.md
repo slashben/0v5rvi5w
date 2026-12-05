@@ -6,6 +6,8 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
 ### Added
 
 - Themes: green (the default), dark and light, chosen with the theme button in the top bar. The browser remembers the choice. (#44)
@@ -83,4 +85,5 @@ The first release: a local dashboard for Claude Code sessions, on Linux (GNOME o
 - Open bugs: installer and `doctor` edge cases (#28), and two tests that failed once and passed
   on a rerun (#27).
 
+[0.2.0]: https://github.com/slashben/0v5rvi5w/releases/tag/v0.2.0
 [0.1.0]: https://github.com/slashben/0v5rvi5w/releases/tag/v0.1.0

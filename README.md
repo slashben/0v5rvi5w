@@ -57,7 +57,7 @@ Optional:
 ## Install
 
 ```
-npm install -g https://github.com/slashben/0v5rvi5w/releases/download/v0.1.0/0v5rvi5w-0.1.0.tgz
+npm install -g https://github.com/slashben/0v5rvi5w/releases/download/v0.2.0/0v5rvi5w-0.2.0.tgz
 0v5rvi5w install --dry-run   # preview
 0v5rvi5w install
 ```
@@ -66,7 +66,7 @@ If `npm install -g` fails with a permission error, the global npm folder belongs
 install into your home folder:
 
 ```
-npm install -g --prefix ~/.local https://github.com/slashben/0v5rvi5w/releases/download/v0.1.0/0v5rvi5w-0.1.0.tgz
+npm install -g --prefix ~/.local https://github.com/slashben/0v5rvi5w/releases/download/v0.2.0/0v5rvi5w-0.2.0.tgz
 ```
 
 and make sure `~/.local/bin` is on your PATH, or run the first line with `sudo`. In both cases run
