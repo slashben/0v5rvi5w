@@ -390,3 +390,5 @@ button.frame-label:hover, button.cwd:hover { color: var(--fg); text-decoration: 
 .settings .failure { margin-top: 0; }
 .set-actions { display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; margin-top: 16px; }
 .set-actions button { padding: 4px 14px; }
+.set-folders > div { flex: 1; min-width: 0; }
+.set-choice input { accent-color: var(--fg); }
