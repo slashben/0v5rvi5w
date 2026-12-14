@@ -26,6 +26,9 @@
     "./http": {
       "types": "./dist/http.d.ts"
     },
+    "./settings": {
+      "types": "./dist/settings.d.ts"
+    },
     "./launch": {
       "types": "./dist/launch.d.ts"
     },

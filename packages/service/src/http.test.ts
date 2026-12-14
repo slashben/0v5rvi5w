@@ -1124,3 +1124,70 @@ describe('health route', () => {
     expect(asked).toBe(2);
   });
 });
+
+describe('settings routes', () => {
+  const VIEW = { values: { defaultWorkspace: '', configDirs: ['~/.claude'], port: 4777 }, runningPort: 4777, notes: [] };
+  const stub = () => ({ view: vi.fn(() => VIEW), save: vi.fn((_b: unknown) => ({ ok: true as const, view: VIEW })) });
+  const url = () => `http://127.0.0.1:${port}/api/settings`;
+
+  test('GET /api/settings answers the view to the dashboard page', async () => {
+    const settings = stub();
+    await start(undefined, undefined, { settings });
+    const r = await fetch(url(), { headers: { 'x-0v5rvi5w': '1' } });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual(VIEW);
+  });
+
+  test('GET /api/settings without the header is refused', async () => {
+    const settings = stub();
+    await start(undefined, undefined, { settings });
+    expect((await fetch(url())).status).toBe(403);
+    expect(settings.view).not.toHaveBeenCalled();
+  });
+
+  test('POST /api/settings passes the parsed body to save and answers its result', async () => {
+    const settings = stub();
+    await start(undefined, undefined, { settings });
+    const body = { port: 4780, configDirs: ['~/a'], defaultWorkspace: '' };
+    const r = await fetch(url(), { method: 'POST', headers: ctl(), body: JSON.stringify(body) });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, view: VIEW });
+    expect(settings.save).toHaveBeenCalledWith(body);
+  });
+
+  test.each([
+    ['no origin', (h: Record<string, string>) => { delete h.origin; }],
+    ['another origin', (h: Record<string, string>) => { h.origin = 'http://evil.example'; }],
+    ['no x-0v5rvi5w', (h: Record<string, string>) => { delete h['x-0v5rvi5w']; }],
+    ['text/plain', (h: Record<string, string>) => { h['content-type'] = 'text/plain'; }],
+  ])('POST /api/settings is refused: %s', async (_name, change) => {
+    const settings = stub();
+    await start(undefined, undefined, { settings });
+    const headers = ctl();
+    change(headers);
+    const r = await fetch(url(), { method: 'POST', headers, body: '{}' });
+    expect(r.status).toBe(403);
+    expect(settings.save).not.toHaveBeenCalled();
+  });
+
+  test('POST /api/settings with a body that is not JSON calls save with undefined', async () => {
+    const settings = stub();
+    await start(undefined, undefined, { settings });
+    await fetch(url(), { method: 'POST', headers: ctl(), body: '{ nope' });
+    expect(settings.save).toHaveBeenCalledWith(undefined);
+  });
+
+  test('without the settings dep the routes are 404', async () => {
+    await start();
+    expect((await fetch(url(), { headers: { 'x-0v5rvi5w': '1' } })).status).toBe(404);
+    expect((await fetch(url(), { method: 'POST', headers: ctl(), body: '{}' })).status).toBe(404);
+  });
+
+  test('a hook event for a session the service does not list is dropped', async () => {
+    await start();
+    const r = await post({ session_id: 'from-a-removed-folder', hook_event_name: 'UserPromptSubmit', cwd: '/elsewhere' });
+    expect(r.status).toBe(204);
+    expect(store.views()).toHaveLength(1);
+    expect(store.views()[0].state).toBe('idle');
+  });
+});

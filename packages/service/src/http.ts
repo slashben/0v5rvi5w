@@ -20,6 +20,7 @@ import type { Workspaces } from './workspaces.js';
 import type { SessionView, Store } from './store.js';
 
 import type { Health } from './checks.js';
+import type { Settings } from './settings.js';
 
 export interface JumpResult { ok: boolean; reason?: string }
 export interface ServerDeps {
@@ -42,6 +43,8 @@ export interface ServerDeps {
   resume?: { list(): ResumeList; resume(body: unknown): Promise<JumpResult> };
   /** The service's own view of its dependencies, computed per request; `doctor` compares it with the shell's. */
   health?: () => Promise<Health>;
+  /** The config file's settings, read and saved for the Settings tab; without it the settings routes do not exist. */
+  settings?: Pick<Settings, 'view' | 'save'>;
   claudePath?: (pid: number) => string;
   onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
   ancestors?: (pid: number) => number[];
@@ -367,6 +370,21 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
     }
   }
   if (deps.health && method === 'GET' && rawPath === '/api/health') return sendJson(res, 200, await deps.health());
+  if (deps.settings && rawPath === '/api/settings') {
+    if (method === 'GET') {
+      // Folder paths: only the dashboard's own page may read them (see the workspace routes).
+      if (req.headers['x-0v5rvi5w'] !== '1') { res.writeHead(403).end(); return; }
+      return sendJson(res, 200, deps.settings.view());
+    }
+    if (method === 'POST') {
+      // Writes the config file: same-origin page requests only.
+      if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
+      const raw = await readBody(req);
+      let body: unknown;
+      if (raw !== 'too-large') { try { body = JSON.parse(raw.toString('utf8')); } catch { body = undefined; } }
+      return sendJson(res, 200, deps.settings.save(body));
+    }
+  }
   if (deps.resume && method === 'GET' && rawPath === '/api/resume/sessions') return sendJson(res, 200, deps.resume.list());
   if (deps.resume && method === 'POST' && rawPath === '/api/resume') {
     // Starts a process: same-origin page requests only.
