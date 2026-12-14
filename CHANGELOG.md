@@ -12,6 +12,21 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 
 - Voice input in the prompt box: click the microphone button, or hold Space for half a second, and speak. The text is recognised on your machine by the browser and is never sent by voice. Needs Chrome or Edge 139 or later.
 
+### Known limits
+
+- Voice input was tried in Chrome on Linux only. Firefox and Safari have no on-device speech recognition, so the microphone button is disabled there.
+- Dictated text has no punctuation, and filler words such as "uh" are kept.
+- Voice input follows the browser's language; there is no language setting.
+- On Linux only GNOME on Wayland is supported. Other desktops and X11 are not (#50).
+- On macOS, jump and new sessions work with Terminal.app and VS Code. Other terminal apps are only
+  brought to the front (#16).
+- The dashboard listens on loopback only; there is no remote access (#17).
+- Only Claude Code sessions are shown (#18).
+- It reads Claude Code's session registry and messaging socket, which are internal and may change
+  between Claude Code versions.
+- Open bugs: installer and `doctor` edge cases (#28), and two tests that failed once and passed
+  on a rerun (#27).
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
