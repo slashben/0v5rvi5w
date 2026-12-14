@@ -417,6 +417,24 @@ describe('PromptBox dictation', () => {
     await waitFor(() => expect(box().value).toBe('/compact '));
     expect(r.stopped).toBe(true);
   });
+  it('scrolls the box to follow the dictated text', async () => {
+    render(<PromptBox view={view} />);
+    Object.defineProperty(box(), 'scrollHeight', { value: 400, configurable: true });
+    Object.defineProperty(box(), 'clientHeight', { value: 40, configurable: true });
+    await on();
+    FakeRecognizer.last!.say('a long dictation that no longer fits in the box');
+    await waitFor(() => expect(box().scrollTop).toBe(380));
+  });
+  it('scrolls to the dictated text when it goes in the middle', async () => {
+    render(<PromptBox view={view} />);
+    type('x'.repeat(100)); box().setSelectionRange(0, 0);
+    Object.defineProperty(box(), 'scrollHeight', { value: 400, configurable: true });
+    Object.defineProperty(box(), 'clientHeight', { value: 40, configurable: true });
+    box().scrollTop = 300;
+    await on();
+    FakeRecognizer.last!.say('hi');
+    await waitFor(() => expect(box().scrollTop).toBe(0));
+  });
   it('the message box has the button too', () => {
     render(<PromptBox view={{ ...view, control: 'message' }} />);
     expect(mic()).toBeTruthy();

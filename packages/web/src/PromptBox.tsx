@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { CommandList } from '@0v5rvi5w/service/commands';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { fetchCommands, interrupt, sendPrompt } from './api';
@@ -110,6 +110,14 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
   // A request that arrives, or another session in the panel, ends dictation: the box is no longer this prompt's.
   useEffect(() => { if (gated) quitVoice(); }, [gated]);
   useEffect(() => () => quitVoice(), [view.key]);
+  // A read-only box does not scroll by itself, so it follows the dictated text as it grows. The place is
+  // estimated from the caret's share of the text; the browser keeps it inside the box's range.
+  useLayoutEffect(() => {
+    const el = area.current;
+    const s = spot.current;
+    if (!listening || !el || !s || !text) return;
+    el.scrollTop = Math.max(0, el.scrollHeight * (s.caret / text.length) - el.clientHeight / 2);
+  }, [text, listening]);
   // When listening ends the caret goes to the end of what was said, where typing continues.
   useEffect(() => {
     const s = spot.current;
