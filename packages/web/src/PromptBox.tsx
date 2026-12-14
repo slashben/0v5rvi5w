@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CommandList } from '@0v5rvi5w/service/commands';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { fetchCommands, interrupt, sendPrompt } from './api';
-import { splice } from './dictation';
+import { HOLD_MS, splice } from './dictation';
 import { commandOf, suggest, typingCommand } from './slash';
 import { useDictation } from './useDictation';
 import { useFailure } from './useFailure';
@@ -65,6 +65,39 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
     clear();
     voice.start();
   };
+  // Space held in the box: `timer` runs until the hold counts, `talking` is set once the hold started dictation.
+  const [arming, setArming] = useState(false);
+  const hold = useRef<{ timer?: ReturnType<typeof setTimeout>; talking: boolean }>({ talking: false });
+  // The hold's timer fires in a later render, so it reaches these through a ref.
+  const live = useRef({ dictate, edit });
+  live.current = { dictate, edit };
+  const endHold = () => {
+    const h = hold.current;
+    if (h.timer !== undefined) { clearTimeout(h.timer); h.timer = undefined; setArming(false); }
+    if (h.talking) { h.talking = false; voice.stop(); }
+  };
+  const beginHold = () => {
+    const h = hold.current;
+    setArming(true);
+    h.timer = setTimeout(() => {
+      h.timer = undefined;
+      setArming(false);
+      const el = area.current;
+      if (!el) return;
+      // The space this hold typed is taken back; it was a trigger, not text.
+      let base = el.value;
+      let caret = el.selectionStart;
+      if (caret > 0 && el.selectionEnd === caret && base[caret - 1] === ' ') {
+        base = base.slice(0, caret - 1) + base.slice(caret);
+        caret -= 1;
+        live.current.edit(base);
+      }
+      h.talking = true;
+      live.current.dictate({ base, caret });
+    }, HOLD_MS);
+  };
+  useEffect(() => () => clearTimeout(hold.current.timer), []);
+
   // A request that arrives, or another session in the panel, ends dictation: the box is no longer this prompt's.
   useEffect(() => { if (gated) voice.stop(); }, [gated]);
   useEffect(() => () => voice.stop(), [view.key]);
@@ -138,6 +171,15 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing) return;
+    const h = hold.current;
+    if (e.key === ' ') {
+      // Key repeat while Space is held would fill the box with spaces.
+      if (h.timer !== undefined || h.talking) { e.preventDefault(); return; }
+      // The first Space is typed as usual: most of them are just spaces.
+      if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && voice.state === 'ready' && !gated) beginHold();
+    } else if (h.timer !== undefined) {
+      endHold();
+    }
     if (picked) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -193,9 +235,11 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
           disabled={gated}
           onInput={e => edit((e.currentTarget as HTMLTextAreaElement).value)}
           onKeyDown={onKeyDown}
+          onKeyUp={e => { if (e.key === ' ') endHold(); }}
+          onBlur={endHold}
         />
         <button
-          class={`mic${listening ? ' listening' : ''}`}
+          class={`mic${listening ? ' listening' : arming ? ' arming' : ''}`}
           aria-label="Dictate" aria-pressed={listening}
           title={voice.state === 'unsupported' ? NO_VOICE : 'Dictate (or hold Space)'}
           disabled={gated || voice.state === 'unsupported'}

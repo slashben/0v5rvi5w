@@ -289,6 +289,11 @@ started after install, in any terminal; sending a prompt or an interrupt needs t
   wins. The dashboard only answers what you click; nothing is approved automatically, and if the
   service is stopped the prompt behaves as it does without the dashboard.
 - **Send a prompt**: type into the panel's prompt box (also slash commands such as `/status`).
+- **Dictate a prompt**: click the microphone button in the prompt box, or hold Space for half a
+  second, and speak; click again or release Space to stop. The browser recognises the speech on
+  your machine, and the text is only sent when you press Enter or Send. This needs Chrome or Edge
+  139 or later (the button is disabled in Firefox and Safari), and the first use may download the
+  browser's speech pack for your language.
 - **Interrupt**: sends Esc, like pressing it in the terminal.
 
 Prompts wait until the session is no longer waiting on a request, including while a command you

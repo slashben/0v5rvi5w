@@ -6,6 +6,10 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- Voice input in the prompt box: click the microphone button, or hold Space for half a second, and speak. The text is recognised on your machine by the browser and is never sent by voice. Needs Chrome or Edge 139 or later.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

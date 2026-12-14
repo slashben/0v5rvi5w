@@ -376,5 +376,71 @@ describe('PromptBox dictation', () => {
     render(<PromptBox view={{ ...view, control: 'message' }} />);
     expect(mic()).toBeTruthy();
   });
-  // HOLD-TESTS
+
+  describe('holding Space', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    const down = (init: KeyboardEventInit = {}) => fireEvent.keyDown(box(), { key: ' ', ...init });
+    const up = () => fireEvent.keyUp(box(), { key: ' ' });
+    /** What the browser does for an unprevented Space: jsdom does not type. */
+    const typeSpace = () => { type(box().value + ' '); box().setSelectionRange(box().value.length, box().value.length); };
+
+    it('for 500 ms removes the space and listens until release', async () => {
+      render(<PromptBox view={view} />);
+      type('fix'); expect(down()).toBe(true); typeSpace();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mic().className).toContain('arming');
+      expect(down({ repeat: true })).toBe(false);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(box().value).toBe('fix');
+      expect(FakeRecognizer.last!.started).toBe(true);
+      expect(mic().className).not.toContain('arming');
+      expect(down({ repeat: true })).toBe(false);
+      FakeRecognizer.last!.say('the test');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(box().value).toBe('fix the test');
+      up();
+      expect(FakeRecognizer.last!.stopped).toBe(true);
+    });
+    it('a tap leaves one space and does not listen', async () => {
+      render(<PromptBox view={view} />);
+      type('fix'); down(); typeSpace();
+      await vi.advanceTimersByTimeAsync(HOLD_MS - 1); up();
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(box().value).toBe('fix ');
+      expect(FakeRecognizer.last).toBeUndefined();
+      expect(mic().className).not.toContain('arming');
+    });
+    it('another key during the hold cancels it and is not swallowed', async () => {
+      render(<PromptBox view={view} />);
+      down(); typeSpace();
+      expect(fireEvent.keyDown(box(), { key: 'b' })).toBe(true);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(FakeRecognizer.last).toBeUndefined();
+    });
+    it.each([{ ctrlKey: true }, { altKey: true }, { metaKey: true }, { shiftKey: true }])('Space with %j is not a hold', async mod => {
+      render(<PromptBox view={view} />);
+      down(mod);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(FakeRecognizer.last).toBeUndefined();
+    });
+    it('blur stops a hold', async () => {
+      render(<PromptBox view={view} />);
+      down(); typeSpace();
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      fireEvent.blur(box());
+      expect(FakeRecognizer.last!.stopped).toBe(true);
+    });
+    it('Space does not stop listening started by the button', async () => {
+      render(<PromptBox view={view} />);
+      fireEvent.click(mic()); await vi.advanceTimersByTimeAsync(0);
+      down(); up();
+      expect(FakeRecognizer.last!.stopped).toBe(false);
+    });
+    it('repeats as usual where dictation is unsupported', () => {
+      vi.unstubAllGlobals();
+      render(<PromptBox view={view} />);
+      down();
+      expect(down({ repeat: true })).toBe(true);
+    });
+  });
 });
