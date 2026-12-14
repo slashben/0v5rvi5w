@@ -3,7 +3,7 @@
 0v5rvi5w ("Overview") is a local dashboard for Claude Code. It shows every running
 session in three columns (Waiting, Working, Idle), a transcript panel for the one you
 select, and a button that jumps to the terminal hosting it. From that panel you can also
-answer a session's permission requests and questions, send it a prompt, or interrupt it
+answer a session's permission requests and questions, send it a prompt (typed or dictated), or interrupt it
 (see [Control from the panel](#control-from-the-panel)). It listens on loopback only.
 It runs on Linux (GNOME on Wayland) and macOS.
 
