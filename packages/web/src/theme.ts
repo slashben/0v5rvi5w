@@ -1,4 +1,4 @@
-/** The themes of theme.css, in the order the theme button steps through them. "green" is the default. */
+/** The themes of theme.css, in the order the Settings tab lists them. "green" is the default. */
 export const THEMES = ['green', 'dark', 'light'] as const;
 export type Theme = typeof THEMES[number];
 /** Also read by the inline script in index.html, which applies the theme before the first paint. */
@@ -11,10 +11,6 @@ export function loadTheme(): Theme {
     const v = localStorage.getItem(THEME_KEY);
     return isTheme(v) ? v : 'green';
   } catch { return 'green'; }
-}
-
-export function nextTheme(t: Theme): Theme {
-  return THEMES[(THEMES.indexOf(t) + 1) % THEMES.length];
 }
 
 export function setTheme(t: Theme): void {

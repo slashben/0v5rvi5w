@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { THEME_KEY, loadTheme, nextTheme, setTheme } from './theme';
+import { THEME_KEY, loadTheme, setTheme } from './theme';
 
 // The test environment has no working localStorage (the page code treats that as "storage unavailable"), so the tests bring one.
 function memoryStorage() {
@@ -22,10 +22,6 @@ test('loadTheme gives green for a missing, unknown or inherited-name value', () 
 test('loadTheme gives green when storage throws', () => {
   vi.stubGlobal('localStorage', { getItem: () => { throw new Error('denied'); } });
   expect(loadTheme()).toBe('green');
-});
-
-test('nextTheme steps green, dark, light and back', () => {
-  expect([nextTheme('green'), nextTheme('dark'), nextTheme('light')]).toEqual(['dark', 'light', 'green']);
 });
 
 test('setTheme sets the attribute and stores the name', () => {

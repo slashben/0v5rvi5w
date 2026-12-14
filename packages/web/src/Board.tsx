@@ -1,6 +1,7 @@
 import type { FunctionComponent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { loadTheme, nextTheme, setTheme } from './theme';
+import { loadTheme, setTheme, type Theme } from './theme';
+import { Settings } from './Settings';
 import type { Column } from '@0v5rvi5w/core';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { subscribe } from './api';
@@ -38,16 +39,17 @@ export function Board() {
   const select = (key: string | undefined) => { setOpenKey(key); setWide(false); };
   const route = useRoute();
   const onSessions = route.tab === 'sessions';
+  const onWorkspaces = route.tab === 'workspaces';
   // The Workspaces code is fetched on the first visit and then stays mounted, as the board does.
   const [Ws, setWs] = useState<FunctionComponent<WorkspacesProps> | undefined>();
   const lastWs = useRef<Route>({ tab: 'workspaces' });
   if (route.tab === 'workspaces') lastWs.current = route;
   useEffect(() => {
-    if (onSessions || Ws) return;
+    if (!onWorkspaces || Ws) return;
     let live = true;
     void import('./Workspaces').then(m => { if (live) setWs(() => m.Workspaces); });
     return () => { live = false; };
-  }, [onSessions, Ws]);
+  }, [onWorkspaces, Ws]);
 
   useEffect(() => {
     // Escape collapses the panel, unless something else handled it or it would clear typed text.
@@ -69,13 +71,11 @@ export function Board() {
   const waiting = views.filter(v => v.column === 'waiting').length;
   useEffect(() => { document.title = waiting > 0 ? `(${waiting}) 0v5rvi5w` : '0v5rvi5w'; }, [waiting]);
 
-  const toggle = () => {
-    const next = !group;
+  const chooseGroup = (next: boolean) => {
     setGroup(next);
     try { localStorage.setItem(GROUP_KEY, next ? '1' : '0'); } catch { /* storage unavailable */ }
   };
-
-  const stepTheme = () => { const next = nextTheme(theme); setTheme(next); setThemeName(next); };
+  const chooseTheme = (next: Theme) => { setTheme(next); setThemeName(next); };
 
   const openView = views.find(v => v.key === openKey);
   const box = (v: SessionView) => <Box key={v.key} view={v} now={now} selected={v.key === openKey} onOpen={select} />;
@@ -88,22 +88,13 @@ export function Board() {
           <h1>0v5rvi5w</h1>
           <div class="tabs" role="tablist">
             <button role="tab" aria-selected={onSessions} onClick={() => navigate({ tab: 'sessions' })}>Sessions</button>
-            <button role="tab" aria-selected={!onSessions} onClick={() => navigate(lastWs.current)}>Workspaces</button>
+            <button role="tab" aria-selected={onWorkspaces} onClick={() => navigate(lastWs.current)}>Workspaces</button>
+            <button role="tab" aria-selected={route.tab === 'settings'} onClick={() => navigate({ tab: 'settings' })}>Settings</button>
           </div>
         </div>
         <div class="top-actions">
           <button class="newbtn" onClick={() => setResumeFrom({})}>Resume…</button>
           <button class="newbtn" onClick={() => setCreating(true)}>New session</button>
-          {onSessions && (
-            <label class="toggle">
-              group by workspace
-              <button role="switch" aria-checked={group} onClick={toggle}>{group ? 'on' : 'off'}</button>
-            </label>
-          )}
-          <label class="toggle">
-            theme
-            <button aria-label={`theme: ${theme}`} onClick={stepTheme}>{theme}</button>
-          </label>
         </div>
       </header>
       <div class="main" hidden={!onSessions}>
@@ -129,11 +120,13 @@ export function Board() {
       </div>
       {Ws && (
         <Ws
-          views={views} route={route} hidden={onSessions}
+          views={views} route={route} hidden={!onWorkspaces}
           onOpenSession={key => { select(key); navigate({ tab: 'sessions' }); }}
           onResume={cwd => setResumeFrom({ cwd })}
         />
       )}
+      {/* Mounted only while it shows, so it asks the service again each time it opens. */}
+      {route.tab === 'settings' && <Settings theme={theme} onTheme={chooseTheme} group={group} onGroup={chooseGroup} />}
       {creating && <NewSession onClose={() => setCreating(false)} />}
       {resumeFrom && <ResumeSession initialCwd={resumeFrom.cwd} onClose={() => setResumeFrom(undefined)} />}
     </div>
