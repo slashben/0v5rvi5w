@@ -81,11 +81,12 @@ const clip = (s: string, n: number): string => s.replace(CONTROL, '').slice(0, n
 /** Closed sessions from the transcripts in each config folder, read on demand and cached per file by size and mtime. */
 export class History {
   private cache = new Map<string, Cached>();
-  constructor(private configDirs: string[], private home: string, private deps: HistoryDeps) {}
+  /** `configDirs` is asked on each scan: the Settings tab can change the folders while the service runs. */
+  constructor(private configDirs: () => string[], private home: string, private deps: HistoryDeps) {}
 
   scan(): HistoryEntry[] {
     const next = new Map<string, Cached>();
-    for (const configDir of this.configDirs) {
+    for (const configDir of this.configDirs()) {
       const root = join(configDir, 'projects');
       let folders: string[];
       try { folders = this.deps.readdir(root); } catch { continue; }

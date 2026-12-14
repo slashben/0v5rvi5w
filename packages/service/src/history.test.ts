@@ -93,7 +93,7 @@ describe('History.scan', () => {
       [`${C}/projects/${encodeFolder('/w/a')}/${S1}/subagents/${S2}.jsonl`]: { text: transcript('/w/a'), mtimeMs: 5 },
     };
     const { deps } = fakeFs(files);
-    expect(new History([C], '/h', deps).scan()).toEqual([
+    expect(new History(() => [C], '/h', deps).scan()).toEqual([
       { sessionId: S1, configDir: C, cwd: '/w/a', name: 'n', lastPrompt: 'p', lastActive: 5 },
     ]);
   });
@@ -101,7 +101,7 @@ describe('History.scan', () => {
     const small = transcript('/w/a');
     const big = transcript('/w/b', [{ type: 'x', pad: 'y'.repeat(3 * CHUNK) }, { type: 'last-prompt', lastPrompt: 'end' }]);
     const { deps, reads } = fakeFs({ [tpath(C, '/w/a', S1)]: { text: small, mtimeMs: 1 }, [tpath(C, '/w/b', S2)]: { text: big, mtimeMs: 2 } });
-    const out = new History([C], '/h', deps).scan();
+    const out = new History(() => [C], '/h', deps).scan();
     expect(out.map(e => e.lastPrompt).sort()).toEqual(['end', 'hello']);
     expect(reads.filter(r => r.path === tpath(C, '/w/a', S1))).toHaveLength(1);
     const size = Buffer.byteLength(big);
@@ -118,7 +118,20 @@ describe('History.scan', () => {
       [tpath(P, '/w/d', S3)]: { text: transcript('/w/d'), mtimeMs: 1 },
     };
     const { deps } = fakeFs(files, [], [tpath(C, '/w/c', S3), `${P}/projects`]);
-    expect(new History([C, P, '/nowhere'], '/h', deps).scan()).toEqual([]);
+    expect(new History(() => [C, P, '/nowhere'], '/h', deps).scan()).toEqual([]);
+  });
+  test('scans the folders that are configured at the time of the scan', () => {
+    const files: Record<string, FakeFile> = {
+      [tpath(C, '/w/a', S1)]: { text: transcript('/w/a'), mtimeMs: 1 },
+      [tpath(P, '/w/b', S2)]: { text: transcript('/w/b'), mtimeMs: 1 },
+    };
+    let dirs = [C];
+    const h = new History(() => dirs, '/h', fakeFs(files).deps);
+    expect(h.scan().map(e => e.sessionId)).toEqual([S1]);
+    dirs = [C, P];
+    expect(h.scan().map(e => e.sessionId).sort()).toEqual([S1, S2].sort());
+    dirs = [P];
+    expect(h.scan().map(e => e.sessionId)).toEqual([S2]);
   });
   test('review focus 5: unchanged files are not read again; changed are; deleted disappear', () => {
     const files: Record<string, FakeFile> = {
@@ -126,7 +139,7 @@ describe('History.scan', () => {
       [tpath(C, '/w/b', S2)]: { text: transcript('/w/b'), mtimeMs: 1 },
     };
     const { deps, reads } = fakeFs(files);
-    const h = new History([C], '/h', deps);
+    const h = new History(() => [C], '/h', deps);
     h.scan();
     const n = reads.length;
     expect(h.scan()).toHaveLength(2);
@@ -147,7 +160,7 @@ describe('History.list and find', () => {
       [tpath(C, '/w/b', S3)]: { text: transcript('/w/b'), mtimeMs: 20 },
       [tpath(C, '/gone', '44444444-4444-4444-8444-444444444444')]: { text: transcript('/gone'), mtimeMs: 40 },
     };
-    return new History([C, P], '/h', fakeFs(files).deps);
+    return new History(() => [C, P], '/h', fakeFs(files).deps);
   };
   test('groups by workspace, newest first, without running sessions or missing folders', () => {
     const l = setup().list(new Set([S3]));
