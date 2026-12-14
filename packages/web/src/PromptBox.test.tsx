@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import type { SessionView } from '@0v5rvi5w/service/store';
 
@@ -10,6 +10,8 @@ vi.mock('./api', () => ({
 }));
 import * as api from './api';
 import { PromptBox } from './PromptBox';
+import { HOLD_MS } from './dictation';
+import { FakeRecognizer } from './dictation.fake';
 
 const view: SessionView = {
   key: 'k', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'idle', column: 'idle',
@@ -292,5 +294,235 @@ describe('PromptBox on the message route', () => {
     render(<PromptBox view={{ ...msg, controlHint: 'use-wrapper' }} />);
     expect(screen.getByText('For a full prompt box, start the session with "0v5rvi5w claude" or in a VS Code terminal.')).toBeTruthy();
     expect(screen.queryByText(/install tmux/)).toBeNull();
+  });
+});
+
+describe('PromptBox dictation', () => {
+  beforeEach(() => { FakeRecognizer.reset(); vi.stubGlobal('SpeechRecognition', FakeRecognizer); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  const mic = () => screen.getByRole('button', { name: 'Dictate' }) as HTMLButtonElement;
+  const on = async () => { fireEvent.click(mic()); await waitFor(() => expect(FakeRecognizer.last?.started).toBe(true)); };
+
+  it('the button toggles listening and shows it', async () => {
+    render(<PromptBox view={view} />);
+    expect(mic().getAttribute('aria-pressed')).toBe('false');
+    await on();
+    expect(mic().getAttribute('aria-pressed')).toBe('true');
+    expect(box().readOnly).toBe(true);
+    fireEvent.click(mic());
+    await waitFor(() => expect(mic().getAttribute('aria-pressed')).toBe('false'));
+    expect(FakeRecognizer.last!.stopped).toBe(true);
+    expect(box().readOnly).toBe(false);
+  });
+  it('puts partial text at the cursor and replaces it as it is revised', async () => {
+    render(<PromptBox view={view} />);
+    type('fix now'); box().setSelectionRange(3, 3);
+    await on();
+    FakeRecognizer.last!.say('the tess');
+    await waitFor(() => expect(box().value).toBe('fix the tess now'));
+    FakeRecognizer.last!.say('the test');
+    await waitFor(() => expect(box().value).toBe('fix the test now'));
+    fireEvent.click(mic());
+    await waitFor(() => expect(box().readOnly).toBe(false));
+    expect(box().value).toBe('fix the test now');
+    expect(box().selectionStart).toBe('fix the test'.length);
+  });
+  it('never sends', async () => {
+    render(<PromptBox view={view} />);
+    await on(); FakeRecognizer.last!.say('deploy it'); FakeRecognizer.last!.end();
+    await waitFor(() => expect(box().value).toBe('deploy it'));
+    expect(api.sendPrompt).not.toHaveBeenCalled();
+  });
+  it('dictated slash text opens the command menu', async () => {
+    vi.mocked(api.fetchCommands).mockResolvedValueOnce({ available: true, commands: [{ name: 'compact', description: 'd', argumentHint: '', builtin: true }] });
+    render(<PromptBox view={view} />);
+    await on(); FakeRecognizer.last!.say('/comp');
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeTruthy());
+  });
+  it('is disabled with a reason where on-device recognition is missing', () => {
+    vi.unstubAllGlobals();
+    render(<PromptBox view={view} />);
+    expect(mic().disabled).toBe(true);
+    expect(mic().title).toBe('Voice input needs Chrome or Edge 139 or later');
+  });
+  it('shows the pack download', async () => {
+    FakeRecognizer.availability = 'downloadable';
+    FakeRecognizer.install = () => new Promise(() => {});
+    render(<PromptBox view={view} />);
+    fireEvent.click(mic());
+    await waitFor(() => expect(screen.getByText('Downloading the speech pack…')).toBeTruthy());
+  });
+  it('shows why it failed', async () => {
+    render(<PromptBox view={view} />);
+    await on(); FakeRecognizer.last!.fail('not-allowed'); FakeRecognizer.last!.end();
+    await waitFor(() => expect(screen.getByText(/Microphone access was denied/)).toBeTruthy());
+  });
+  it('is disabled while a request waits, and stops if one arrives', async () => {
+    const { rerender } = render(<PromptBox view={view} />);
+    await on();
+    rerender(<PromptBox view={{ ...view, state: 'blocked' }} />);
+    await waitFor(() => expect(FakeRecognizer.last!.stopped).toBe(true));
+    expect(mic().disabled).toBe(true);
+  });
+  it('stops on a session switch and ignores a late result', async () => {
+    const { rerender } = render(<PromptBox view={view} />);
+    await on(); const r = FakeRecognizer.last!;
+    rerender(<PromptBox view={{ ...view, key: 'other' }} />);
+    await waitFor(() => expect(r.stopped).toBe(true));
+    r.say('late words');
+    expect(box().value).toBe('');
+  });
+  it('keeps the words the browser delivers after stop', async () => {
+    FakeRecognizer.lazyEnd = true;
+    render(<PromptBox view={view} />);
+    await on(); const r = FakeRecognizer.last!;
+    r.say('fix the');
+    fireEvent.click(mic());
+    r.say('fix the test'); r.end();
+    await waitFor(() => expect(mic().getAttribute('aria-pressed')).toBe('false'));
+    expect(box().value).toBe('fix the test');
+  });
+  it('gives up on a recogniser that never ends after stop', async () => {
+    FakeRecognizer.lazyEnd = true;
+    render(<PromptBox view={view} />);
+    await on();
+    vi.useFakeTimers();
+    fireEvent.click(mic());
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mic().getAttribute('aria-pressed')).toBe('false');
+    expect(box().readOnly).toBe(false);
+  });
+  it('sending stops listening, and later words do not come back', async () => {
+    FakeRecognizer.lazyEnd = true;
+    render(<PromptBox view={view} />);
+    await on(); const r = FakeRecognizer.last!;
+    r.say('run the tests');
+    await waitFor(() => expect(box().value).toBe('run the tests'));
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() => expect(api.sendPrompt).toHaveBeenCalledWith('k', 'run the tests'));
+    expect(r.stopped).toBe(true);
+    r.say('run the tests again');
+    await waitFor(() => expect(box().value).toBe(''));
+    expect(mic().getAttribute('aria-pressed')).toBe('false');
+  });
+  it('a completed command is not overwritten by later words', async () => {
+    FakeRecognizer.lazyEnd = true;
+    vi.mocked(api.fetchCommands).mockResolvedValueOnce({ available: true, commands: [{ name: 'compact', description: 'd', argumentHint: '', builtin: true }] });
+    render(<PromptBox view={view} />);
+    await on(); const r = FakeRecognizer.last!;
+    r.say('/comp');
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeTruthy());
+    fireEvent.keyDown(box(), { key: 'Tab' });
+    r.say('/comp act');
+    await waitFor(() => expect(box().value).toBe('/compact '));
+    expect(r.stopped).toBe(true);
+  });
+  it('scrolls the box to follow the dictated text', async () => {
+    render(<PromptBox view={view} />);
+    Object.defineProperty(box(), 'scrollHeight', { value: 400, configurable: true });
+    Object.defineProperty(box(), 'clientHeight', { value: 40, configurable: true });
+    await on();
+    FakeRecognizer.last!.say('a long dictation that no longer fits in the box');
+    await waitFor(() => expect(box().scrollTop).toBe(380));
+  });
+  it('scrolls to the dictated text when it goes in the middle', async () => {
+    render(<PromptBox view={view} />);
+    type('x'.repeat(100)); box().setSelectionRange(0, 0);
+    Object.defineProperty(box(), 'scrollHeight', { value: 400, configurable: true });
+    Object.defineProperty(box(), 'clientHeight', { value: 40, configurable: true });
+    box().scrollTop = 300;
+    await on();
+    FakeRecognizer.last!.say('hi');
+    await waitFor(() => expect(box().scrollTop).toBe(0));
+  });
+  it('the message box has the button too', () => {
+    render(<PromptBox view={{ ...view, control: 'message' }} />);
+    expect(mic()).toBeTruthy();
+  });
+
+  describe('holding Space', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    const down = (init: KeyboardEventInit = {}) => fireEvent.keyDown(box(), { key: ' ', ...init });
+    const up = () => fireEvent.keyUp(box(), { key: ' ' });
+    /** What the browser does for an unprevented Space: jsdom does not type. */
+    const typeSpace = () => { type(box().value + ' '); box().setSelectionRange(box().value.length, box().value.length); };
+
+    it('for 500 ms removes the space and listens until release', async () => {
+      render(<PromptBox view={view} />);
+      type('fix'); expect(down()).toBe(true); typeSpace();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mic().className).toContain('arming');
+      expect(down({ repeat: true })).toBe(false);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(box().value).toBe('fix');
+      expect(FakeRecognizer.last!.started).toBe(true);
+      expect(mic().className).not.toContain('arming');
+      expect(down({ repeat: true })).toBe(false);
+      FakeRecognizer.last!.say('the test');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(box().value).toBe('fix the test');
+      up();
+      expect(FakeRecognizer.last!.stopped).toBe(true);
+    });
+    it('a tap leaves one space and does not listen', async () => {
+      render(<PromptBox view={view} />);
+      type('fix'); down(); typeSpace();
+      await vi.advanceTimersByTimeAsync(HOLD_MS - 1); up();
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(box().value).toBe('fix ');
+      expect(FakeRecognizer.last).toBeUndefined();
+      expect(mic().className).not.toContain('arming');
+    });
+    it('another key during the hold cancels it and is not swallowed', async () => {
+      render(<PromptBox view={view} />);
+      down(); typeSpace();
+      expect(fireEvent.keyDown(box(), { key: 'b' })).toBe(true);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(FakeRecognizer.last).toBeUndefined();
+    });
+    it.each([{ ctrlKey: true }, { altKey: true }, { metaKey: true }, { shiftKey: true }])('Space with %j is not a hold', async mod => {
+      render(<PromptBox view={view} />);
+      down(mod);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(FakeRecognizer.last).toBeUndefined();
+    });
+    it('blur stops a hold', async () => {
+      render(<PromptBox view={view} />);
+      down(); typeSpace();
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      fireEvent.blur(box());
+      expect(FakeRecognizer.last!.stopped).toBe(true);
+    });
+    it('Space does not stop listening started by the button', async () => {
+      render(<PromptBox view={view} />);
+      fireEvent.click(mic()); await vi.advanceTimersByTimeAsync(0);
+      down(); up();
+      expect(FakeRecognizer.last!.stopped).toBe(false);
+    });
+    it('a request arriving mid-hold does not swallow the next Space', async () => {
+      const { rerender } = render(<PromptBox view={view} />);
+      down(); typeSpace();
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      rerender(<PromptBox view={{ ...view, state: 'blocked' }} />);
+      await vi.advanceTimersByTimeAsync(0);
+      rerender(<PromptBox view={view} />);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(down()).toBe(true);
+    });
+    it('a mic click during the hold wins: the space stays and release does not stop it', async () => {
+      render(<PromptBox view={view} />);
+      type('fix'); down(); typeSpace();
+      fireEvent.click(mic());
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(box().value).toBe('fix ');
+      up();
+      expect(FakeRecognizer.last!.stopped).toBe(false);
+    });
+    it('repeats as usual where dictation is unsupported', () => {
+      vi.unstubAllGlobals();
+      render(<PromptBox view={view} />);
+      down();
+      expect(down({ repeat: true })).toBe(true);
+    });
   });
 });

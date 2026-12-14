@@ -3,7 +3,7 @@
 0v5rvi5w ("Overview") is a local dashboard for Claude Code. It shows every running
 session in three columns (Waiting, Working, Idle), a transcript panel for the one you
 select, and a button that jumps to the terminal hosting it. From that panel you can also
-answer a session's permission requests and questions, send it a prompt, or interrupt it
+answer a session's permission requests and questions, send it a prompt (typed or dictated), or interrupt it
 (see [Control from the panel](#control-from-the-panel)). It listens on loopback only.
 It runs on Linux (GNOME on Wayland) and macOS.
 
@@ -57,7 +57,7 @@ Optional:
 ## Install
 
 ```
-npm install -g https://github.com/slashben/0v5rvi5w/releases/download/v0.2.0/0v5rvi5w-0.2.0.tgz
+npm install -g https://github.com/slashben/0v5rvi5w/releases/download/v0.3.0/0v5rvi5w-0.3.0.tgz
 0v5rvi5w install --dry-run   # preview
 0v5rvi5w install
 ```
@@ -66,7 +66,7 @@ If `npm install -g` fails with a permission error, the global npm folder belongs
 install into your home folder:
 
 ```
-npm install -g --prefix ~/.local https://github.com/slashben/0v5rvi5w/releases/download/v0.2.0/0v5rvi5w-0.2.0.tgz
+npm install -g --prefix ~/.local https://github.com/slashben/0v5rvi5w/releases/download/v0.3.0/0v5rvi5w-0.3.0.tgz
 ```
 
 and make sure `~/.local/bin` is on your PATH, or run the first line with `sudo`. In both cases run
@@ -289,6 +289,11 @@ started after install, in any terminal; sending a prompt or an interrupt needs t
   wins. The dashboard only answers what you click; nothing is approved automatically, and if the
   service is stopped the prompt behaves as it does without the dashboard.
 - **Send a prompt**: type into the panel's prompt box (also slash commands such as `/status`).
+- **Dictate a prompt**: click the microphone button in the prompt box, or hold Space for half a
+  second, and speak; click again or release Space to stop. The browser recognises the speech on
+  your machine, and the text is only sent when you press Enter or Send. This needs Chrome or Edge
+  139 or later (the button is disabled in Firefox and Safari), and the first use may download the
+  browser's speech pack for your language.
 - **Interrupt**: sends Esc, like pressing it in the terminal.
 
 Prompts wait until the session is no longer waiting on a request, including while a command you
