@@ -2,13 +2,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CommandList } from '@0v5rvi5w/service/commands';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { fetchCommands, interrupt, sendPrompt } from './api';
-import { HOLD_MS, splice } from './dictation';
+import { HOLD_MS, NO_VOICE, splice } from './dictation';
 import { commandOf, suggest, typingCommand } from './slash';
 import { useDictation } from './useDictation';
 import { useFailure } from './useFailure';
 
 const NO_COMMANDS: CommandList = { commands: [], available: false };
-const NO_VOICE = 'Voice input needs Chrome or Edge 139 or later';
 
 /** Where dictated text goes: the text and selection as they were when listening started. */
 interface Spot { base: string; start: number; end: number; caret: number }
@@ -69,8 +68,8 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
   const [arming, setArming] = useState(false);
   const hold = useRef<{ timer?: ReturnType<typeof setTimeout>; talking: boolean }>({ talking: false });
   // The hold's timer fires in a later render, so it reaches these through a ref.
-  const live = useRef({ dictate, edit });
-  live.current = { dictate, edit };
+  const live = useRef({ dictate, edit, ready: false });
+  live.current = { dictate, edit, ready: voice.state === 'ready' && !gated };
   const endHold = () => {
     const h = hold.current;
     if (h.timer !== undefined) { clearTimeout(h.timer); h.timer = undefined; setArming(false); }
@@ -83,7 +82,8 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
       h.timer = undefined;
       setArming(false);
       const el = area.current;
-      if (!el) return;
+      // Dictation that started another way during the hold (the button) keeps the space and is not this hold's.
+      if (!el || !live.current.ready) return;
       // The space this hold typed is taken back; it was a trigger, not text.
       let base = el.value;
       let caret = el.selectionStart;
@@ -97,10 +97,19 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
     }, HOLD_MS);
   };
   useEffect(() => () => clearTimeout(hold.current.timer), []);
+  /** Ends dictation at once, dropping words not yet delivered: the text is about to change another way. */
+  const quitVoice = () => {
+    const h = hold.current;
+    if (h.timer !== undefined) { clearTimeout(h.timer); h.timer = undefined; setArming(false); }
+    // A box that turns disabled gets no keyup, so the hold is forgotten here.
+    h.talking = false;
+    spot.current = undefined;
+    voice.cancel();
+  };
 
   // A request that arrives, or another session in the panel, ends dictation: the box is no longer this prompt's.
-  useEffect(() => { if (gated) voice.stop(); }, [gated]);
-  useEffect(() => () => voice.stop(), [view.key]);
+  useEffect(() => { if (gated) quitVoice(); }, [gated]);
+  useEffect(() => () => quitVoice(), [view.key]);
   // When listening ends the caret goes to the end of what was said, where typing continues.
   useEffect(() => {
     const s = spot.current;
@@ -143,10 +152,12 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
   const exact = typed !== undefined && known.commands.some(c => c.name === typed);
   const picked = options[Math.min(pick, options.length - 1)];
 
-  const accept = (name: string) => edit(`/${name} `);
+  const accept = (name: string) => { quitVoice(); edit(`/${name} `); };
 
   const submit = async () => {
     if (gated || busy || !text.trim()) return;
+    // Words that arrive after the send would put the sent text back in the box.
+    quitVoice();
     // The terminal runs its top suggestion for a name it does not know, which may be a different command.
     const name = commandOf(text);
     if (!message && name !== undefined && known.available && !known.commands.some(c => c.name === name) && unknown !== text) {

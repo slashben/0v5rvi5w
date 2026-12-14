@@ -1,6 +1,8 @@
 /** How long Space is held before it starts dictation. */
 export const HOLD_MS = 500;
 
+export const NO_VOICE = 'Voice input needs Chrome or Edge 139 or later';
+
 export type Availability = 'available' | 'downloadable' | 'downloading' | 'unavailable';
 
 /** The part of the browser's SpeechRecognition that dictation uses. */
@@ -67,6 +69,8 @@ export function listen(Rec: RecognizerClass, lang: string, h: Handlers): { stop(
     if (a !== 'available') return end(failureText('language-not-supported', lang));
     let error: string | undefined;
     r = new Rec();
+    // Without the flag the browser may send the audio away, so a recogniser that lacks it is never started.
+    if (!('processLocally' in r)) { r = undefined; return end(NO_VOICE); }
     r.lang = lang; r.continuous = true; r.interimResults = true; r.processLocally = true;
     r.onresult = e => {
       if (!ended) h.onText(Array.from(e.results, x => x[0].transcript).join('').replace(/\s+/g, ' ').trim());

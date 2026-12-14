@@ -372,6 +372,51 @@ describe('PromptBox dictation', () => {
     r.say('late words');
     expect(box().value).toBe('');
   });
+  it('keeps the words the browser delivers after stop', async () => {
+    FakeRecognizer.lazyEnd = true;
+    render(<PromptBox view={view} />);
+    await on(); const r = FakeRecognizer.last!;
+    r.say('fix the');
+    fireEvent.click(mic());
+    r.say('fix the test'); r.end();
+    await waitFor(() => expect(mic().getAttribute('aria-pressed')).toBe('false'));
+    expect(box().value).toBe('fix the test');
+  });
+  it('gives up on a recogniser that never ends after stop', async () => {
+    FakeRecognizer.lazyEnd = true;
+    render(<PromptBox view={view} />);
+    await on();
+    vi.useFakeTimers();
+    fireEvent.click(mic());
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mic().getAttribute('aria-pressed')).toBe('false');
+    expect(box().readOnly).toBe(false);
+  });
+  it('sending stops listening, and later words do not come back', async () => {
+    FakeRecognizer.lazyEnd = true;
+    render(<PromptBox view={view} />);
+    await on(); const r = FakeRecognizer.last!;
+    r.say('run the tests');
+    await waitFor(() => expect(box().value).toBe('run the tests'));
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() => expect(api.sendPrompt).toHaveBeenCalledWith('k', 'run the tests'));
+    expect(r.stopped).toBe(true);
+    r.say('run the tests again');
+    await waitFor(() => expect(box().value).toBe(''));
+    expect(mic().getAttribute('aria-pressed')).toBe('false');
+  });
+  it('a completed command is not overwritten by later words', async () => {
+    FakeRecognizer.lazyEnd = true;
+    vi.mocked(api.fetchCommands).mockResolvedValueOnce({ available: true, commands: [{ name: 'compact', description: 'd', argumentHint: '', builtin: true }] });
+    render(<PromptBox view={view} />);
+    await on(); const r = FakeRecognizer.last!;
+    r.say('/comp');
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeTruthy());
+    fireEvent.keyDown(box(), { key: 'Tab' });
+    r.say('/comp act');
+    await waitFor(() => expect(box().value).toBe('/compact '));
+    expect(r.stopped).toBe(true);
+  });
   it('the message box has the button too', () => {
     render(<PromptBox view={{ ...view, control: 'message' }} />);
     expect(mic()).toBeTruthy();
@@ -434,6 +479,25 @@ describe('PromptBox dictation', () => {
       render(<PromptBox view={view} />);
       fireEvent.click(mic()); await vi.advanceTimersByTimeAsync(0);
       down(); up();
+      expect(FakeRecognizer.last!.stopped).toBe(false);
+    });
+    it('a request arriving mid-hold does not swallow the next Space', async () => {
+      const { rerender } = render(<PromptBox view={view} />);
+      down(); typeSpace();
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      rerender(<PromptBox view={{ ...view, state: 'blocked' }} />);
+      await vi.advanceTimersByTimeAsync(0);
+      rerender(<PromptBox view={view} />);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(down()).toBe(true);
+    });
+    it('a mic click during the hold wins: the space stays and release does not stop it', async () => {
+      render(<PromptBox view={view} />);
+      type('fix'); down(); typeSpace();
+      fireEvent.click(mic());
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(box().value).toBe('fix ');
+      up();
       expect(FakeRecognizer.last!.stopped).toBe(false);
     });
     it('repeats as usual where dictation is unsupported', () => {

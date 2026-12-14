@@ -82,3 +82,10 @@ it('failureText', () => {
   expect(failureText('service-not-allowed', 'en-US')).toBe(failureText('not-allowed', 'en-US'));
   expect(failureText('network', 'en-US')).toBe('Voice input failed: network');
 });
+it('does not start a recogniser that has no on-device flag', async () => {
+  class NoFlag extends FakeRecognizer { constructor() { super(); delete (this as any).processLocally; } }
+  const ends: (string | undefined)[] = [];
+  listen(NoFlag, 'en-US', { onPhase: () => {}, onText: () => {}, onEnd: f => ends.push(f) }); await settle();
+  expect(FakeRecognizer.last!.started).toBe(false);
+  expect(ends).toEqual(['Voice input needs Chrome or Edge 139 or later']);
+});
