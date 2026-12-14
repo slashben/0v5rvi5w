@@ -6,6 +6,8 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### Added
 
 - Voice input in the prompt box: click the microphone button, or hold Space for half a second, and speak. The text is recognised on your machine by the browser and is never sent by voice. Needs Chrome or Edge 139 or later.
@@ -103,5 +105,6 @@ The first release: a local dashboard for Claude Code sessions, on Linux (GNOME o
 - Open bugs: installer and `doctor` edge cases (#28), and two tests that failed once and passed
   on a rerun (#27).
 
+[0.3.0]: https://github.com/slashben/0v5rvi5w/releases/tag/v0.3.0
 [0.2.0]: https://github.com/slashben/0v5rvi5w/releases/tag/v0.2.0
 [0.1.0]: https://github.com/slashben/0v5rvi5w/releases/tag/v0.1.0
