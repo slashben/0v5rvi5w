@@ -254,10 +254,10 @@ A small "limited" mark (a dotted circle) means the session has sent no hook even
 it started before install), so its state comes from the registry alone and a permission prompt may
 be missed. Restart the session for full tracking.
 
-"group by workspace" (top right, remembered in the browser) wraps boxes in a frame per folder,
+"Group by workspace" (on the Settings tab, remembered in the browser) wraps boxes in a frame per folder,
 per column. Each workspace folder always has its own stripe color. The tab title shows the Waiting count.
 
-The "theme" button (top right, remembered in the browser) steps through three themes: green (the
+"Theme" (on the Settings tab, remembered in the browser) chooses one of three themes: green (the
 default), dark and light. In the transcript, your own messages have a left border and a tinted background.
 
 "New session" (top right) starts a session without leaving the board: choose the Claude config folder,
@@ -353,8 +353,21 @@ Optional file `~/.config/0v5rvi5w/config.json` (honors `XDG_CONFIG_HOME`):
 - `defaultWorkspace`: the folder the "New session" form starts with. The first entry of `configDirs` is
   the form's default config folder. No default.
 
-Invalid values fall back to the defaults. Run `0v5rvi5w install` again after changing the port (the hook script
-embeds it), and set the VS Code setting `0v5rvi5w.port` to match.
+Invalid values fall back to the defaults.
+
+The Settings tab of the dashboard edits these three entries and saves them to the file. Other entries in the
+file are kept. A save is refused when a folder does not exist, when the port is not a whole number from 1 to
+65535, or when the file is not a JSON object.
+
+- A changed default workspace applies at once.
+- An added config folder is read at once, but its sessions show as "limited" until you run `0v5rvi5w install`,
+  which adds the hooks to that folder.
+- A removed config folder is no longer read. Its hooks stay in that folder's `settings.json`.
+- A changed port is saved only. Run `0v5rvi5w install` to apply it (the hook script embeds the port, and
+  install restarts the service), and set the VS Code setting `0v5rvi5w.port` to match.
+
+The tab shows a note next to each entry that still needs `0v5rvi5w install`. If you edit the file by hand, restart
+the service to apply the change.
 
 ## Where state lives
 

@@ -6,6 +6,14 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- A Settings tab, next to Sessions and Workspaces. It edits the three entries of `config.json` (default workspace, config folders, port). A changed default workspace or folder list applies at once; the tab says where `0v5rvi5w install` is still needed.
+
+### Changed
+
+- The theme choice and "group by workspace" moved from the top bar to the Settings tab. Stored choices are kept.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
