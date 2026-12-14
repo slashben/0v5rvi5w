@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -146,10 +146,68 @@ describe('Settings.save', () => {
   });
 });
 
+describe('review fixes', () => {
+  it('a folder that was already saved may be missing: only new folders must exist', () => {
+    dir('.claude'); dir('w');
+    // no file: the defaults list ~/.claude-personal, which does not exist here
+    const r = make().save({ port: 4777, configDirs: ['~/.claude', '~/.claude-personal'], defaultWorkspace: '~/w' });
+    expect(r.ok).toBe(true);
+    expect(read()).toEqual({ port: 4777, configDirs: ['~/.claude', '~/.claude-personal'], defaultWorkspace: '~/w' });
+  });
+
+  it('a default workspace that was already saved may be missing', () => {
+    dir('c1');
+    write(JSON.stringify({ configDirs: ['~/c1'], defaultWorkspace: '~/gone' }));
+    expect(make().save({ port: 4780, configDirs: ['~/c1'], defaultWorkspace: '~/gone' }).ok).toBe(true);
+  });
+
+  it('writes through a symlinked config file and keeps the link', () => {
+    dir('c1'); dir('dotfiles');
+    const target = join(home, 'dotfiles/config.json');
+    writeFileSync(target, '{"keep":1}');
+    mkdirSync(join(home, '.config/0v5rvi5w'), { recursive: true });
+    symlinkSync(target, file);
+    expect(make().save({ port: 4780, configDirs: ['~/c1'], defaultWorkspace: '' }).ok).toBe(true);
+    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(target, 'utf8'))).toEqual({ keep: 1, port: 4780, configDirs: ['~/c1'] });
+  });
+
+  it('keeps the mode of the config file', () => {
+    dir('c1');
+    write('{}');
+    chmodSync(file, 0o600);
+    make().save({ port: 4780, configDirs: ['~/c1'], defaultWorkspace: '' });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it('one folder reached through a symlink or a /./ path is listed twice', () => {
+    const abs = dir('x');
+    symlinkSync(abs, join(home, 'link'));
+    for (const second of ['~/link', `${home}/./x`]) {
+      expect(make().save({ port: 4777, configDirs: ['~/x', second], defaultWorkspace: '' }))
+        .toEqual({ ok: false, field: 'configDirs', dir: second, reason: 'listed twice' });
+    }
+  });
+
+  it('says so when the file was edited by hand and the service does not use it yet', () => {
+    dir('two'); dir('w');
+    write(JSON.stringify({ configDirs: ['~/.claude', '~/two'], defaultWorkspace: '~/w' }));
+    const notes = make().view().notes;
+    expect(notes).toContainEqual({ field: 'configDirs', text: 'changed in the file: restart the service to apply' });
+    expect(notes).toContainEqual({ field: 'defaultWorkspace', text: 'changed in the file: restart the service to apply' });
+  });
+
+  it('has no such note after a save', () => {
+    dir('two');
+    const r = make().save({ port: 4777, configDirs: ['~/two'], defaultWorkspace: '' });
+    expect(r.ok && r.view.notes).toEqual([]);
+  });
+});
+
 describe('Settings notes', () => {
   it('a folder whose hooks check fails gets the folder note', () => {
     const c1 = dir('c1');
-    write(JSON.stringify({ configDirs: [c1, '/elsewhere'] }));
+    write(JSON.stringify({ configDirs: [c1, '/elsewhere'] })); running = loadConfig({}, home);
     const hooks = (c: Config): Check[] => [
       { id: `hooks:${c.configDirs[0]}`, status: 'fail', text: 'hooks are missing or out of date in ~/c1', fix: '0v5rvi5w install' },
       ok(`hooks:${c.configDirs[1]}`),
@@ -159,14 +217,14 @@ describe('Settings notes', () => {
 
   it('a folder whose settings cannot be read gets the check text', () => {
     const c1 = dir('c1');
-    write(JSON.stringify({ configDirs: [c1] }));
+    write(JSON.stringify({ configDirs: [c1] })); running = loadConfig({}, home);
     const hooks = (): Check[] => [{ id: `hooks:${c1}`, status: 'fail', text: 'settings.json is not valid JSON (x)', fix: 'repair it, then run 0v5rvi5w install' }];
     expect(make({ hooks }).view().notes).toEqual([{ field: 'configDirs', dir: '~/c1', text: 'settings.json is not valid JSON (x)' }]);
   });
 
   it('the hooks check is asked about the saved configuration', () => {
     const c1 = dir('c1');
-    write(JSON.stringify({ configDirs: [c1] }));
+    write(JSON.stringify({ configDirs: [c1] })); running = loadConfig({}, home);
     const hooks = vi.fn((): Check[] => []);
     make({ hooks }).view();
     expect((hooks.mock.calls[0] as unknown as [Config])[0].configDirs).toEqual([c1]);

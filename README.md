@@ -356,8 +356,9 @@ Optional file `~/.config/0v5rvi5w/config.json` (honors `XDG_CONFIG_HOME`):
 Invalid values fall back to the defaults.
 
 The Settings tab of the dashboard edits these three entries and saves them to the file. Other entries in the
-file are kept. A save is refused when a folder does not exist, when the port is not a whole number from 1 to
-65535, or when the file is not a JSON object.
+file are kept. A save is refused when a folder you add does not exist, when a folder is listed twice, when the port is not a
+whole number from 1 to 65535, or when the file is not a JSON object. A `config.json` that is a symbolic link is
+written where it points.
 
 - A changed default workspace applies at once.
 - An added config folder is read at once, but its sessions show as "limited" until you run `0v5rvi5w install`,
@@ -367,7 +368,7 @@ file are kept. A save is refused when a folder does not exist, when the port is 
   install restarts the service), and set the VS Code setting `0v5rvi5w.port` to match.
 
 The tab shows a note next to each entry that still needs `0v5rvi5w install`. If you edit the file by hand, restart
-the service to apply the change.
+the service to apply the change; until then the tab says the file has changed.
 
 ## Where state lives
 

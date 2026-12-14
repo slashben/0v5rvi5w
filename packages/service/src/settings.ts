@@ -1,12 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Check } from './checks.js';
 import { configFile, expand, loadConfig, type Config } from './config.js';
 import { writeAtomic } from './install/servicemanager.js';
 
 /** The config file's settings as the Settings tab shows and sends them. An empty `defaultWorkspace` means not set. */
 export interface SettingsValues { defaultWorkspace: string; configDirs: string[]; port: number }
-/** Something `0v5rvi5w install` still has to do. `dir` is a config folder as shown. */
-export interface SettingsNote { field: 'port' | 'configDirs'; dir?: string; text: string }
+/** Something that is saved but not in effect yet, and what applies it. `dir` is a config folder as shown; without it a `configDirs` note is about the whole list. */
+export interface SettingsNote { field: 'port' | 'configDirs' | 'defaultWorkspace'; dir?: string; text: string }
 export interface SettingsView { values: SettingsValues; runningPort: number; notes: SettingsNote[] }
 export type SettingsField = 'port' | 'configDirs' | 'defaultWorkspace' | 'file';
 export type SaveResult =
@@ -27,6 +28,9 @@ export interface SettingsDeps {
 
 const INSTALL = '0v5rvi5w install';
 const NO_FOLDER = 'not an existing folder';
+const RESTART = 'changed in the file: restart the service to apply';
+/** One name per folder, whatever link or spelling reached it. */
+const identity = (full: string): string => { try { return realpathSync(full); } catch { return resolve(full); } };
 const trim = (p: string): string => p.replace(/\/+$/, '') || (p.startsWith('/') ? '/' : p);
 
 /** Reads and saves the config file for the Settings tab, and says what `install` still has to apply. */
@@ -49,6 +53,11 @@ export class Settings {
         text: c.fix === INSTALL ? `hooks missing: run \`${INSTALL}\`` : c.text,
       });
     }
+    // The file was edited by hand since the service read it: nothing here applies that.
+    const live = running.configDirs.map(trim);
+    const want = saved.configDirs.map(trim);
+    if (live.length !== want.length || live.some((d, i) => d !== want[i])) notes.push({ field: 'configDirs', text: RESTART });
+    if ((running.defaultWorkspace ?? '') !== (saved.defaultWorkspace ?? '')) notes.push({ field: 'defaultWorkspace', text: RESTART });
     if (saved.port !== running.port) notes.push({ field: 'port', text: `running on ${running.port}: run \`${INSTALL}\` to apply` });
     else if (this.deps.hookScripts(saved.port).status !== 'ok') notes.push({ field: 'port', text: `hook scripts are out of date: run \`${INSTALL}\`` });
     return {
@@ -74,18 +83,29 @@ export class Settings {
     }
     const typed = b.configDirs as string[];
     if (typed.length === 0) return { ok: false, field: 'configDirs', reason: 'at least one config folder is needed' };
+    // Only what this save adds must exist: a default folder that was never created, or one deleted since, must not block other changes.
+    const saved = loadConfig(env, home);
+    const had = saved.configDirs.map(trim);
     const dirs: string[] = [];
+    const seen: string[] = [];
     for (const t of typed) {
       const full = expand(trim(t.trim()), home);
-      if (!full.startsWith('/') || !isDir(full)) return { ok: false, field: 'configDirs', dir: t, reason: NO_FOLDER };
-      if (dirs.includes(full)) return { ok: false, field: 'configDirs', dir: t, reason: 'listed twice' };
+      if (!full.startsWith('/') || (!had.includes(full) && !isDir(full))) return { ok: false, field: 'configDirs', dir: t, reason: NO_FOLDER };
+      const id = identity(full);
+      if (seen.includes(id)) return { ok: false, field: 'configDirs', dir: t, reason: 'listed twice' };
+      seen.push(id);
       dirs.push(full);
     }
     const ws = trim(b.defaultWorkspace.trim());
     const wsFull = ws ? expand(ws, home) : undefined;
-    if (wsFull !== undefined && (!wsFull.startsWith('/') || !isDir(wsFull))) return { ok: false, field: 'defaultWorkspace', reason: NO_FOLDER };
+    if (wsFull !== undefined && (!wsFull.startsWith('/') || (wsFull !== trim(saved.defaultWorkspace ?? '') && !isDir(wsFull)))) {
+      return { ok: false, field: 'defaultWorkspace', reason: NO_FOLDER };
+    }
 
-    const file = configFile(env, home);
+    // A config file kept elsewhere behind a link (a dotfiles folder) is written where it really is.
+    let file = configFile(env, home);
+    let mode: number | undefined;
+    try { file = realpathSync(file); mode = statSync(file).mode & 0o777; } catch { /* no file yet */ }
     let raw: Record<string, unknown> = {};
     let text: string | undefined;
     try { text = readFileSync(file, 'utf8'); } catch (err) {
@@ -101,7 +121,7 @@ export class Settings {
     }
     const next: Record<string, unknown> = { ...raw, port, configDirs: typed.map(t => trim(t.trim())) };
     if (ws) next.defaultWorkspace = ws; else delete next.defaultWorkspace;
-    try { writeAtomic(file, JSON.stringify(next, null, 2) + '\n'); } catch (err) {
+    try { writeAtomic(file, JSON.stringify(next, null, 2) + '\n', mode); } catch (err) {
       return { ok: false, field: 'file', reason: `config.json could not be written (${(err as Error).message})` };
     }
 

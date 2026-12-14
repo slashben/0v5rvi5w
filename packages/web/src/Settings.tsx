@@ -74,10 +74,13 @@ export function Settings({ theme, onTheme, group, onGroup }: Props) {
         {view === null && <p>Service unreachable <button onClick={load}>Retry</button></p>}
         {view && form && (
           <form onSubmit={save}>
+            {/* Nothing typed during a save can be lost or mislabelled by its answer. */}
+            <fieldset disabled={saving}>
             <div class="set-row">
               <label class="set-label" for="set-ws">Default workspace</label>
               <input id="set-ws" value={form.defaultWorkspace} placeholder="none" spellcheck={false}
                 onInput={e => edit({ ...form, defaultWorkspace: e.currentTarget.value })} />
+              {notes.filter(n => n.field === 'defaultWorkspace').map(n => <span class="set-note" key={n.text}>{n.text}</span>)}
               {alertFor(refusal?.field === 'defaultWorkspace')}
             </div>
             <div class="set-row set-folders">
@@ -94,6 +97,7 @@ export function Settings({ theme, onTheme, group, onGroup }: Props) {
                   </div>
                 ))}
                 <button type="button" onClick={() => edit({ ...form, configDirs: [...form.configDirs, ''] })}>Add folder</button>
+                {notes.filter(n => n.field === 'configDirs' && n.dir === undefined).map(n => <span class="set-note" key={n.text}>{n.text}</span>)}
                 {alertFor(refusal?.field === 'configDirs' && refusedRow < 0)}
               </div>
             </div>
@@ -108,6 +112,7 @@ export function Settings({ theme, onTheme, group, onGroup }: Props) {
               {alertFor(refusal?.field === 'file')}
               <button type="submit" class="primary" disabled={saving || same(form, formOf(view))}>Save</button>
             </div>
+            </fieldset>
           </form>
         )}
       </section>

@@ -1136,6 +1136,7 @@ describe('settings routes', () => {
     const r = await fetch(url(), { headers: { 'x-0v5rvi5w': '1' } });
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual(VIEW);
+    expect(r.headers.get('x-content-type-options')).toBe('nosniff');
   });
 
   test('GET /api/settings without the header is refused', async () => {

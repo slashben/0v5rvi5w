@@ -99,6 +99,15 @@ A save is refused as a whole, with the reason shown next to the field, when:
 
 Whether a new port is free is not checked; install already reports a busy port.
 
+Changed after the branch review (2026-12-14):
+
+- Only a folder that the save adds must exist. A folder already in the saved list (a default that was never
+  created, or one deleted since) does not block a save.
+- Two entries that reach the same folder through a symbolic link or another spelling count as listed twice.
+- A `config.json` that is a symbolic link is written at its target, and the file keeps its mode.
+- When the file differs from what the service is using (a hand edit), the tab shows
+  `changed in the file: restart the service to apply` at the folder list or the default workspace.
+
 ### Writing the file
 
 The service reads `config.json` again, replaces the three entries, keeps every other entry, and writes the file

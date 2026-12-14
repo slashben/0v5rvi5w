@@ -392,3 +392,5 @@ button.frame-label:hover, button.cwd:hover { color: var(--fg); text-decoration: 
 .set-actions button { padding: 4px 14px; }
 .set-folders > div { flex: 1; min-width: 0; }
 .set-choice input { accent-color: var(--fg); }
+.settings fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.set-folders .set-note, .set-folders .failure { margin-left: 10px; }

@@ -114,6 +114,24 @@ describe('Settings', () => {
     expect(within(field('Config folder 1').closest('.set-folder') as HTMLElement).queryByText(/hooks missing/)).toBeNull();
   });
 
+  it('notes about the whole folder list and the default workspace show at those fields', async () => {
+    vi.mocked(api.fetchSettings).mockResolvedValue(view({ notes: [
+      { field: 'configDirs', text: 'changed in the file: restart the service to apply' },
+      { field: 'defaultWorkspace', text: 'workspace note' },
+    ] }));
+    await open();
+    expect(within(field('Config folder 1').closest('.set-folders') as HTMLElement).getByText('changed in the file: restart the service to apply')).toBeTruthy();
+    expect(within(field('Default workspace').closest('.set-row') as HTMLElement).getByText('workspace note')).toBeTruthy();
+  });
+
+  it('the fields cannot be edited while a save is in flight', async () => {
+    vi.mocked(api.saveSettings).mockReturnValue(new Promise(() => {}));
+    await open();
+    type('Port', '4780');
+    fireEvent.click(save());
+    await waitFor(() => expect((field('Port').closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true));
+  });
+
   it('a refused save shows the reason at the field and keeps the typed text', async () => {
     vi.mocked(api.saveSettings).mockResolvedValue({ ok: false, field: 'configDirs', dir: '~/nope', reason: 'not an existing folder' });
     await open();

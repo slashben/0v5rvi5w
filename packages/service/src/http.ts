@@ -374,7 +374,7 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
     if (method === 'GET') {
       // Folder paths: only the dashboard's own page may read them (see the workspace routes).
       if (req.headers['x-0v5rvi5w'] !== '1') { res.writeHead(403).end(); return; }
-      return sendJson(res, 200, deps.settings.view());
+      return sendJson(res, 200, deps.settings.view(), true);
     }
     if (method === 'POST') {
       // Writes the config file: same-origin page requests only.
