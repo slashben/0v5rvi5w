@@ -1,11 +1,26 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CommandList } from '@0v5rvi5w/service/commands';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import { fetchCommands, interrupt, sendPrompt } from './api';
+import { splice } from './dictation';
 import { commandOf, suggest, typingCommand } from './slash';
+import { useDictation } from './useDictation';
 import { useFailure } from './useFailure';
 
 const NO_COMMANDS: CommandList = { commands: [], available: false };
+const NO_VOICE = 'Voice input needs Chrome or Edge 139 or later';
+
+/** Where dictated text goes: the text and selection as they were when listening started. */
+interface Spot { base: string; start: number; end: number; caret: number }
+
+function MicIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+      <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" />
+      <path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" />
+    </svg>
+  );
+}
 
 /** `onSent` and `onInterrupt` are called only when the send or the interrupt went through. */
 export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; onSent?: () => void; onInterrupt?: () => void }) {
@@ -17,10 +32,49 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
   // The text an unknown command was last refused with; sending the same text again goes through.
   const [unknown, setUnknown] = useState<string | undefined>();
   const { failure, show, clear } = useFailure();
+  const area = useRef<HTMLTextAreaElement>(null);
+  const spot = useRef<Spot | undefined>();
   const controllable = view.control !== 'none';
   // No terminal behind this route: the text reaches the session as a message from another session, so there are
   // no slash commands to offer and no key to interrupt with.
   const message = view.control === 'message';
+
+  // Same rule as the service: a prompt's Enter would land in an open dialog, so prompts wait for any block.
+  const gated = view.state === 'blocked' || view.asks.length > 0;
+
+  const edit = (t: string) => { setText(t); setPick(0); setDismissed(false); setUnknown(undefined); };
+
+  const voice = useDictation({
+    onText: spoken => {
+      const s = spot.current;
+      if (!s) return;
+      const out = splice(s.base, s.start, s.end, spoken);
+      const after = s.base.slice(s.end);
+      s.caret = spoken ? out.length - after.length - (after && !/^\s/.test(after) ? 1 : 0) : s.start;
+      edit(out);
+    },
+    onFailure: reason => show(reason),
+  });
+  const listening = voice.state === 'downloading' || voice.state === 'listening';
+  /** Starts dictation at the selection, or at `at` when the caller has just changed the text itself. */
+  const dictate = (at?: { base: string; caret: number }) => {
+    const el = area.current;
+    if (gated || voice.state !== 'ready') return;
+    const start = at?.caret ?? el?.selectionStart ?? text.length;
+    spot.current = { base: at?.base ?? text, start, end: at?.caret ?? el?.selectionEnd ?? start, caret: start };
+    clear();
+    voice.start();
+  };
+  // A request that arrives, or another session in the panel, ends dictation: the box is no longer this prompt's.
+  useEffect(() => { if (gated) voice.stop(); }, [gated]);
+  useEffect(() => () => voice.stop(), [view.key]);
+  // When listening ends the caret goes to the end of what was said, where typing continues.
+  useEffect(() => {
+    const s = spot.current;
+    if (listening || !s) return;
+    spot.current = undefined;
+    area.current?.setSelectionRange(s.caret, s.caret);
+  }, [listening]);
 
   // The list takes a few seconds the first time, so it is fetched when the panel opens, not at the first "/".
   useEffect(() => {
@@ -48,8 +102,6 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
     );
   }
 
-  // Same rule as the service: a prompt's Enter would land in an open dialog, so prompts wait for any block.
-  const gated = view.state === 'blocked' || view.asks.length > 0;
   // Same rule as the service: after a panel answer the session stays blocked while the tool runs.
   const canInterrupt = view.state === 'working' || (view.state === 'blocked' && !view.awaitingAnswer);
 
@@ -58,7 +110,6 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
   const exact = typed !== undefined && known.commands.some(c => c.name === typed);
   const picked = options[Math.min(pick, options.length - 1)];
 
-  const edit = (t: string) => { setText(t); setPick(0); setDismissed(false); setUnknown(undefined); };
   const accept = (name: string) => edit(`/${name} `);
 
   const submit = async () => {
@@ -134,18 +185,32 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
       )}
       <div class="prompt-row">
         <textarea
+          ref={area}
           rows={2}
+          readOnly={listening}
           placeholder={message ? 'type a message…' : 'type a prompt, or / for commands…'}
           value={text}
           disabled={gated}
           onInput={e => edit((e.currentTarget as HTMLTextAreaElement).value)}
           onKeyDown={onKeyDown}
         />
+        <button
+          class={`mic${listening ? ' listening' : ''}`}
+          aria-label="Dictate" aria-pressed={listening}
+          title={voice.state === 'unsupported' ? NO_VOICE : 'Dictate (or hold Space)'}
+          disabled={gated || voice.state === 'unsupported'}
+          // mousedown, not click: the textarea must keep focus and its selection
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => (listening ? voice.stop() : dictate())}
+        >
+          <MicIcon />
+        </button>
         <button class="primary" disabled={gated || busy} onClick={() => void submit()}>Send</button>
         {!message && (
           <button class="deny" aria-label="Interrupt" title="Interrupt" disabled={!canInterrupt} onClick={() => void stop()}>■</button>
         )}
       </div>
+      {voice.state === 'downloading' && <div class="dim">Downloading the speech pack…</div>}
       {gated && <div class="dim">Answer the request above first.</div>}
       {unknown !== undefined && unknown === text && (
         <div class="failure">{`/${commandOf(text)} is not in this session's command list. Send again to send it anyway.`}</div>

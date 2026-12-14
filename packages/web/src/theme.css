@@ -259,6 +259,9 @@ h1 { font-size: 20px; }
 .ask-deny input { width: auto; }
 .promptbox textarea { flex: 1; background: var(--bg); color: var(--fg); border: 1px solid var(--border); font: inherit; padding: 4px 6px; resize: vertical; min-width: 0; }
 .prompt-row { display: flex; gap: 6px; align-items: stretch; }
+button.mic { display: flex; align-items: center; }
+button.mic.arming { color: var(--fg); border-color: var(--fg); }
+button.mic.listening { background: var(--alert); color: var(--bg); border-color: var(--alert); }
 .slash-menu { list-style: none; margin: 0 0 6px; padding: 0; border: 1px solid var(--border); background: var(--bg-2); max-height: 260px; overflow-y: auto; }
 .slash-menu li { display: flex; gap: 8px; padding: 2px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; }
 .slash-menu li.picked, .slash-menu li:hover { background: var(--border); }

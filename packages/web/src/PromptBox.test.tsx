@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import type { SessionView } from '@0v5rvi5w/service/store';
 
@@ -10,6 +10,8 @@ vi.mock('./api', () => ({
 }));
 import * as api from './api';
 import { PromptBox } from './PromptBox';
+import { HOLD_MS } from './dictation';
+import { FakeRecognizer } from './dictation.fake';
 
 const view: SessionView = {
   key: 'k', name: 'n', cwd: '/a/b', folder: 'b', kind: 'interactive', state: 'idle', column: 'idle',
@@ -293,4 +295,86 @@ describe('PromptBox on the message route', () => {
     expect(screen.getByText('For a full prompt box, start the session with "0v5rvi5w claude" or in a VS Code terminal.')).toBeTruthy();
     expect(screen.queryByText(/install tmux/)).toBeNull();
   });
+});
+
+describe('PromptBox dictation', () => {
+  beforeEach(() => { FakeRecognizer.reset(); vi.stubGlobal('SpeechRecognition', FakeRecognizer); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  const mic = () => screen.getByRole('button', { name: 'Dictate' }) as HTMLButtonElement;
+  const on = async () => { fireEvent.click(mic()); await waitFor(() => expect(FakeRecognizer.last?.started).toBe(true)); };
+
+  it('the button toggles listening and shows it', async () => {
+    render(<PromptBox view={view} />);
+    expect(mic().getAttribute('aria-pressed')).toBe('false');
+    await on();
+    expect(mic().getAttribute('aria-pressed')).toBe('true');
+    expect(box().readOnly).toBe(true);
+    fireEvent.click(mic());
+    await waitFor(() => expect(mic().getAttribute('aria-pressed')).toBe('false'));
+    expect(FakeRecognizer.last!.stopped).toBe(true);
+    expect(box().readOnly).toBe(false);
+  });
+  it('puts partial text at the cursor and replaces it as it is revised', async () => {
+    render(<PromptBox view={view} />);
+    type('fix now'); box().setSelectionRange(3, 3);
+    await on();
+    FakeRecognizer.last!.say('the tess');
+    await waitFor(() => expect(box().value).toBe('fix the tess now'));
+    FakeRecognizer.last!.say('the test');
+    await waitFor(() => expect(box().value).toBe('fix the test now'));
+    fireEvent.click(mic());
+    await waitFor(() => expect(box().readOnly).toBe(false));
+    expect(box().value).toBe('fix the test now');
+    expect(box().selectionStart).toBe('fix the test'.length);
+  });
+  it('never sends', async () => {
+    render(<PromptBox view={view} />);
+    await on(); FakeRecognizer.last!.say('deploy it'); FakeRecognizer.last!.end();
+    await waitFor(() => expect(box().value).toBe('deploy it'));
+    expect(api.sendPrompt).not.toHaveBeenCalled();
+  });
+  it('dictated slash text opens the command menu', async () => {
+    vi.mocked(api.fetchCommands).mockResolvedValueOnce({ available: true, commands: [{ name: 'compact', description: 'd', argumentHint: '', builtin: true }] });
+    render(<PromptBox view={view} />);
+    await on(); FakeRecognizer.last!.say('/comp');
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeTruthy());
+  });
+  it('is disabled with a reason where on-device recognition is missing', () => {
+    vi.unstubAllGlobals();
+    render(<PromptBox view={view} />);
+    expect(mic().disabled).toBe(true);
+    expect(mic().title).toBe('Voice input needs Chrome or Edge 139 or later');
+  });
+  it('shows the pack download', async () => {
+    FakeRecognizer.availability = 'downloadable';
+    FakeRecognizer.install = () => new Promise(() => {});
+    render(<PromptBox view={view} />);
+    fireEvent.click(mic());
+    await waitFor(() => expect(screen.getByText('Downloading the speech pack…')).toBeTruthy());
+  });
+  it('shows why it failed', async () => {
+    render(<PromptBox view={view} />);
+    await on(); FakeRecognizer.last!.fail('not-allowed'); FakeRecognizer.last!.end();
+    await waitFor(() => expect(screen.getByText(/Microphone access was denied/)).toBeTruthy());
+  });
+  it('is disabled while a request waits, and stops if one arrives', async () => {
+    const { rerender } = render(<PromptBox view={view} />);
+    await on();
+    rerender(<PromptBox view={{ ...view, state: 'blocked' }} />);
+    await waitFor(() => expect(FakeRecognizer.last!.stopped).toBe(true));
+    expect(mic().disabled).toBe(true);
+  });
+  it('stops on a session switch and ignores a late result', async () => {
+    const { rerender } = render(<PromptBox view={view} />);
+    await on(); const r = FakeRecognizer.last!;
+    rerender(<PromptBox view={{ ...view, key: 'other' }} />);
+    await waitFor(() => expect(r.stopped).toBe(true));
+    r.say('late words');
+    expect(box().value).toBe('');
+  });
+  it('the message box has the button too', () => {
+    render(<PromptBox view={{ ...view, control: 'message' }} />);
+    expect(mic()).toBeTruthy();
+  });
+  // HOLD-TESTS
 });
