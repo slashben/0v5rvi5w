@@ -8,13 +8,18 @@ export interface Config {
   defaultWorkspace?: string;
 }
 
-const expand = (p: string, home: string) =>
+export const expand = (p: string, home: string) =>
   p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : p;
+
+/** Where the optional config file is. */
+export function configFile(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
+  return join(env.XDG_CONFIG_HOME || join(home, '.config'), '0v5rvi5w', 'config.json');
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): Config {
   let file: { port?: unknown; configDirs?: unknown; defaultWorkspace?: unknown } = {};
   try {
-    const raw = JSON.parse(readFileSync(join(env.XDG_CONFIG_HOME || join(home, '.config'), '0v5rvi5w', 'config.json'), 'utf8'));
+    const raw = JSON.parse(readFileSync(configFile(env, home), 'utf8'));
     if (raw && typeof raw === 'object') file = raw;
   } catch { /* missing or corrupt: use defaults */ }
 
