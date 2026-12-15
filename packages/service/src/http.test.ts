@@ -1255,7 +1255,7 @@ describe('voice routes', () => {
 describe('the audio socket upgrade', () => {
   const upgrade = (path: string, headers: Record<string, string>) => new Promise<string>(resolve => {
     const r = http.request({ host: '127.0.0.1', port, path, headers: { connection: 'Upgrade', upgrade: 'websocket', ...headers } });
-    r.on('response', res => resolve(`status ${res.statusCode}`));
+    r.on('response', res => { res.on('error', () => {}); res.resume(); resolve(`status ${res.statusCode}`); });
     r.on('upgrade', () => resolve('upgraded'));
     r.on('error', () => resolve('destroyed'));
     r.end();
