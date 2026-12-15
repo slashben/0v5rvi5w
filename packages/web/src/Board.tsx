@@ -4,10 +4,12 @@ import { loadTheme, setTheme, type Theme } from './theme';
 import { Settings } from './Settings';
 import type { Column } from '@0v5rvi5w/core';
 import type { SessionView } from '@0v5rvi5w/service/store';
-import { subscribe } from './api';
+import { fetchRestoreList, subscribe } from './api';
+import type { RestoreView } from '@0v5rvi5w/service/history';
 import { Box } from './Box';
 import { NewSession } from './NewSession';
 import { ResumeSession } from './ResumeSession';
+import { RestoreSessions } from './RestoreSessions';
 import { grouped, ordered } from './order';
 import { Panel } from './Panel';
 import { navigate, useRoute, type Route } from './route';
@@ -62,7 +64,19 @@ export function Board() {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
-  useEffect(() => subscribe(v => { setViews(v); setNow(Date.now()); }, setUp), []);
+  // The restore offer: asked when the first update shows no sessions, and each time the board becomes empty.
+  const [restoreView, setRestoreView] = useState<RestoreView | undefined>();
+  const count = useRef<number | undefined>(undefined);
+  useEffect(() => subscribe(v => {
+    setViews(v); setNow(Date.now());
+    const before = count.current;
+    count.current = v.length;
+    if (v.length > 0 || before === 0) return;
+    void fetchRestoreList().then(r => {
+      // Sessions appeared meanwhile: the offer no longer applies.
+      if (r && count.current === 0 && r.sessions.some(s => s.restorable)) setRestoreView(r);
+    });
+  }, setUp), []);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
@@ -128,6 +142,7 @@ export function Board() {
       {/* Mounted only while it shows, so it asks the service again each time it opens. */}
       {route.tab === 'settings' && <Settings theme={theme} onTheme={chooseTheme} group={group} onGroup={chooseGroup} />}
       {creating && <NewSession onClose={() => setCreating(false)} />}
+      {restoreView && <RestoreSessions view={restoreView} onClose={() => setRestoreView(undefined)} />}
       {resumeFrom && <ResumeSession initialCwd={resumeFrom.cwd} onClose={() => setResumeFrom(undefined)} />}
     </div>
   );
