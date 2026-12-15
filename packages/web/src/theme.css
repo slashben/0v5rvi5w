@@ -394,3 +394,7 @@ button.frame-label:hover, button.cwd:hover { color: var(--fg); text-decoration: 
 .set-choice input { accent-color: var(--fg); }
 .settings fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .set-folders .set-note, .set-folders .failure { margin-left: 10px; }
+.set-voice { flex: 1; min-width: 0; }
+.set-voice-state { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+.set-voice .set-hint { margin: 0 0 4px; }
+.set-voice a { color: inherit; }

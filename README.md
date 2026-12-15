@@ -299,8 +299,10 @@ started after install, in any terminal; sending a prompt or an interrupt needs t
 - **Dictate a prompt**: click the microphone button in the prompt box, or hold Space for half a
   second, and speak; click again or release Space to stop. The browser recognises the speech on
   your machine, and the text is only sent when you press Enter or Send. This needs Chrome or Edge
-  139 or later (the button is disabled in Firefox and Safari), and the first use may download the
-  browser's speech pack for your language.
+  139 or later, and the first use may download the browser's speech pack for your language. In
+  other browsers the button works once the optional Nemotron engine is added (see
+  [Voice input](#voice-input)); without it the button is disabled there. Escape ends dictation at
+  once and keeps the text written so far.
 - **Interrupt**: sends Esc, like pressing it in the terminal.
 
 Prompts wait until the session is no longer waiting on a request, including while a command you
@@ -359,10 +361,12 @@ Optional file `~/.config/0v5rvi5w/config.json` (honors `XDG_CONFIG_HOME`):
 - `port`: default `4777`.
 - `defaultWorkspace`: the folder the "New session" form starts with. The first entry of `configDirs` is
   the form's default config folder. No default.
+- `voiceEngine`: the dictation engine, `"browser"` (default) or `"nemotron"`. See [Voice input](#voice-input).
 
 Invalid values fall back to the defaults.
 
-The Settings tab of the dashboard edits these three entries and saves them to the file. Other entries in the
+The Settings tab of the dashboard edits the first three entries and saves them to the file; its Voice section
+saves `voiceEngine`. Other entries in the
 file are kept. A save is refused when a folder you add does not exist, when a folder is listed twice, when the port is not a
 whole number from 1 to 65535, or when the file is not a JSON object. A `config.json` that is a symbolic link is
 written where it points.
@@ -376,6 +380,43 @@ written where it points.
 
 The tab shows a note next to each entry that still needs `0v5rvi5w install`. If you edit the file by hand, restart
 the service to apply the change; until then the tab says the file has changed.
+
+## Voice input
+
+Dictation has two engines. Both recognise speech on your machine; neither sends audio anywhere.
+
+- **Browser (on-device)**, the default: the browser's own speech recognition. Nothing to install. Chrome or
+  Edge 139 or later only, and the text has no punctuation.
+- **Nemotron**, optional: NVIDIA's Nemotron streaming model, run by the dashboard's service. It writes
+  punctuation and capitals, is better with technical terms, and does not depend on the browser's own
+  speech recognition. English only. It has been run in Chrome on Linux x64 only so far; other browsers
+  and macOS are untried.
+
+The Voice section of the Settings tab chooses the engine and adds Nemotron. The choice is saved as
+`voiceEngine` (`"browser"` or `"nemotron"`) in `config.json` and applies at once. If the chosen engine cannot
+run in a browser (Nemotron not added, or a browser without on-device recognition), the page uses the other
+one and the microphone button's tooltip says so.
+
+**Add Nemotron** downloads, onto your machine only:
+
+- the `sherpa-onnx-node` speech library (Apache-2.0) and its native files for your machine, from the npm
+  registry;
+- the model, from the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) `asr-models` release. Model
+  licensed by NVIDIA Corporation under the
+  [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/).
+
+That is a download of about 480 MB and about 700 MB on disk, in `~/.local/share/0v5rvi5w/voice/` (honors
+`XDG_DATA_HOME`). Every file is checked against a checksum stored in this project before it is unpacked. Adding
+needs `tar` (and, on Linux, `bzip2`) and 1.5 GB of free disk space, and it is offered on Linux and macOS, x64
+and arm64. Neither the library nor the model is part of this project's package.
+
+While you dictate with Nemotron, a separate decoder process holds about 1 GB of memory. It starts with the
+first dictation (the model takes about two seconds to load; what you say meanwhile is not lost) and exits after
+five minutes without one. One dictation runs at a time: a second tab is told that dictation is in use. On a
+busy machine the last words can take a while after you stop; the box shows "Finishing…" until they arrive.
+
+**Remove**, in the same section, deletes the folder. `0v5rvi5w uninstall` keeps it and prints the `rm -r`
+command that deletes it.
 
 ## Where state lives
 

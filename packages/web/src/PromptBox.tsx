@@ -54,7 +54,9 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
     },
     onFailure: reason => show(reason),
   });
-  const listening = voice.state === 'downloading' || voice.state === 'listening';
+  // Finishing: the microphone is off and the last words are still being written. The box stays the dictation's.
+  const finishing = voice.state === 'finishing';
+  const listening = voice.state === 'downloading' || voice.state === 'listening' || finishing;
   /** Starts dictation at the selection, or at `at` when the caller has just changed the text itself. */
   const dictate = (at?: { base: string; caret: number }) => {
     const el = area.current;
@@ -191,6 +193,8 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing) return;
     const h = hold.current;
+    // Escape ends dictation at once and keeps what has been written so far.
+    if (e.key === 'Escape' && listening) { e.preventDefault(); endHold(); voice.cancel(); return; }
     if (e.key === ' ') {
       // Key repeat while Space is held would fill the box with spaces.
       if (h.timer !== undefined || h.talking) { e.preventDefault(); return; }
@@ -260,11 +264,12 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
         <button
           class={`mic${listening ? ' listening' : arming ? ' arming' : ''}`}
           aria-label="Dictate" aria-pressed={listening}
-          title={voice.state === 'unsupported' ? NO_VOICE : 'Dictate (or hold Space)'}
+          title={voice.state === 'unsupported' ? NO_VOICE
+            : `Dictate (or hold Space)${voice.fallback ? (voice.engine === 'nemotron' ? ' — using Nemotron' : ' — using the browser engine') : ''}`}
           disabled={gated || voice.state === 'unsupported'}
           // mousedown, not click: the textarea must keep focus and its selection
           onMouseDown={e => e.preventDefault()}
-          onClick={() => (listening ? voice.stop() : dictate())}
+          onClick={() => (finishing ? voice.cancel() : listening ? voice.stop() : dictate())}
         >
           <MicIcon />
         </button>
@@ -274,6 +279,7 @@ export function PromptBox({ view, onSent, onInterrupt }: { view: SessionView; on
         )}
       </div>
       {voice.state === 'downloading' && <div class="dim">Downloading the speech pack…</div>}
+      {finishing && <div class="dim">Finishing…</div>}
       {gated && <div class="dim">Answer the request above first.</div>}
       {unknown !== undefined && unknown === text && (
         <div class="failure">{`/${commandOf(text)} is not in this session's command list. Send again to send it anyway.`}</div>

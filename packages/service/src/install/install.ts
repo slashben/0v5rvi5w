@@ -206,6 +206,10 @@ export async function uninstall(config: Config, opts: InstallOpts = {}): Promise
     if (!dry) writeAtomic(script, HOOK_STUB, 0o755);
   }
 
+  // Half a gigabyte the user asked for: a reinstall finds it again. Say that it is there and how to delete it.
+  const voice = join(config.dataDir, 'voice');
+  if (existsSync(voice)) emit(`kept ${voice} (the downloaded Nemotron voice engine). To delete it: rm -r "${voice}"`);
+
   // The state folder is the user's: a reinstall gets its colours back. Say that it is there and how to delete it.
   if (existsSync(config.stateDir)) {
     emit(`kept ${config.stateDir} (workspace colours, seen marks, event log). To delete it: rm -r "${config.stateDir}"`);

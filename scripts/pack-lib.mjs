@@ -7,7 +7,7 @@ import { join } from 'node:path';
 const WORKSPACES = ['core', 'service', 'web', 'vscode-ext'];
 
 /** Paths (relative to the package root) allowed in the tarball besides anything under web/. */
-export const FIXED_FILES = ['package.json', 'README.md', 'LICENSE', 'dist/cli.js', 'assets/hook.sh', 'assets/ask.sh', 'extension/0v5rvi5w.vsix'];
+export const FIXED_FILES = ['package.json', 'README.md', 'LICENSE', 'dist/cli.js', 'dist/voice/decoder.js', 'assets/hook.sh', 'assets/ask.sh', 'extension/0v5rvi5w.vsix'];
 
 const readJson = file => JSON.parse(readFileSync(file, 'utf8'));
 
@@ -65,6 +65,12 @@ export async function pack({ repoRoot, log = () => {} }) {
     outfile: join(stage, 'dist/cli.js'), logLevel: 'warning',
   });
   chmodSync(join(stage, 'dist/cli.js'), 0o755);
+  // The dictation decoder runs as a child of the service, so it is a file of its own, where cli.js looks for it.
+  await build({
+    entryPoints: [join(repoRoot, 'packages/service/dist/voice/decoder.js')],
+    bundle: true, platform: 'node', format: 'esm', target: 'node20',
+    outfile: join(stage, 'dist/voice/decoder.js'), logLevel: 'warning',
+  });
 
   for (const f of ['hook.sh', 'ask.sh']) cpSync(join(repoRoot, 'packages/service/assets', f), join(stage, 'assets', f));
   cpSync(join(repoRoot, 'packages/web/dist'), join(stage, 'web'), { recursive: true });

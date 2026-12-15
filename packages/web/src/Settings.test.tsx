@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { SettingsView } from '@0v5rvi5w/service/settings';
 
 vi.mock('./api', () => ({ fetchSettings: vi.fn(), saveSettings: vi.fn() }));
+// The Voice section has its own tests; here it only has to be on the tab.
+vi.mock('./VoiceSettings', () => ({ VoiceSettings: (p: { browserEngine: boolean }) => <section data-testid="voice" data-browser={String(p.browserEngine)} /> }));
 import * as api from './api';
 import { Settings } from './Settings';
 
@@ -40,6 +42,11 @@ describe('Settings', () => {
     expect(field('Default workspace').value).toBe('~/work');
     expect(field('Config folder 1').value).toBe('~/.claude');
     expect(field('Config folder 2').value).toBe('~/.claude-personal');
+  });
+
+  it('has the Voice section, told whether this browser can dictate by itself', async () => {
+    await open();
+    expect(screen.getByTestId('voice').dataset.browser).toBe('false'); // jsdom has no speech recognition
   });
 
   it('shows Loading… until the values arrive', () => {

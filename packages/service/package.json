@@ -29,6 +29,9 @@
     "./settings": {
       "types": "./dist/settings.d.ts"
     },
+    "./voice": {
+      "types": "./dist/voice/voice.d.ts"
+    },
     "./launch": {
       "types": "./dist/launch.d.ts"
     },
