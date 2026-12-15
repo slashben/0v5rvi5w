@@ -3,6 +3,7 @@ import type { CommandList } from '@0v5rvi5w/service/commands';
 import type { JumpResult } from '@0v5rvi5w/service/http';
 import type { BrowseResult, LaunchOptions } from '@0v5rvi5w/service/launch';
 import type { ResumeList } from '@0v5rvi5w/service/history';
+import type { SaveResult, SettingsValues, SettingsView } from '@0v5rvi5w/service/settings';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import type { DiffView, FileView, GitSummary, Resolved, TreeEntry } from '@0v5rvi5w/service/workspaces';
 
@@ -162,4 +163,21 @@ export async function resolveFiles(key: string, candidates: string[]): Promise<R
     }
   } catch { /* fall through */ }
   return candidates.map(() => null);
+}
+
+/** The config file's settings and what `install` still has to apply; undefined when the service cannot be asked. */
+export async function fetchSettings(): Promise<SettingsView | undefined> {
+  try {
+    const r = await fetch('/api/settings', { headers: { 'X-0v5rvi5w': '1' } });
+    if (!r.ok) return undefined;
+    const v = (await r.json()) as SettingsView;
+    return v && v.values && Array.isArray(v.values.configDirs) && Array.isArray(v.notes) ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function saveSettings(values: SettingsValues): Promise<SaveResult> {
+  const r = await launchPost<SaveResult>('/api/settings', values);
+  return 'field' in r || r.ok ? (r as SaveResult) : { ok: false, field: 'file', reason: r.reason };
 }

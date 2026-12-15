@@ -131,9 +131,9 @@ button:hover, button:focus-visible { border-color: var(--fg); }
 .top { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); }
 h1, h2 { margin: 0; font-weight: 700; letter-spacing: .08em; text-shadow: var(--glow); }
 h1 { font-size: 20px; }
+.banner { background: var(--alert-bg); color: var(--alert); border-bottom: 1px solid var(--alert); padding: 8px 16px; text-align: center; font-weight: 700; }
 .toggle { color: var(--dim); display: flex; gap: 8px; align-items: center; }
 .toggle button { padding: 2px 8px; color: var(--fg); }
-.banner { background: var(--alert-bg); color: var(--alert); border-bottom: 1px solid var(--alert); padding: 8px 16px; text-align: center; font-weight: 700; }
 .main { flex: 1; display: flex; min-height: 0; position: relative; }
 .board { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 16px; align-items: start; transition: opacity .2s; }
 .down .board { opacity: .35; }
@@ -370,3 +370,27 @@ button.frame-label:hover, button.cwd:hover { color: var(--fg); text-decoration: 
 .file-link { color: inherit; text-decoration: underline dotted; cursor: pointer; }
 .file-link:hover { text-decoration: underline; }
 .tool-top .file-link, .tool-top .disabled-link { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The Settings tab */
+.settings { flex: 1; overflow: auto; padding: 16px; max-width: 760px; }
+.settings section { margin-bottom: 28px; }
+.settings h2 { font-size: 16px; }
+.set-hint { color: var(--dim); margin-bottom: 10px; }
+.set-row { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin: 10px 0; }
+.set-label { width: 170px; flex: none; color: var(--dim); }
+.settings input:not([type="radio"]) { width: 300px; max-width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--border); font: inherit; padding: 4px 6px; }
+.settings input:focus-visible { outline: none; border-color: var(--fg); }
+.settings input::placeholder { color: var(--dim); opacity: .6; }
+.settings input.set-port { width: 90px; }
+.settings button { padding: 2px 10px; }
+.set-choice { display: flex; gap: 14px; }
+.set-choice label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+.set-folder { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+.set-note { color: var(--alert); }
+.settings .failure { margin-top: 0; }
+.set-actions { display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; margin-top: 16px; }
+.set-actions button { padding: 4px 14px; }
+.set-folders > div { flex: 1; min-width: 0; }
+.set-choice input { accent-color: var(--fg); }
+.settings fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.set-folders .set-note, .set-folders .failure { margin-left: 10px; }

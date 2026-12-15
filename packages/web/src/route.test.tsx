@@ -9,6 +9,14 @@ describe('parseHash', () => {
   it('falls back to Sessions', () => {
     for (const h of ['', '#', '#/', '#/nonsense', '#/workspacesx', 'workspaces']) expect(parseHash(h)).toEqual({ tab: 'sessions' });
   });
+  it('#/settings is the settings tab, and formats back', () => {
+    expect(parseHash('#/settings')).toEqual({ tab: 'settings' });
+    expect(formatHash({ tab: 'settings' })).toBe('#/settings');
+  });
+  it('#/settingsx and #/settings?x are the sessions tab', () => {
+    expect(parseHash('#/settingsx')).toEqual({ tab: 'sessions' });
+    expect(parseHash('#/settings?x=1')).toEqual({ tab: 'sessions' });
+  });
   it('reads the workspaces forms', () => {
     expect(parseHash('#/workspaces')).toEqual({ tab: 'workspaces' });
     expect(parseHash('#/workspaces?root=%2Fw%2Fr')).toEqual({ tab: 'workspaces', root: '/w/r' });

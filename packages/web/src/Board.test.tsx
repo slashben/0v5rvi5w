@@ -27,7 +27,10 @@ vi.mock('./api', () => ({
   fetchGit: vi.fn(async () => ({ repo: false })),
   fetchTree: vi.fn(async () => ({ entries: [], more: 0 })),
   resolveFiles: vi.fn(async (_key: string, c: string[]) => c.map(() => null)),
+  fetchSettings: vi.fn(async () => undefined),
+  saveSettings: vi.fn(),
 }));
+import * as api from './api';
 import { Board } from './Board';
 import { navigate } from './route';
 
@@ -37,37 +40,47 @@ function memoryStorage() {
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, String(v)); }, removeItem: (k: string) => { m.delete(k); }, clear: () => m.clear() };
 }
 beforeEach(() => { vi.stubGlobal('localStorage', memoryStorage()); });
-afterEach(() => { cleanup(); history.replaceState(null, '', '#/'); vi.unstubAllGlobals(); delete document.documentElement.dataset.theme; });
+afterEach(() => { cleanup(); vi.mocked(api.fetchSettings).mockClear(); history.replaceState(null, '', '#/'); vi.unstubAllGlobals(); delete document.documentElement.dataset.theme; });
 
 describe('Board', () => {
-  it('the theme button steps through the themes and remembers the choice', () => {
+  it('the top bar has no theme button and no group switch', () => {
+    const { container } = render(<Board />);
+    const top = container.querySelector('header.top') as HTMLElement;
+    for (const name of ['Sessions', 'Workspaces', 'Settings']) {
+      fireEvent.click(screen.getByRole('tab', { name }));
+      expect(top.querySelector('[role="switch"]')).toBeNull();
+      expect(top.textContent).not.toMatch(/theme|group by/i);
+    }
+  });
+
+  it('choosing a theme in Settings applies and stores it', () => {
     render(<Board />);
-    const btn = screen.getByRole('button', { name: 'theme: green' });
-    expect(btn.textContent).toBe('green');
-    fireEvent.click(btn);
-    expect(btn.textContent).toBe('dark');
-    expect(btn.getAttribute('aria-label')).toBe('theme: dark');
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect((screen.getByRole('radio', { name: 'green' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: 'dark' }));
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(localStorage.getItem('0v5rvi5w.theme')).toBe('dark');
-    fireEvent.click(btn);
-    expect(btn.textContent).toBe('light');
-    expect(localStorage.getItem('0v5rvi5w.theme')).toBe('light');
-    fireEvent.click(btn);
-    expect(btn.textContent).toBe('green');
-    expect(document.documentElement.dataset.theme).toBe('green');
+    expect((screen.getByRole('radio', { name: 'dark' }) as HTMLInputElement).checked).toBe(true);
   });
 
-  it('the theme button is shown on the Workspaces tab too', () => {
-    render(<Board />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Workspaces' }));
-    expect(screen.queryByText('group by workspace')).toBeNull();
-    expect(screen.getByRole('button', { name: 'theme: green' })).toBeTruthy();
-  });
-
-  it('the board starts with the stored theme', () => {
+  it('a stored theme and group choice are in effect on load', () => {
     localStorage.setItem('0v5rvi5w.theme', 'light');
+    localStorage.setItem('0v5rvi5w.group', '1');
     render(<Board />);
-    expect(screen.getByRole('button', { name: 'theme: light' }).textContent).toBe('light');
+    expect(screen.getByRole('button', { name: 'alpha-dir' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect((screen.getByRole('radio', { name: 'light' }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole('switch', { name: 'Group by workspace' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('turning group on in Settings groups the board', () => {
+    render(<Board />);
+    expect(screen.queryByRole('button', { name: 'alpha-dir' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Group by workspace' }));
+    expect(localStorage.getItem('0v5rvi5w.group')).toBe('1');
+    fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }));
+    expect(screen.getByRole('button', { name: 'alpha-dir' })).toBeTruthy();
   });
 
   it("switching the open session drops the previous session's transcript while the new fetch is pending", async () => {
@@ -107,8 +120,8 @@ describe('Board', () => {
   });
 
   it('a workspace label on the grouped board opens that workspace', () => {
+    localStorage.setItem('0v5rvi5w.group', '1');
     render(<Board />);
-    fireEvent.click(screen.getByRole('switch'));
     fireEvent.click(screen.getByRole('button', { name: 'alpha-dir' }));
     expect(location.hash).toBe('#/workspaces?root=%2Fw%2Falpha');
   });
@@ -142,11 +155,35 @@ describe('Board', () => {
       expect((container.querySelector('.workspaces') as HTMLElement).hidden).toBe(true);
     });
 
-    it('shows the group toggle only on Sessions', () => {
-      render(<Board />);
-      expect(screen.getByRole('switch')).toBeTruthy();
+    it('has a Settings tab that shows the settings screen and hides the others', async () => {
+      const { container } = render(<Board />);
       fireEvent.click(tab('Workspaces'));
-      expect(screen.queryByRole('switch')).toBeNull();
+      await waitFor(() => expect(container.querySelector('.workspaces')).toBeTruthy());
+      fireEvent.click(tab('Settings'));
+      expect(location.hash).toBe('#/settings');
+      expect(screen.getByRole('heading', { name: 'Appearance' })).toBeTruthy();
+      expect((container.querySelector('.main') as HTMLElement).hidden).toBe(true);
+      expect((container.querySelector('.workspaces') as HTMLElement).hidden).toBe(true);
+      fireEvent.click(tab('Sessions'));
+      expect(screen.queryByRole('heading', { name: 'Appearance' })).toBeNull();
+    });
+
+    it('only the tab of the current route is selected', () => {
+      render(<Board />);
+      const selected = () => ['Sessions', 'Workspaces', 'Settings'].filter(n => tab(n).getAttribute('aria-selected') === 'true');
+      expect(selected()).toEqual(['Sessions']);
+      fireEvent.click(tab('Workspaces'));
+      expect(selected()).toEqual(['Workspaces']);
+      fireEvent.click(tab('Settings'));
+      expect(selected()).toEqual(['Settings']);
+    });
+
+    it('the settings are asked for again each time the tab opens', async () => {
+      render(<Board />);
+      fireEvent.click(tab('Settings'));
+      fireEvent.click(tab('Sessions'));
+      fireEvent.click(tab('Settings'));
+      await waitFor(() => expect(vi.mocked(api.fetchSettings)).toHaveBeenCalledTimes(2));
     });
 
     it('the Workspaces tab returns to the last place in it', () => {

@@ -26,7 +26,8 @@ import { Connector } from './connect.js';
 import { WindowCallsRaiser } from './raiser.js';
 import { scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
-import { realProbe, serviceChecks, tmuxFix } from './checks.js';
+import { checkHookScripts, checkHooks, realProbe, serviceChecks, tmuxFix } from './checks.js';
+import { Settings } from './settings.js';
 import { USAGE, usageFor } from './usage.js';
 import { realFetchHealth, runDoctor } from './doctor.js';
 import { ColorMap } from './colors.js';
@@ -107,7 +108,10 @@ async function serve(): Promise<void> {
     launchDeps.pickFolder = macPick(realOsa);
   }
   const launcher = new Launcher({
-    configDirs: config.configDirs, defaultWorkspace: config.defaultWorkspace, home: homedir(), shell: process.env.SHELL,
+    // Read on each use: the Settings tab changes both while the service runs.
+    get configDirs() { return config.configDirs; },
+    get defaultWorkspace() { return config.defaultWorkspace; },
+    home: homedir(), shell: process.env.SHELL,
     node: process.execPath, cli: layout.cliJs, isDir,
   }, launchDeps);
   const jumpDeps = { store, hub, ancestors: proc.ancestors, comm: proc.comm, ttyOf: proc.ttyOf, panes };
@@ -119,7 +123,14 @@ async function serve(): Promise<void> {
       }),
     })
     : makeJump({ ...jumpDeps, raiser: new WindowCallsRaiser() });
-  const history = new History(config.configDirs, homedir(), realHistoryDeps);
+  const history = new History(() => config.configDirs, homedir(), realHistoryDeps);
+  const settings = new Settings({
+    env: process.env, home: homedir(), running: config,
+    isDir: p => isDir(p) === 'dir',
+    hooks: c => checkHooks(c, homedir()),
+    hookScripts: port => checkHookScripts(port, homedir(), layout.assetsDir),
+    onApplied: () => store.refresh(),
+  });
   const running = (): Set<string> => new Set(store.sessionIds());
   const staticDir = layout.webDir;
   // Quit and Remote Control both type a slash command; one at a time per session.
@@ -145,7 +156,7 @@ async function serve(): Promise<void> {
       busy: typing,
     }),
     workspaces: new Workspaces(new Git(realGitRun(findOnPath('git') ?? 'git'))),
-    launcher,
+    launcher, settings,
     health: async () => ({ version: layout.version, node: process.versions.node, checks: await serviceChecks(realProbe()) }),
     resume: {
       list: () => history.list(running()),

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 /** Where the page is. The location hash is the only source of it, so Back and reload work. */
 export type Route =
   | { tab: 'sessions' }
+  | { tab: 'settings' }
   | { tab: 'workspaces'; root?: string; path?: string; dir?: string; line?: number; endLine?: number; view?: 'diff' };
 
 const CHANGE = '0v5rvi5w:route';
@@ -13,6 +14,7 @@ const positive = (s: string | null): number | undefined => {
 };
 
 export function parseHash(hash: string): Route {
+  if (hash === '#/settings') return { tab: 'settings' };
   const m = /^#\/workspaces(?:\?(.*))?$/s.exec(hash);
   if (!m) return { tab: 'sessions' };
   const q = new URLSearchParams(m[1] ?? '');
@@ -35,6 +37,7 @@ export function parseHash(hash: string): Route {
 
 export function formatHash(r: Route): string {
   if (r.tab === 'sessions') return '#/';
+  if (r.tab === 'settings') return '#/settings';
   if (!r.root) return '#/workspaces';
   const q = new URLSearchParams();
   q.set('root', r.root);
