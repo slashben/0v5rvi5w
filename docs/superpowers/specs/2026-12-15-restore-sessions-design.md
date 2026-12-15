@@ -12,7 +12,8 @@ Linux and macOS.
 ## Goals
 
 - The service keeps a list of "sessions to restore": every session that has been open and was not ended on purpose.
-- When the board has no sessions and the list has restorable entries, the page asks whether to restore them.
+- When the board has no sessions and the list has at least one restorable entry, the page asks whether to restore them.
+- Sessions not seen running for 7 days drop off the list, so it does not fill with old sessions.
 - One click restores all of them (each through the existing Resume path), with per-session progress and failures.
 - Ending a session on purpose (Quit in the panel, `/exit`, Ctrl+D) removes it from the list immediately.
 
@@ -76,10 +77,13 @@ Linux and macOS.
 
 ### The list (`packages/service/src/restorelist.ts`, new)
 
-A small persisted set, file `<stateDir>/restore.json`: `{ "sessions": [{ "sessionId": string, "addedAt": number }] }`.
+A small persisted set, file `<stateDir>/restore.json`: `{ "sessions": [{ "sessionId": string, "lastSeenAt": number }] }`.
 Written atomically (write a temp file, rename) on every change. A missing or unreadable file is an empty list.
 
-- **Add:** when a session with a session ID appears in the store (hook or registry), add it if absent.
+- **Add / refresh:** when a session with a session ID appears in the store (hook or registry), add it if absent.
+  While it is in the store, refresh its `lastSeenAt` (at most once a minute per session, to bound writes; my call).
+- **Expire:** entries whose `lastSeenAt` is more than 7 days old are dropped (on load and when the list is read).
+  Ben chose to drop old sessions; 7 days is my call.
 - **Remove:** on a `SessionEnd` hook matched by session ID whose `reason` is anything other than `other`
   (`prompt_input_exit`, `logout`, `clear`, `resume`, …). `/clear` and in-session `/resume` end the old ID and
   start a new one, which is added on its own; the old ID must not come back. A `SessionEnd` with reason `other`
@@ -104,12 +108,16 @@ Restoring itself uses the existing `POST /api/resume` with `{ sessionId, model: 
 ### When the page asks
 
 The board fetches `GET /api/restore` when it loads and whenever its session list becomes empty. If the board
-has no sessions and the response has at least one entry, the restore dialog opens by itself.
+has no sessions and the response has at least one **restorable** entry, the restore dialog opens by itself.
+Entries that are all unrestorable do not open it (they stay on the list until they expire; my call).
+
+The re-check when the board becomes empty during use is intended (Ben's call): closing the window of the last
+open session mid-day brings up the dialog offering that session back.
 
 - Every answer clears the asked-about entries, so the prompt does not return on reload or in another tab:
   - **Restore:** each session restored successfully stays on the list (it is open again, so `GET /api/restore`
     no longer returns it). Unticked and unrestorable sessions are forgotten via `/api/restore/forget`.
-  - **Not now** (and Esc / click outside): all listed sessions are forgotten.
+  - **Not now** (and Esc / click outside): all listed sessions are forgotten, restorable or not.
 - Sessions that **failed** to restore stay on the list (my call), so the next empty board offers them again.
 
 A "Restore…" entry point outside the empty board is out of scope; if a session was already started before the
@@ -138,13 +146,13 @@ board was opened, there is no prompt. (Possible later: a header button whenever 
 
 ## Tests
 
-- List: add on appear (once); remove on `SessionEnd` with `prompt_input_exit`, `clear`, `logout`, `resume`; keep on
+- List: add on appear (once); `lastSeenAt` refreshed while open, throttled; entries older than 7 days dropped; remove on `SessionEnd` with `prompt_input_exit`, `clear`, `logout`, `resume`; keep on
   `SessionEnd` with `other` or no reason; keep when the store drops a dead session; remove on a successful panel
   Quit; persisted and reloaded; missing/corrupt file → empty; atomic write.
 - `GET /api/restore`: running sessions excluded; join with the scan; unknown ID and missing folder marked
   unrestorable with reasons.
 - `POST /api/restore/forget`: refused without control headers; removes only the named IDs.
-- Board: opens the dialog when empty and the list is non-empty; does not when either is false; re-checks when the
+- Board: opens the dialog when empty and at least one entry is restorable; not when the board has sessions, the list is empty, or every entry is unrestorable; re-checks when the
   board becomes empty.
 - Dialog: ticks and disabled rows; Restore calls resume in order and waits for each; per-row status; failure keeps
   the dialog open and the session on the list; Not now forgets all; unticked are forgotten on Restore.
