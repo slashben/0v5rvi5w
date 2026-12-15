@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, Node 22 (`fetch`, `child_process.fork`, `fs.statfs`), `ws` (already a dependency), Preact, vitest + jsdom + `@testing-library/preact`. No new dependency in any `package.json`.
 
-**Spec:** `docs/superpowers/specs/2026-12-15-voice-nemotron-design.md`. The spike it refers to is untracked at `/home/ben/projects/0v5rvi5w/.worktrees/voice-spike/spikes/voice/` (`server.mjs`, `public/index.html`); read it, do not copy files from it.
+**Spec:** `docs/superpowers/specs/2026-12-15-voice-nemotron-design.md`. The spike it refers to is untracked in the worktree `.worktrees/voice-spike`, folder `spikes/voice/` (`server.mjs`, `public/index.html`); read it, do not copy files from it.
 
 ## Global Constraints
 
