@@ -6,6 +6,8 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
 ### Added
 
 - "Restore last sessions?": after a restart, an empty board offers to resume the sessions that were open, all at once. Sessions ended on purpose (Quit, `/exit`) are not offered; sessions not seen for 7 days are forgotten.
@@ -16,6 +18,7 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 ### Known limits
 
 - The Nemotron engine was run in Chrome on Linux x64 only. Firefox, Safari and macOS are untried.
+- Restoring sessions is covered by tests only so far; a real reboot on Linux and macOS is untried.
 
 ### Changed
 
@@ -135,6 +138,7 @@ The first release: a local dashboard for Claude Code sessions, on Linux (GNOME o
 - Open bugs: installer and `doctor` edge cases (#28), and two tests that failed once and passed
   on a rerun (#27).
 
+[0.4.0]: https://github.com/slashben/0v5rvi5w/releases/tag/v0.4.0
 [0.3.0]: https://github.com/slashben/0v5rvi5w/releases/tag/v0.3.0
 [0.2.0]: https://github.com/slashben/0v5rvi5w/releases/tag/v0.2.0
 [0.1.0]: https://github.com/slashben/0v5rvi5w/releases/tag/v0.1.0
