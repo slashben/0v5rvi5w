@@ -4,7 +4,7 @@ import { fetchResumeList, resumeSession } from './api';
 import { timeAgo } from './format';
 
 /** `/home/me/x` shown as `~/x`. */
-function short(path: string, home: string): string {
+export function short(path: string, home: string): string {
   return path === home ? '~' : home && path.startsWith(home + '/') ? '~' + path.slice(home.length) : path;
 }
 /** `~` expanded and trailing slashes removed, so a typed path, the board's path and the transcript's path compare equal. */
@@ -13,7 +13,7 @@ function norm(path: string, home: string): string {
   const full = p === '~' ? home : p.startsWith('~/') ? home + p.slice(1) : p;
   return full.replace(/\/+$/, '') || '/';
 }
-const label = (r: ResumeRow): string => r.name || r.title || '(untitled)';
+export const label = (r: Pick<ResumeRow, 'name' | 'title'>): string => r.name || r.title || '(untitled)';
 
 /** Choose a workspace, then one of its closed sessions, and resume it in a new terminal window. All checks are the service's. */
 export function ResumeSession({ initialCwd, onClose }: { initialCwd?: string; onClose: () => void }) {
