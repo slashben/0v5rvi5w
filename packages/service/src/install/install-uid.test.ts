@@ -16,7 +16,7 @@ it('install and uninstall on Linux never look the user up', async () => {
   try {
     const home = join(root, 'home'); mkdirSync(home);
     const vsix = join(root, 'x.vsix'); writeFileSync(vsix, 'v');
-    const config = { configDirs: [], port: 4999, stateDir: join(home, 'state') };
+    const config = { configDirs: [], port: 4999, stateDir: join(home, 'state'), dataDir: join(root, 'data'), voiceEngine: 'browser' as const };
     const opts = { platform: 'linux' as const, dryRun: true, home, vsixPath: vsix, tmuxPath: null, exec: async () => ({ stdout: '' }), report: async () => [] };
     await expect(install(config, opts)).resolves.toBeInstanceOf(Array);
     await expect(uninstall(config, opts)).resolves.toBeInstanceOf(Array);

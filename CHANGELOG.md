@@ -8,7 +8,13 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 
 ### Added
 
+- An optional second dictation engine, NVIDIA Nemotron, run locally by the service. The new Voice section of the Settings tab adds it on request (a download of about 480 MB onto your machine; neither the speech library nor the model is part of this package), chooses the engine, and removes it. It writes punctuation, is better with technical terms, and makes dictation work in browsers without on-device speech recognition. English only; Linux and macOS, x64 and arm64.
+- Escape ends dictation at once and keeps the text written so far.
 - A Settings tab, next to Sessions and Workspaces. It edits the three entries of `config.json` (default workspace, config folders, port). A changed default workspace or folder list applies at once; the tab says where `0v5rvi5w install` is still needed.
+
+### Known limits
+
+- The Nemotron engine was run in Chrome on Linux x64 only. Firefox, Safari and macOS are untried.
 
 ### Changed
 

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { SaveResult, SettingsView } from '@0v5rvi5w/service/settings';
 import { fetchSettings, saveSettings } from './api';
+import { browserRecognizer } from './dictation';
 import { THEMES, type Theme } from './theme';
+import { VoiceSettings } from './VoiceSettings';
 
 interface Props { theme: Theme; onTheme: (t: Theme) => void; group: boolean; onGroup: (on: boolean) => void }
 /** What is in the fields. The port stays text until it is sent. */
@@ -116,6 +118,7 @@ export function Settings({ theme, onTheme, group, onGroup }: Props) {
           </form>
         )}
       </section>
+      <VoiceSettings browserEngine={browserRecognizer() !== undefined} />
     </div>
   );
 }

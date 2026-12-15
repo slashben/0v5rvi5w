@@ -1192,3 +1192,118 @@ describe('settings routes', () => {
     expect(store.views()[0].state).toBe('idle');
   });
 });
+
+describe('voice routes', () => {
+  const VIEW = { engine: 'browser' as const, nemotron: { state: 'absent' as const } };
+  const OK = { ok: true as const, view: VIEW };
+  const stub = () => ({
+    view: vi.fn(() => VIEW), setEngine: vi.fn((_b: unknown) => OK), add: vi.fn(() => OK),
+    cancel: vi.fn(async () => OK), remove: vi.fn(async () => OK),
+  });
+  const url = (p = '') => `http://127.0.0.1:${port}/api/voice${p}`;
+
+  test('GET /api/voice answers the view to the dashboard page only', async () => {
+    const voice = stub();
+    await start(undefined, undefined, { voice });
+    expect((await fetch(url())).status).toBe(403);
+    expect(voice.view).not.toHaveBeenCalled();
+    const r = await fetch(url(), { headers: { 'x-0v5rvi5w': '1' } });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual(VIEW);
+  });
+
+  test('POST /api/voice/engine passes the body on', async () => {
+    const voice = stub();
+    await start(undefined, undefined, { voice });
+    const r = await fetch(url('/engine'), { method: 'POST', headers: ctl(), body: JSON.stringify({ engine: 'nemotron' }) });
+    expect(await r.json()).toEqual(OK);
+    expect(voice.setEngine).toHaveBeenCalledWith({ engine: 'nemotron' });
+  });
+
+  test.each(['add', 'cancel', 'remove'] as const)('POST /api/voice/%s calls it and answers its result', async what => {
+    const voice = stub();
+    await start(undefined, undefined, { voice });
+    const r = await fetch(url(`/${what}`), { method: 'POST', headers: ctl(), body: '{}' });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual(OK);
+    expect(voice[what]).toHaveBeenCalledTimes(1);
+  });
+
+  const paths = ['engine', 'add', 'cancel', 'remove'] as const;
+  const changes: Array<[string, (h: Record<string, string>) => void]> = [
+    ['no origin', h => { delete h.origin; }],
+    ['another origin', h => { h.origin = 'http://evil.example'; }],
+    ['no x-0v5rvi5w', h => { delete h['x-0v5rvi5w']; }],
+  ];
+  test.each(paths.flatMap(p => changes.map(([n, c]) => [p, n, c] as const)))('POST /api/voice/%s is refused: %s', async (path, _n, change) => {
+    const voice = stub();
+    await start(undefined, undefined, { voice });
+    const headers = ctl();
+    change(headers);
+    const r = await fetch(url(`/${path}`), { method: 'POST', headers, body: '{}' });
+    expect(r.status).toBe(403);
+    for (const f of Object.values(voice)) expect(f).not.toHaveBeenCalled();
+  });
+
+  test('without the voice dep the routes are 404', async () => {
+    await start();
+    expect((await fetch(url(), { headers: { 'x-0v5rvi5w': '1' } })).status).toBe(404);
+    expect((await fetch(url('/add'), { method: 'POST', headers: ctl(), body: '{}' })).status).toBe(404);
+  });
+});
+
+describe('the audio socket upgrade', () => {
+  const upgrade = (path: string, headers: Record<string, string>) => new Promise<string>(resolve => {
+    const r = http.request({ host: '127.0.0.1', port, path, headers: { connection: 'Upgrade', upgrade: 'websocket', ...headers } });
+    r.on('response', res => { res.on('error', () => {}); res.resume(); resolve(`status ${res.statusCode}`); });
+    r.on('upgrade', () => resolve('upgraded'));
+    r.on('error', () => resolve('destroyed'));
+    r.end();
+  });
+  let voice: string[];
+  let ext: string[];
+  const both = () => {
+    voice = []; ext = [];
+    return start(undefined, undefined, {
+      onUpgrade: (r, socket) => { ext.push(r.url ?? ''); socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); },
+      onVoiceUpgrade: (r, socket) => { voice.push(r.url ?? ''); socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); },
+    });
+  };
+
+  test("the dashboard's own page may open it, under either local name", async () => {
+    await both();
+    expect(await upgrade('/api/voice/stream', { origin: `http://127.0.0.1:${port}` })).toBe('status 400');
+    expect(await upgrade('/api/voice/stream', { origin: `http://localhost:${port}` })).toBe('status 400');
+    expect(voice).toEqual(['/api/voice/stream', '/api/voice/stream']);
+    expect(ext).toEqual([]);
+  });
+
+  test.each([
+    ['no origin', {}],
+    ['another site', { origin: 'http://evil.test' }],
+    ['another local port', { origin: 'http://127.0.0.1:1' }],
+    ['https on the same port', { origin: 'https://127.0.0.1:PORT' }],
+    ['a foreign host header', { origin: 'http://127.0.0.1:PORT', host: 'evil.test' }],
+  ] as Array<[string, Record<string, string>]>)('it is refused: %s', async (_n, headers) => {
+    await both();
+    const h = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, v.replace('PORT', String(port))]));
+    expect(await upgrade('/api/voice/stream', h)).toBe('destroyed');
+    expect(voice).toEqual([]);
+    expect(ext).toEqual([]);
+  });
+
+  test('it does not exist without the voice dep, even for the page', async () => {
+    ext = [];
+    await start(undefined, undefined, { onUpgrade: r => { ext.push(r.url ?? ''); } });
+    expect(await upgrade('/api/voice/stream', { origin: `http://127.0.0.1:${port}` })).toBe('destroyed');
+    expect(ext).toEqual([]);
+  });
+
+  test('the extension path keeps its rule: no Origin at all', async () => {
+    await both();
+    expect(await upgrade('/ext', {})).toBe('status 400');
+    expect(await upgrade('/ext', { origin: `http://127.0.0.1:${port}` })).toBe('destroyed');
+    expect(ext).toEqual(['/ext']);
+    expect(voice).toEqual([]);
+  });
+});

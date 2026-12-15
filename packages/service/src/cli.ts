@@ -3,6 +3,7 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
 import { install, uninstall } from './install/install.js';
 import { locate } from './locate.js';
@@ -28,6 +29,11 @@ import { scanRegistry } from './registry.js';
 import { SeenFile } from './seen.js';
 import { checkHookScripts, checkHooks, realProbe, serviceChecks, tmuxFix } from './checks.js';
 import { Settings } from './settings.js';
+import { DecoderHost, realSpawn } from './voice/decoderhost.js';
+import { Installer, realInstallerDeps } from './voice/installer.js';
+import { nativePin } from './voice/pins.js';
+import { VoiceSocket } from './voice/stream.js';
+import { Voice } from './voice/voice.js';
 import { USAGE, usageFor } from './usage.js';
 import { realFetchHealth, runDoctor } from './doctor.js';
 import { ColorMap } from './colors.js';
@@ -131,6 +137,28 @@ async function serve(): Promise<void> {
     hookScripts: port => checkHookScripts(port, homedir(), layout.assetsDir),
     onApplied: () => store.refresh(),
   });
+  // The optional Nemotron dictation engine: downloaded on request, decoded in a child that runs only while used.
+  const voiceDir = join(config.dataDir, 'voice');
+  const decoderJs = fileURLToPath(new URL('./voice/decoder.js', import.meta.url));
+  const nativeName = nativePin(process.platform, process.arch)?.name ?? '';
+  const decoderFor = (dir: string, onLoadFailure?: (reason: string) => void): DecoderHost => new DecoderHost({
+    spawn: realSpawn(process.execPath, decoderJs, dir, nativeName),
+    idleMs: 5 * 60_000, setTimer: setTimeout, clearTimer: clearTimeout, onLoadFailure,
+  });
+  /** Proves that a freshly unpacked engine loads: an empty dictation that must come back. */
+  const loadCheck = (dir: string): Promise<void> => new Promise((resolve, reject) => {
+    const probe = decoderFor(dir);
+    const done = (err?: Error): void => { clearTimeout(timer); probe.stop(); if (err) reject(err); else resolve(); };
+    const timer = setTimeout(() => done(new Error('the model did not load within a minute')), 60_000);
+    probe.open({ onPartial: () => {}, onFinal: () => done(), onFailure: reason => done(new Error(reason)) })!.end();
+  });
+  const installer = new Installer(realInstallerDeps(voiceDir, loadCheck, name => findOnPath(name)));
+  installer.sweep();
+  const decoder = decoderFor(voiceDir, reason => installer.broken(reason));
+  const voice = new Voice({ env: process.env, home: homedir(), running: config, installer, host: decoder });
+  const voiceSocket = new VoiceSocket({
+    host: decoder, state: () => installer.state(), maxMs: 10 * 60_000, setTimer: setTimeout, clearTimer: clearTimeout,
+  });
   const running = (): Set<string> => new Set(store.sessionIds());
   const staticDir = layout.webDir;
   // Quit and Remote Control both type a slash command; one at a time per session.
@@ -156,7 +184,7 @@ async function serve(): Promise<void> {
       busy: typing,
     }),
     workspaces: new Workspaces(new Git(realGitRun(findOnPath('git') ?? 'git'))),
-    launcher, settings,
+    launcher, settings, voice,
     health: async () => ({ version: layout.version, node: process.versions.node, checks: await serviceChecks(realProbe()) }),
     resume: {
       list: () => history.list(running()),
@@ -166,6 +194,7 @@ async function serve(): Promise<void> {
     ancestors: proc.ancestors, comm: proc.comm,
     claudePath: pid => claudePathFor(pid, process.env.PATH, proc.exeOf),
     onUpgrade: (req, socket, head) => hub.handleUpgrade(req, socket, head),
+    onVoiceUpgrade: (req, socket, head) => voiceSocket.handleUpgrade(req, socket, head),
   });
   server.on('error', (err: NodeJS.ErrnoException) => {
     console.error(err.code === 'EADDRINUSE'
@@ -178,6 +207,7 @@ async function serve(): Promise<void> {
   });
   const shutdown = (): void => {
     asks.releaseAll();
+    decoder.stop();
     server.close();
     process.exit(0);
   };

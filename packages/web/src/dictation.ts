@@ -38,7 +38,8 @@ export function failureText(code: string, lang: string): string {
 const QUIET = new Set(['no-speech', 'aborted']);
 
 export interface Handlers {
-  onPhase(p: 'downloading' | 'listening'): void;
+  /** `finishing`: the microphone is off and the last words are still being written (the Nemotron engine only). */
+  onPhase(p: 'downloading' | 'listening' | 'finishing'): void;
   /** Everything recognised so far in this session, trimmed. */
   onText(spoken: string): void;
   /** Called exactly once. */

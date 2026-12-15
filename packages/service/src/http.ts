@@ -21,6 +21,7 @@ import type { SessionView, Store } from './store.js';
 
 import type { Health } from './checks.js';
 import type { Settings } from './settings.js';
+import type { Voice } from './voice/voice.js';
 
 export interface JumpResult { ok: boolean; reason?: string }
 export interface ServerDeps {
@@ -45,8 +46,12 @@ export interface ServerDeps {
   health?: () => Promise<Health>;
   /** The config file's settings, read and saved for the Settings tab; without it the settings routes do not exist. */
   settings?: Pick<Settings, 'view' | 'save'>;
+  /** The dictation engine setting and the optional engine's install actions; without it the voice routes do not exist. */
+  voice?: Pick<Voice, 'view' | 'setEngine' | 'add' | 'cancel' | 'remove'>;
   claudePath?: (pid: number) => string;
   onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
+  /** The audio socket of a dictation, opened by the dashboard's own page. */
+  onVoiceUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
   ancestors?: (pid: number) => number[];
   comm?: (pid: number) => string | undefined;
 }
@@ -61,6 +66,9 @@ const MIME: Record<string, string> = {
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
   '.map': 'application/json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
+
+/** Where the page opens the audio socket of a dictation. */
+export const VOICE_STREAM = '/api/voice/stream';
 
 function hostnameOf(hostHeader: string): string | undefined {
   try { return new URL(`http://${hostHeader}`).hostname; } catch { return undefined; }
@@ -79,10 +87,15 @@ function allowed(req: IncomingMessage): boolean {
   return true;
 }
 
+/** True for a request made by the dashboard's own page: its Origin is this service, under either local name. */
+export function pageOrigin(req: IncomingMessage, port: number): boolean {
+  const origin = req.headers.origin;
+  return origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
+}
+
 /** Control routes: same-origin only, custom header, JSON content type. `port` is the service's own port. */
 export function controlAllowed(req: IncomingMessage, port: number): boolean {
-  const origin = req.headers.origin;
-  if (origin !== `http://127.0.0.1:${port}` && origin !== `http://localhost:${port}`) return false;
+  if (!pageOrigin(req, port)) return false;
   if (req.headers['x-0v5rvi5w'] !== '1') return false;
   const ct = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
   return ct === 'application/json';
@@ -385,6 +398,22 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
       return sendJson(res, 200, deps.settings.save(body));
     }
   }
+  if (deps.voice && rawPath === '/api/voice' && method === 'GET') {
+    if (req.headers['x-0v5rvi5w'] !== '1') { res.writeHead(403).end(); return; }
+    return sendJson(res, 200, deps.voice.view(), true);
+  }
+  if (deps.voice && method === 'POST' && rawPath.startsWith('/api/voice/')) {
+    const what = rawPath.slice('/api/voice/'.length);
+    if (what === 'engine' || what === 'add' || what === 'cancel' || what === 'remove') {
+      // These write the config file, download and delete: same-origin page requests only.
+      if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
+      const raw = await readBody(req);
+      if (what !== 'engine') return sendJson(res, 200, await deps.voice[what]());
+      let body: unknown;
+      if (raw !== 'too-large') { try { body = JSON.parse(raw.toString('utf8')); } catch { body = undefined; } }
+      return sendJson(res, 200, deps.voice.setEngine(body));
+    }
+  }
   if (deps.resume && method === 'GET' && rawPath === '/api/resume/sessions') return sendJson(res, 200, deps.resume.list());
   if (deps.resume && method === 'POST' && rawPath === '/api/resume') {
     // Starts a process: same-origin page requests only.
@@ -429,11 +458,20 @@ export function createServer(deps: ServerDeps): http.Server {
       res.end();
     });
   });
-  if (deps.onUpgrade) {
+  if (deps.onUpgrade || deps.onVoiceUpgrade) {
     server.on('upgrade', (req, socket, head) => {
+      let path: string;
+      try { path = new URL(req.url ?? '/', 'http://localhost').pathname; } catch { path = ''; }
+      if (path === VOICE_STREAM) {
+        // A page cannot add headers to a WebSocket, so the Origin the browser sets is the whole check: only the
+        // dashboard's own page gets in. Scripts, the extension and other sites do not.
+        if (!deps.onVoiceUpgrade || !allowed(req) || !pageOrigin(req, req.socket.localPort ?? 0)) { socket.destroy(); return; }
+        deps.onVoiceUpgrade(req, socket, head);
+        return;
+      }
       // The extension sends no Origin; an upgrade with one comes from a web page.
-      if (!allowed(req) || req.headers.origin !== undefined) { socket.destroy(); return; }
-      deps.onUpgrade!(req, socket, head);
+      if (!deps.onUpgrade || !allowed(req) || req.headers.origin !== undefined) { socket.destroy(); return; }
+      deps.onUpgrade(req, socket, head);
     });
   }
   return server;

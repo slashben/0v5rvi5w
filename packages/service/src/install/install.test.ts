@@ -28,7 +28,7 @@ beforeEach(() => {
   home = join(root, 'home'); cfgA = join(root, 'a'); cfgB = join(root, 'b');
   mkdirSync(home); mkdirSync(cfgA); mkdirSync(cfgB);
   vsix = join(root, 'x.vsix'); writeFileSync(vsix, 'v');
-  config = { configDirs: [cfgA, cfgB, join(root, 'missing')], port: 4999, stateDir: join(home, '.local/state/0v5rvi5w') };
+  config = { configDirs: [cfgA, cfgB, join(root, 'missing')], port: 4999, stateDir: join(home, '.local/state/0v5rvi5w'), dataDir: join(home, '.local/share/0v5rvi5w'), voiceEngine: 'browser' };
   calls = [];
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -340,6 +340,21 @@ describe('uninstall', () => {
     mkdirSync(elsewhere, { recursive: true });
     const actions = await uninstall({ ...config, stateDir: elsewhere }, { dryRun: true, home, exec });
     expect(actions.at(-1)).toBe(`kept ${elsewhere} (workspace colours, seen marks, event log). To delete it: rm -r "${elsewhere}"`);
+  });
+
+  it('names the downloaded voice engine it keeps and how to delete it', async () => {
+    const voice = join(config.dataDir, 'voice');
+    mkdirSync(join(voice, 'model'), { recursive: true });
+    mkdirSync(config.stateDir, { recursive: true });
+    const actions = await uninstall(config, { home, exec });
+    expect(actions.at(-2)).toBe(`kept ${voice} (the downloaded Nemotron voice engine). To delete it: rm -r "${voice}"`);
+    expect(actions.at(-1)).toContain(`kept ${config.stateDir}`);
+    expect(existsSync(join(voice, 'model'))).toBe(true);
+  });
+
+  it('says nothing about a voice engine that was never added', async () => {
+    const actions = await uninstall(config, { home, exec });
+    expect(actions.some(a => a.includes('voice'))).toBe(false);
   });
 
   it('says nothing about a state folder that does not exist', async () => {

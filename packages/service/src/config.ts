@@ -2,8 +2,14 @@ import { readFileSync } from 'node:fs';
 import * as os from 'node:os';
 import { join } from 'node:path';
 
+export type VoiceEngine = 'browser' | 'nemotron';
+
 export interface Config {
   configDirs: string[]; port: number; stateDir: string;
+  /** Where things the service downloads are kept (the optional voice engine). */
+  dataDir: string;
+  /** The dictation engine chosen on the Settings tab. */
+  voiceEngine: VoiceEngine;
   /** The folder the "New session" form starts with. */
   defaultWorkspace?: string;
 }
@@ -17,7 +23,7 @@ export function configFile(env: NodeJS.ProcessEnv = process.env, home: string = 
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): Config {
-  let file: { port?: unknown; configDirs?: unknown; defaultWorkspace?: unknown } = {};
+  let file: { port?: unknown; configDirs?: unknown; defaultWorkspace?: unknown; voiceEngine?: unknown } = {};
   try {
     const raw = JSON.parse(readFileSync(configFile(env, home), 'utf8'));
     if (raw && typeof raw === 'object') file = raw;
@@ -31,6 +37,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, home: string = 
     configDirs: dirs.map(d => expand(d, home)),
     port,
     stateDir: join(env.XDG_STATE_HOME || join(home, '.local', 'state'), '0v5rvi5w'),
+    dataDir: join(env.XDG_DATA_HOME || join(home, '.local', 'share'), '0v5rvi5w'),
+    voiceEngine: file.voiceEngine === 'nemotron' ? 'nemotron' : 'browser',
     ...(typeof file.defaultWorkspace === 'string' && file.defaultWorkspace
       ? { defaultWorkspace: expand(file.defaultWorkspace, home) } : {}),
   };
