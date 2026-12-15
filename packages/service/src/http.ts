@@ -21,6 +21,7 @@ import type { SessionView, Store } from './store.js';
 
 import type { Health } from './checks.js';
 import type { Settings } from './settings.js';
+import type { Voice } from './voice/voice.js';
 
 export interface JumpResult { ok: boolean; reason?: string }
 export interface ServerDeps {
@@ -45,6 +46,8 @@ export interface ServerDeps {
   health?: () => Promise<Health>;
   /** The config file's settings, read and saved for the Settings tab; without it the settings routes do not exist. */
   settings?: Pick<Settings, 'view' | 'save'>;
+  /** The dictation engine setting and the optional engine's install actions; without it the voice routes do not exist. */
+  voice?: Pick<Voice, 'view' | 'setEngine' | 'add' | 'cancel' | 'remove'>;
   claudePath?: (pid: number) => string;
   onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
   ancestors?: (pid: number) => number[];
@@ -383,6 +386,22 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
       let body: unknown;
       if (raw !== 'too-large') { try { body = JSON.parse(raw.toString('utf8')); } catch { body = undefined; } }
       return sendJson(res, 200, deps.settings.save(body));
+    }
+  }
+  if (deps.voice && rawPath === '/api/voice' && method === 'GET') {
+    if (req.headers['x-0v5rvi5w'] !== '1') { res.writeHead(403).end(); return; }
+    return sendJson(res, 200, deps.voice.view(), true);
+  }
+  if (deps.voice && method === 'POST' && rawPath.startsWith('/api/voice/')) {
+    const what = rawPath.slice('/api/voice/'.length);
+    if (what === 'engine' || what === 'add' || what === 'cancel' || what === 'remove') {
+      // These write the config file, download and delete: same-origin page requests only.
+      if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
+      const raw = await readBody(req);
+      if (what !== 'engine') return sendJson(res, 200, await deps.voice[what]());
+      let body: unknown;
+      if (raw !== 'too-large') { try { body = JSON.parse(raw.toString('utf8')); } catch { body = undefined; } }
+      return sendJson(res, 200, deps.voice.setEngine(body));
     }
   }
   if (deps.resume && method === 'GET' && rawPath === '/api/resume/sessions') return sendJson(res, 200, deps.resume.list());
