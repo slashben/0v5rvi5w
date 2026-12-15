@@ -117,7 +117,9 @@ open session mid-day brings up the dialog offering that session back.
 - Every answer clears the asked-about entries, so the prompt does not return on reload or in another tab:
   - **Restore:** each session restored successfully stays on the list (it is open again, so `GET /api/restore`
     no longer returns it). Unticked and unrestorable sessions are forgotten via `/api/restore/forget`.
-  - **Not now** (and Esc / click outside): all listed sessions are forgotten, restorable or not.
+  - **Not now** (and Esc): all listed sessions are forgotten, restorable or not.
+  - **A click outside** only closes the dialog and forgets nothing (the dialog opens unasked; a stray click must not
+    lose the list). It is offered again the next time the board becomes empty or the page loads.
 - Sessions that **failed** to restore stay on the list (my call), so the next empty board offers them again.
 
 A "Restore…" entry point outside the empty board is out of scope; if a session was already started before the
@@ -136,7 +138,7 @@ board was opened, there is no prompt. (Possible later: a header button whenever 
 └─────────────────────────────────────────────────────┘
 ```
 
-- Same modal behaviour as "Resume…" (focus on open, Esc closes = Not now).
+- Same modal behaviour as "Resume…" (focus on open, Esc closes = Not now; a click outside closes without forgetting).
 - Rows: name, else title, else "(untitled)"; the folder with `~`; relative last activity. Restorable rows ticked;
   unrestorable rows unticked, disabled, with their reason.
 - **Restore N** resumes the ticked sessions one after another, newest activity first, each awaited before the next

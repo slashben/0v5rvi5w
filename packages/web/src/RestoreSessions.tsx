@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { RestoreView } from '@0v5rvi5w/service/history';
 import { forgetRestore, resumeSession } from './api';
 import { timeAgo } from './format';
@@ -18,6 +18,9 @@ export function RestoreSessions({ view, onClose }: { view: RestoreView; onClose:
   const [done, setDone] = useState(false);
   // State updates land after the event: a ref keeps a second click in the same tick from starting a second pass.
   const busy = useRef(false);
+  // It opens by itself: focus moves into it so Esc and the keyboard work at once.
+  const dialog = useRef<HTMLDivElement>(null);
+  useEffect(() => { dialog.current?.focus(); }, []);
 
   const notNow = () => {
     if (busy.current) return;
@@ -54,8 +57,9 @@ export function RestoreSessions({ view, onClose }: { view: RestoreView; onClose:
   };
 
   return (
-    <div class="overlay" onMouseDown={e => { if (e.target === e.currentTarget && !done) notNow(); }}>
-      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rst-title"
+    // A click outside only closes: the list is the one record of the sessions, and the dialog opened unasked.
+    <div class="overlay" onMouseDown={e => { if (e.target === e.currentTarget && !running) onClose(); }}>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rst-title" ref={dialog} tabIndex={-1}
         onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); if (done) onClose(); else notNow(); } }}>
         <h2 id="rst-title">Restore last sessions?</h2>
         <p>These sessions were open when they last ran.</p>

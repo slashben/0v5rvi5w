@@ -109,6 +109,18 @@ describe('RestoreSessions', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('takes focus when it opens, so Esc works without clicking into it', () => {
+    show();
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+  });
+
+  it('a click on the backdrop closes without forgetting anything', () => {
+    const { container } = show();
+    fireEvent.mouseDown(container.querySelector('.overlay')!);
+    expect(onClose).toHaveBeenCalled();
+    expect(api.forgetRestore).not.toHaveBeenCalled();
+  });
+
   it('a double click on Restore starts one pass only', async () => {
     show();
     fireEvent.click(restoreBtn());
