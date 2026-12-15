@@ -187,3 +187,39 @@ describe('History.list and find', () => {
     expect(r.ok && r.entry.configDir).toBe(C);
   });
 });
+
+describe('History.restoreRows', () => {
+  const G = '44444444-4444-4444-8444-444444444444';
+  const setup = () => {
+    const files = {
+      [tpath(C, '/w/a', S1)]: { text: transcript('/w/a', [{ type: 'ai-title', aiTitle: 'T'.repeat(250) }, { type: 'custom-title', customTitle: 'named' }, { type: 'last-prompt', lastPrompt: 'p'.repeat(400) }]), mtimeMs: 10 },
+      [tpath(P, '/w/a', S2)]: { text: transcript('/w/a', [{ type: 'last-prompt', lastPrompt: 'newer' }]), mtimeMs: 30 },
+      [tpath(C, '/w/b', S3)]: { text: transcript('/w/b'), mtimeMs: 20 },
+      [tpath(C, '/gone', G)]: { text: transcript('/gone', [{ type: 'ai-title', aiTitle: 'gone title' }, { type: 'last-prompt', lastPrompt: 'x' }]), mtimeMs: 40 },
+    };
+    return new History(() => [C, P], '/h', fakeFs(files).deps);
+  };
+  test('running IDs are left out', () => {
+    const v = setup().restoreRows([S1, S3], new Set([S3]));
+    expect(v.sessions.map(r => r.sessionId)).toEqual([S1]);
+    expect(v.home).toBe('/h');
+  });
+  test('a scanned session with an existing folder is restorable, with its details clipped', () => {
+    const [r] = setup().restoreRows([S1], new Set()).sessions;
+    expect(r).toMatchObject({ sessionId: S1, restorable: true, cwd: '/w/a', configDir: C, name: 'named', lastActive: 10 });
+    expect(r.title).toHaveLength(200);
+    expect(r.lastPrompt).toHaveLength(300);
+    expect(r.reason).toBeUndefined();
+  });
+  test('an ID the scan does not find is unrestorable: session not found', () => {
+    expect(setup().restoreRows(['nope'], new Set()).sessions).toEqual([{ sessionId: 'nope', restorable: false, reason: 'session not found' }]);
+  });
+  test('a session whose folder is missing is unrestorable: folder not found, with its details', () => {
+    const [r] = setup().restoreRows([G], new Set()).sessions;
+    expect(r).toMatchObject({ sessionId: G, restorable: false, reason: 'folder not found', cwd: '/gone', title: 'gone title' });
+  });
+  test('restorable first, then newest activity first', () => {
+    const v = setup().restoreRows(['nope', S1, G, S3, S2], new Set());
+    expect(v.sessions.map(r => r.sessionId)).toEqual([S2, S3, S1, G, 'nope']);
+  });
+});
