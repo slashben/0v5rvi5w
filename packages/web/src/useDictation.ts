@@ -4,7 +4,7 @@ import { browserRecognizer, listen, type RecognizerClass } from './dictation';
 /** How long a stopped recogniser gets to deliver its last words and end. */
 const STOP_WAIT_MS = 1000;
 
-export type DictationState = 'unsupported' | 'ready' | 'downloading' | 'listening';
+export type DictationState = 'unsupported' | 'ready' | 'downloading' | 'listening' | 'finishing';
 
 /**
  * Speech to text, recognised on the device. `onText` gets everything said since `start()`, again each time the
@@ -18,7 +18,7 @@ export function useDictation(o: {
   lang?: string;
 }): { state: DictationState; start(): void; stop(): void; cancel(): void } {
   const Rec = useMemo(() => o.Rec ?? browserRecognizer(), [o.Rec]);
-  const [phase, setPhase] = useState<'ready' | 'downloading' | 'listening'>('ready');
+  const [phase, setPhase] = useState<'ready' | 'downloading' | 'listening' | 'finishing'>('ready');
   const session = useRef<{ stop(): void } | undefined>();
   const cb = useRef(o);
   cb.current = o;
