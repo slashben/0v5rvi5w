@@ -381,8 +381,9 @@ Dictation has two engines. Both recognise speech on your machine; neither sends 
 - **Browser (on-device)**, the default: the browser's own speech recognition. Nothing to install. Chrome or
   Edge 139 or later only, and the text has no punctuation.
 - **Nemotron**, optional: NVIDIA's Nemotron streaming model, run by the dashboard's service. It writes
-  punctuation and capitals, is better with technical terms, and works in any browser that can use a
-  microphone. English only.
+  punctuation and capitals, is better with technical terms, and does not depend on the browser's own
+  speech recognition. English only. It has been run in Chrome on Linux x64 only so far; other browsers
+  and macOS are untried.
 
 The Voice section of the Settings tab chooses the engine and adds Nemotron. The choice is saved as
 `voiceEngine` (`"browser"` or `"nemotron"`) in `config.json` and applies at once. If the chosen engine cannot

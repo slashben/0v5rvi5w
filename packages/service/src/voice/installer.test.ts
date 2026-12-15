@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Installer, type InstallerDeps } from './installer.js';
+import { freeBytes, Installer, type InstallerDeps } from './installer.js';
 import type { Pin } from './pins.js';
 
 let root: string;
@@ -192,4 +192,32 @@ test('sweep deletes a leftover partial folder and leaves the installed one', asy
   i.sweep();
   expect(existsSync(dir + '.partial')).toBe(false);
   expect(i.state().state).toBe('installed');
+});
+
+test('a re-add that fails says so next to the reason the engine does not load', async () => {
+  const d = deps();
+  const i = new Installer(d);
+  i.add();
+  await i.settled();
+  i.broken('tokens.txt is missing');
+  d.download = async () => { throw new Error('checksum mismatch for model'); };
+  i.add();
+  await i.settled();
+  expect(i.state()).toEqual({
+    state: 'failed', installed: true,
+    reason: 'installed, but it could not be loaded: tokens.txt is missing. Adding it again failed: checksum mismatch for model',
+  });
+  d.freeBytes = () => 1e9;
+  i.add();
+  expect((i.state() as { reason: string }).reason).toContain(`Adding it again failed: needs 1.5 GB of free disk space in ${root}`);
+});
+
+test('free space is read where Node can, and not required where it cannot', () => {
+  expect(freeBytes(join(root, 'not', 'there', 'yet'))).toBeGreaterThan(0);
+  expect(freeBytes(root, null)).toBe(Infinity); // Node before 18.15 has no statfs
+});
+
+test('the module asks for nothing Node 18.0 lacks at load time', () => {
+  const src = readFileSync(new URL('./installer.ts', import.meta.url), 'utf8');
+  expect(src).not.toMatch(/import \{[^}]*statfsSync[^}]*\} from 'node:fs'/);
 });

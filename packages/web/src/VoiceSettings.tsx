@@ -17,13 +17,8 @@ export function VoiceSettings({ browserEngine }: { browserEngine: boolean }) {
   const view = useVoice();
   const [refusal, setRefusal] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const isAdding = view?.nemotron.state === 'adding';
-  // The service does the download; the page only looks.
-  useEffect(() => {
-    if (!isAdding) return;
-    const t = setInterval(() => { void refreshVoice(); }, 1000);
-    return () => clearInterval(t);
-  }, [isAdding]);
+  // What the page learned earlier may be old: another tab, or an engine that stopped loading since.
+  useEffect(() => { void refreshVoice(); }, []);
 
   const run = async (action: () => Promise<VoiceResult>): Promise<void> => {
     if (busy) return;

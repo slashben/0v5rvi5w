@@ -163,6 +163,14 @@ describe('VoiceSettings', () => {
     expect(screen.queryByText(/using/)).toBeNull();
   });
 
+  it('opening the section asks the service again, whatever the page already believed', async () => {
+    api.setVoice(view(INSTALLED)); // what a prompt box learned earlier
+    served = view({ state: 'failed', reason: 'installed, but it could not be loaded: tokens.txt is missing', installed: true });
+    render(<VoiceSettings browserEngine />);
+    await waitFor(() => expect(screen.getByText('installed, but it could not be loaded: tokens.txt is missing')).toBeTruthy());
+    expect(screen.queryByText('installed, 700 MB')).toBeNull();
+  });
+
   it('says when the service cannot be asked, and retries', async () => {
     await open(undefined);
     expect(screen.getByText(/Service unreachable/)).toBeTruthy();

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
+import * as fs from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { download } from './net.js';
 import { LIBRARY, LIBRARY_VERSION, MODEL, MODEL_NAME, nativePin } from './pins.js';
@@ -58,7 +59,11 @@ export class Installer {
     if (!nativePin(platform, arch)) return { state: 'unsupported', platform: `${platform} ${arch}` };
     if (this.adding) return { state: 'adding', ...this.adding };
     if (this.installed()) {
-      if (this.brokenReason !== undefined) return { state: 'failed', reason: `installed, but it could not be loaded: ${this.brokenReason}`, installed: true };
+      if (this.brokenReason !== undefined) {
+        // A re-add that failed left the old folder in place: both reasons are the user's to see.
+        const again = this.failure !== undefined ? `. Adding it again failed: ${this.failure}` : '';
+        return { state: 'failed', reason: `installed, but it could not be loaded: ${this.brokenReason}${again}`, installed: true };
+      }
       this.bytes ??= sizeOf(dir);
       return { state: 'installed', bytes: this.bytes };
     }
@@ -143,6 +148,18 @@ export class Installer {
   settled(): Promise<void> { return this.run; }
 }
 
+/**
+ * Free bytes on the disk that holds `dir`, or of its nearest folder that exists. Node before 18.15 cannot say;
+ * there the check is skipped (and `statfsSync` is not imported by name, which would stop every command at load).
+ */
+export function freeBytes(dir: string, statfs: typeof fs.statfsSync | null = fs.statfsSync ?? null): number {
+  if (typeof statfs !== 'function') return Infinity;
+  let at = dir;
+  while (!existsSync(at) && dirname(at) !== at) at = dirname(at);
+  const s = statfs(at);
+  return s.bavail * s.bsize;
+}
+
 const run = (cmd: string, args: string[]): Promise<void> => new Promise((resolve, reject) => {
   execFile(cmd, args, { maxBuffer: 1 << 20 }, (err, _out, stderr) => {
     if (!err) return resolve();
@@ -163,11 +180,6 @@ export function realInstallerDeps(
     ]),
     // GNU tar hands bzip2 archives to the bzip2 program; the tar on macOS unpacks them itself.
     missingTool: () => (!find('tar') ? 'tar is not installed' : platform === 'linux' && !find('bzip2') ? 'bzip2 is not installed' : undefined),
-    freeBytes: d => {
-      let at = d;
-      while (!existsSync(at) && dirname(at) !== at) at = dirname(at);
-      const s = statfsSync(at);
-      return s.bavail * s.bsize;
-    },
+    freeBytes: d => freeBytes(d),
   };
 }

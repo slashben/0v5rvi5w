@@ -4,7 +4,7 @@ import { canCapture } from './capture';
 import { browserRecognizer, listen, type Handlers, type RecognizerClass } from './dictation';
 import { pickEngine } from './engine';
 import { listenNemotron } from './nemotron';
-import { useVoice } from './voiceApi';
+import { refreshVoice, useVoice } from './voiceApi';
 
 /** How long a stopped recogniser gets to deliver its last words and end. */
 const STOP_WAIT_MS = 1000;
@@ -51,6 +51,8 @@ export function useDictation(o: {
     if (s.engine === 'browser') setTimeout(() => { if (session.current === s) cancel(); }, STOP_WAIT_MS);
   };
   const start = () => {
+    // A page that could not ask the service when it opened asks again: this dictation is not held up for it.
+    if (voice === null) void refreshVoice();
     if (!pick.engine || session.current) return;
     const engine = pick.engine;
     // Shown as listening from the first moment: getting ready takes a moment and has no state of its own.
@@ -61,6 +63,8 @@ export function useDictation(o: {
       onEnd: failure => {
         if (session.current === s) { session.current = undefined; setPhase('ready'); }
         if (failure) cb.current.onFailure(failure);
+        // The engine may have stopped loading or been removed: the next dictation goes by what the service says now.
+        if (failure && engine === 'nemotron') void refreshVoice();
       },
     };
     // The session is in place before the engine starts: an engine may report from inside its own start.

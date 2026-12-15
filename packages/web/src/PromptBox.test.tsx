@@ -669,4 +669,29 @@ describe('PromptBox dictation with the Nemotron engine', () => {
     await waitFor(() => expect(screen.getByText('Dictation is already in use in another tab')).toBeTruthy());
     expect(box().readOnly).toBe(false);
   });
+
+  it('after Nemotron fails the page asks the service again, and falls back when it no longer loads', async () => {
+    show({ engine: 'nemotron', nemotron: INSTALLED });
+    const broken = { engine: 'nemotron', nemotron: { state: 'failed', reason: 'installed, but it could not be loaded: x', installed: true } };
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => broken })));
+    fireEvent.click(mic());
+    nemo.h!.onEnd('x');
+    await waitFor(() => expect(mic().title).toBe('Dictate (or hold Space) — using the browser engine'));
+    fireEvent.click(mic());
+    await waitFor(() => expect(FakeRecognizer.last?.started).toBe(true));
+    expect(nemo.starts).toBe(1);
+  });
+
+  it('a page that could not ask the service at first asks again when dictation starts', async () => {
+    show(null);
+    const fetched = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ engine: 'nemotron', nemotron: INSTALLED }) }));
+    vi.stubGlobal('fetch', fetched);
+    fireEvent.click(mic()); // this one still goes to the browser engine
+    await waitFor(() => expect(FakeRecognizer.last?.started).toBe(true));
+    expect(fetched).toHaveBeenCalledTimes(1);
+    FakeRecognizer.last!.end();
+    await waitFor(() => expect(mic().getAttribute('aria-pressed')).toBe('false'));
+    fireEvent.click(mic());
+    expect(nemo.starts).toBe(1);
+  });
 });

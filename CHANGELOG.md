@@ -12,6 +12,10 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 - Escape ends dictation at once and keeps the text written so far.
 - A Settings tab, next to Sessions and Workspaces. It edits the three entries of `config.json` (default workspace, config folders, port). A changed default workspace or folder list applies at once; the tab says where `0v5rvi5w install` is still needed.
 
+### Known limits
+
+- The Nemotron engine was run in Chrome on Linux x64 only. Firefox, Safari and macOS are untried.
+
 ### Changed
 
 - The theme choice and "group by workspace" moved from the top bar to the Settings tab. Stored choices are kept.

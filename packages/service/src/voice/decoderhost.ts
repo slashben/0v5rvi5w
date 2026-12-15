@@ -5,10 +5,16 @@ export interface Child {
   send(m: unknown): void;
   on(ev: 'message', h: (m: any) => void): void;
   on(ev: 'exit', h: () => void): void;
+  /** The child could not be started, or its channel broke. Without a listener Node would end the service. */
+  on(ev: 'error', h: (err: Error) => void): void;
   kill(): void;
 }
 export interface Session { audio(pcm: Float32Array): void; end(): void; drop(): void }
 export interface SessionEvents { onPartial(text: string): void; onFinal(text: string): void; onFailure(reason: string): void }
+
+const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).split('\n')[0];
+/** A child whose channel has closed refuses the message; its exit or error is on the way and says the rest. */
+function send(live: Live, m: unknown): void { try { live.child.send(m); } catch { /* see above */ } }
 
 interface Live { child: Child; ready: boolean; /** Drops the child has not acknowledged yet: what it says until then is about an old session. */ stale: number }
 
@@ -31,11 +37,17 @@ export class DecoderHost {
   open(ev: SessionEvents): Session | undefined {
     if (this.session) return undefined;
     if (this.idle !== undefined) { this.deps.clearTimer(this.idle); this.idle = undefined; }
+    let live: Live;
+    try { live = this.live ??= this.start(); } catch (err) {
+      // Said a moment later, so that the caller has its session in hand when the failure arrives.
+      const reason = reasonOf(err);
+      queueMicrotask(() => { this.deps.onLoadFailure?.(reason); ev.onFailure(reason); });
+      return { audio: () => {}, end: () => {}, drop: () => {} };
+    }
     const mine = this.session = { ev, held: [] as unknown[] };
-    const live = this.live ??= this.start();
     const say = (m: unknown): void => {
       if (this.session !== mine || this.live !== live) return;
-      if (live.ready) live.child.send(m); else mine.held.push(m);
+      if (live.ready) send(live, m); else mine.held.push(m);
     };
     say({ t: 'open' });
     return {
@@ -44,7 +56,7 @@ export class DecoderHost {
       drop: () => {
         if (this.session !== mine) return;
         // A child that never heard of this session has nothing to discard.
-        if (live.ready && this.live === live) { live.stale += 1; live.child.send({ t: 'drop' }); }
+        if (live.ready && this.live === live) { live.stale += 1; send(live, { t: 'drop' }); }
         this.release();
       },
     };
@@ -67,7 +79,7 @@ export class DecoderHost {
       if (m?.t === 'ready') {
         live.ready = true;
         const s = this.session;
-        if (s) { for (const h of s.held) live.child.send(h); s.held = []; }
+        if (s) { for (const h of s.held) send(live, h); s.held = []; }
         return;
       }
       if (m?.t === 'fault') { fault = String(m.reason); return; }
@@ -76,15 +88,18 @@ export class DecoderHost {
       if (m?.t === 'partial') this.session.ev.onPartial(String(m.text));
       else if (m?.t === 'final') { const s = this.session; this.release(); s.ev.onFinal(String(m.text)); }
     });
-    live.child.on('exit', () => {
+    /** The child is gone, by exit or by error, whichever is heard first. */
+    const gone = (why?: string): void => {
       if (this.live !== live) return;
       this.live = undefined;
       if (this.idle !== undefined) { this.deps.clearTimer(this.idle); this.idle = undefined; }
       if (live.ready) { this.fail('Nemotron stopped unexpectedly'); return; }
-      const reason = fault ?? 'Nemotron could not be started';
+      const reason = fault ?? why ?? 'Nemotron could not be started';
       this.deps.onLoadFailure?.(reason);
       this.fail(reason);
-    });
+    };
+    live.child.on('exit', () => gone());
+    live.child.on('error', err => { gone(reasonOf(err)); try { live.child.kill(); } catch { /* never started */ } });
     return live;
   }
 

@@ -36,7 +36,15 @@ let asking: Promise<void> | undefined;
 const listeners = new Set<() => void>();
 const tell = (): void => { for (const l of [...listeners]) l(); };
 
-export function setVoice(v: VoiceView | null): void { current = v; tell(); }
+let poll: ReturnType<typeof setTimeout> | undefined;
+export function setVoice(v: VoiceView | null): void {
+  current = v;
+  // The service does the adding; the page looks again each second until it is over, whichever tab is showing.
+  clearTimeout(poll);
+  poll = v?.nemotron.state === 'adding' ? setTimeout(() => { void refreshVoice(); }, 1000) : undefined;
+  tell();
+}
+export const currentVoice = (): VoiceView | null | undefined => current;
 export function refreshVoice(): Promise<void> {
   asking ??= fetchVoice().then(v => { asking = undefined; setVoice(v ?? null); });
   return asking;
@@ -52,4 +60,4 @@ export function useVoice(): VoiceView | null | undefined {
   }, []);
   return current;
 }
-export function resetVoiceForTests(): void { current = undefined; asking = undefined; listeners.clear(); }
+export function resetVoiceForTests(): void { current = undefined; asking = undefined; listeners.clear(); clearTimeout(poll); poll = undefined; }
