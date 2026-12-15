@@ -9,7 +9,8 @@ import { claudePathFor, type Commands } from './commands.js';
 import type { Config } from './config.js';
 import type { Control } from './control.js';
 import type { Launcher } from './launch.js';
-import type { ResumeList } from './history.js';
+import type { ResumeList, RestoreView } from './history.js';
+import type { RestoreList } from './restorelist.js';
 import { ancestors as realAncestors, comm as realComm } from './proctree.js';
 import { logEvent } from './spool.js';
 import { cleanPrompt, MAX_PROMPT } from './tmux.js';
@@ -41,6 +42,8 @@ export interface ServerDeps {
   launcher?: Pick<Launcher, 'options' | 'launch' | 'browse'>;
   /** Lists closed sessions and resumes one in a terminal window; without it the resume routes do not exist. */
   resume?: { list(): ResumeList; resume(body: unknown): Promise<JumpResult> };
+  /** Sessions to offer after a restart; without it the restore routes do not exist. */
+  restore?: { list: Pick<RestoreList, 'ended' | 'remove' | 'entries'>; view(ids: string[]): RestoreView };
   /** The service's own view of its dependencies, computed per request; `doctor` compares it with the shell's. */
   health?: () => Promise<Health>;
   /** The config file's settings, read and saved for the Settings tab; without it the settings routes do not exist. */
@@ -105,7 +108,7 @@ function blocking(p: HookPayload): boolean {
  * (unknown session) are dropped instead of landing on the session that started it.
  */
 export function applyHook(
-  deps: Pick<ServerDeps, 'store' | 'config' | 'ancestors' | 'comm' | 'asks'>, p: HookPayload, at: number, ppid?: number,
+  deps: Pick<ServerDeps, 'store' | 'config' | 'ancestors' | 'comm' | 'asks' | 'restore'>, p: HookPayload, at: number, ppid?: number,
 ): string | undefined {
   let pid: number | undefined;
   if (ppid !== undefined) {
@@ -118,6 +121,8 @@ export function applyHook(
   // Every blocking event opens a dialog of its own, held or not: an earlier panel answer no longer covers it.
   if (key !== undefined && blocking(p)) deps.asks?.noteBlocking(key);
   deps.store.hook(p, at, pid);
+  // Keyed on the payload, not the store: the store may have dropped the session already.
+  if (p.hook_event_name === 'SessionEnd') deps.restore?.list.ended(p.session_id, p.reason);
   logEvent(join(deps.config.stateDir, 'events.jsonl'), p, at);
   if (key !== undefined) deps.asks?.onHook(key, p);
   return key;
@@ -321,7 +326,10 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
     if (m[2] === 'quit' && method === 'POST') {
       if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
       // Answers only when the sequence is over; it runs to the end even if the page goes away first.
+      // The ID is read first: the store forgets the session while it quits.
+      const sessionId = deps.store.entry(key)?.sessionId;
       const r: JumpResult = deps.quitter ? await deps.quitter.quit(key) : { ok: false, reason: 'no control route for this session' };
+      if (r.ok && sessionId) deps.restore?.list.remove([sessionId]);
       if (res.destroyed || res.writableEnded) return;
       return sendJson(res, 200, r);
     }
@@ -384,6 +392,19 @@ async function route(deps: ServerDeps, req: IncomingMessage, res: http.ServerRes
       if (raw !== 'too-large') { try { body = JSON.parse(raw.toString('utf8')); } catch { body = undefined; } }
       return sendJson(res, 200, deps.settings.save(body));
     }
+  }
+  if (deps.restore && method === 'GET' && rawPath === '/api/restore') {
+    return sendJson(res, 200, deps.restore.view(deps.restore.list.entries().map(e => e.sessionId)));
+  }
+  if (deps.restore && method === 'POST' && rawPath === '/api/restore/forget') {
+    if (!controlAllowed(req, req.socket.localPort ?? 0)) { res.writeHead(403).end(); return; }
+    const raw = await readBody(req);
+    let body: unknown;
+    if (raw !== 'too-large') { try { body = JSON.parse(raw.toString('utf8')); } catch { body = undefined; } }
+    const ids = (body as { sessionIds?: unknown } | undefined)?.sessionIds;
+    if (!Array.isArray(ids)) return sendJson(res, 200, { ok: false, reason: 'bad request' });
+    deps.restore.list.remove(ids.filter((x): x is string => typeof x === 'string'));
+    return sendJson(res, 200, { ok: true });
   }
   if (deps.resume && method === 'GET' && rawPath === '/api/resume/sessions') return sendJson(res, 200, deps.resume.list());
   if (deps.resume && method === 'POST' && rawPath === '/api/resume') {

@@ -37,6 +37,7 @@ import { sessionFocused } from './terminal.js';
 import { makeTick, panesDue, panesWatched } from './tick.js';
 import { TmuxPanes } from './tmux.js';
 import { resolveTmux } from './tmuxpath.js';
+import { RestoreList, SEEN_REFRESH_MS } from './restorelist.js';
 import { Workspaces } from './workspaces.js';
 import { findOnPath, planWrap, shouldWrap } from './wrap.js';
 
@@ -67,10 +68,18 @@ async function serve(): Promise<void> {
   });
   control = new Control({ store, panes, tmuxPath, hub, ancestors: proc.ancestors, ttyOf: proc.ttyOf, comm: proc.comm });
   asks.onChange(() => store.touch());
+  // Sessions to offer after a restart: every open session is recorded on each store change, before the first scan.
+  const restoreList = new RestoreList(join(config.stateDir, 'restore.json'), Date.now);
+  store.onChange(() => restoreList.observe(store.sessionIds()));
+  // The store reports only visible changes; an idle session must still count as seen.
+  setInterval(() => restoreList.observe(store.sessionIds()), SEEN_REFRESH_MS).unref();
+  const history = new History(() => config.configDirs, homedir(), realHistoryDeps);
+  const running = (): Set<string> => new Set(store.sessionIds());
+  const restore = { list: restoreList, view: (ids: string[]) => history.restoreRows(ids, running()) };
   await Promise.all([panes.refresh(), proc.refresh()]);
   store.refresh();
   const drainSpool = (): void => {
-    drainSpoolIfPending(join(config.stateDir, 'spool.jsonl'), (p, at) => applyHook({ store, config, asks }, p, at));
+    drainSpoolIfPending(join(config.stateDir, 'spool.jsonl'), (p, at) => applyHook({ store, config, asks, restore }, p, at));
   };
   drainSpool();
 
@@ -123,7 +132,6 @@ async function serve(): Promise<void> {
       }),
     })
     : makeJump({ ...jumpDeps, raiser: new WindowCallsRaiser() });
-  const history = new History(() => config.configDirs, homedir(), realHistoryDeps);
   const settings = new Settings({
     env: process.env, home: homedir(), running: config,
     isDir: p => isDir(p) === 'dir',
@@ -131,7 +139,6 @@ async function serve(): Promise<void> {
     hookScripts: port => checkHookScripts(port, homedir(), layout.assetsDir),
     onApplied: () => store.refresh(),
   });
-  const running = (): Set<string> => new Set(store.sessionIds());
   const staticDir = layout.webDir;
   // Quit and Remote Control both type a slash command; one at a time per session.
   const typing = new Set<string>();
@@ -156,7 +163,7 @@ async function serve(): Promise<void> {
       busy: typing,
     }),
     workspaces: new Workspaces(new Git(realGitRun(findOnPath('git') ?? 'git'))),
-    launcher, settings,
+    launcher, settings, restore,
     health: async () => ({ version: layout.version, node: process.versions.node, checks: await serviceChecks(realProbe()) }),
     resume: {
       list: () => history.list(running()),

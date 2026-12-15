@@ -1192,3 +1192,78 @@ describe('settings routes', () => {
     expect(store.views()[0].state).toBe('idle');
   });
 });
+
+describe('restore routes', () => {
+  type R = NonNullable<Parameters<typeof createServer>[0]['restore']>;
+  let calls: { ended: [string, unknown][]; remove: string[][]; viewed: string[][] };
+  const view = { sessions: [{ sessionId: 'a', restorable: true }], home: '/h' };
+  function fake(): R {
+    calls = { ended: [], remove: [], viewed: [] };
+    return {
+      list: {
+        ended: (id, reason) => { calls.ended.push([id, reason]); },
+        remove: ids => { calls.remove.push(ids); },
+        entries: () => [{ sessionId: 'a', lastSeenAt: 1 }, { sessionId: 'b', lastSeenAt: 2 }],
+      },
+      view: ids => { calls.viewed.push(ids); return view; },
+    };
+  }
+  const ctl = () => ({ origin: `http://127.0.0.1:${port}`, 'x-0v5rvi5w': '1', 'content-type': 'application/json' });
+
+  test("GET /api/restore returns the view of the list's IDs", async () => {
+    await start(undefined, undefined, { restore: fake() });
+    const r = await req('GET', '/api/restore');
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual(view);
+    expect(calls.viewed).toEqual([['a', 'b']]);
+  });
+  test('POST /api/restore/forget is refused without control headers', async () => {
+    await start(undefined, undefined, { restore: fake() });
+    const r = await req('POST', '/api/restore/forget', { headers: { 'content-type': 'application/json' }, body: '{"sessionIds":["a"]}' });
+    expect(r.status).toBe(403);
+    expect(calls.remove).toEqual([]);
+  });
+  test('POST /api/restore/forget removes the posted string IDs', async () => {
+    await start(undefined, undefined, { restore: fake() });
+    const r = await req('POST', '/api/restore/forget', { headers: ctl(), body: JSON.stringify({ sessionIds: ['a', 7, 'b'] }) });
+    expect(JSON.parse(r.body)).toEqual({ ok: true });
+    expect(calls.remove).toEqual([['a', 'b']]);
+  });
+  test('POST /api/restore/forget with a bad body', async () => {
+    await start(undefined, undefined, { restore: fake() });
+    const r = await req('POST', '/api/restore/forget', { headers: ctl(), body: '{oops' });
+    expect(JSON.parse(r.body)).toEqual({ ok: false, reason: 'bad request' });
+    expect(calls.remove).toEqual([]);
+  });
+  test('without restore deps the routes do not exist', async () => {
+    await start();
+    expect((await req('GET', '/api/restore')).status).toBe(404);
+  });
+  test('a SessionEnd hook calls ended with its session_id and reason, known session or not', async () => {
+    await start(undefined, undefined, { restore: fake() });
+    await post({ session_id: 'unknown-id', hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' });
+    await post({ session_id: 's-11', hook_event_name: 'SessionEnd', reason: 'other' });
+    expect(calls.ended).toEqual([['unknown-id', 'prompt_input_exit'], ['s-11', 'other']]);
+  });
+  test('other hooks do not call ended', async () => {
+    await start(undefined, undefined, { restore: fake() });
+    await post({ session_id: 's-11', hook_event_name: 'Stop' });
+    expect(calls.ended).toEqual([]);
+  });
+  test("a successful quit removes the session's ID; a failed one does not", async () => {
+    const quit = vi.fn(async (_key: string) => ({ ok: true }) as { ok: boolean; reason?: string });
+    await start(undefined, undefined, { restore: fake(), quitter: { quit } });
+    const key = store.views()[0].key;
+    await req('POST', `/api/sessions/${key}/quit`, { headers: ctl(), body: '{}' });
+    expect(calls.remove).toEqual([['s-11']]);
+    quit.mockResolvedValueOnce({ ok: false, reason: 'already quitting' });
+    await req('POST', `/api/sessions/${key}/quit`, { headers: ctl(), body: '{}' });
+    expect(calls.remove).toEqual([['s-11']]);
+  });
+  test('the ID is read before the quit runs (the store forgets the session during it)', async () => {
+    const quit = vi.fn(async (_key: string) => { entries = []; store.refresh(); return { ok: true }; });
+    await start(undefined, undefined, { restore: fake(), quitter: { quit } });
+    await req('POST', `/api/sessions/${store.views()[0].key}/quit`, { headers: ctl(), body: '{}' });
+    expect(calls.remove).toEqual([['s-11']]);
+  });
+});
