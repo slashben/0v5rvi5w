@@ -8,6 +8,7 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 
 ### Added
 
+- "Restore last sessions?": after a restart, an empty board offers to resume the sessions that were open, all at once. Sessions ended on purpose (Quit, `/exit`) are not offered; sessions not seen for 7 days are forgotten.
 - A Settings tab, next to Sessions and Workspaces. It edits the three entries of `config.json` (default workspace, config folders, port). A changed default workspace or folder list applies at once; the tab says where `0v5rvi5w install` is still needed.
 
 ### Changed
