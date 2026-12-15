@@ -1,8 +1,8 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Check } from './checks.js';
-import { configFile, expand, loadConfig, type Config } from './config.js';
-import { writeAtomic } from './install/servicemanager.js';
+import { expand, loadConfig, type Config } from './config.js';
+import { patchConfigFile } from './configfile.js';
 
 /** The config file's settings as the Settings tab shows and sends them. An empty `defaultWorkspace` means not set. */
 export interface SettingsValues { defaultWorkspace: string; configDirs: string[]; port: number }
@@ -102,28 +102,12 @@ export class Settings {
       return { ok: false, field: 'defaultWorkspace', reason: NO_FOLDER };
     }
 
-    // A config file kept elsewhere behind a link (a dotfiles folder) is written where it really is.
-    let file = configFile(env, home);
-    let mode: number | undefined;
-    try { file = realpathSync(file); mode = statSync(file).mode & 0o777; } catch { /* no file yet */ }
-    let raw: Record<string, unknown> = {};
-    let text: string | undefined;
-    try { text = readFileSync(file, 'utf8'); } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return { ok: false, field: 'file', reason: `config.json could not be read (${(err as Error).message})` };
-    }
-    if (text !== undefined) {
-      let parsed: unknown;
-      try { parsed = JSON.parse(text); } catch { parsed = undefined; }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        return { ok: false, field: 'file', reason: 'config.json is not a JSON object; repair it by hand' };
-      }
-      raw = parsed as Record<string, unknown>;
-    }
-    const next: Record<string, unknown> = { ...raw, port, configDirs: typed.map(t => trim(t.trim())) };
-    if (ws) next.defaultWorkspace = ws; else delete next.defaultWorkspace;
-    try { writeAtomic(file, JSON.stringify(next, null, 2) + '\n', mode); } catch (err) {
-      return { ok: false, field: 'file', reason: `config.json could not be written (${(err as Error).message})` };
-    }
+    const wrote = patchConfigFile(env, home, raw => {
+      raw.port = port;
+      raw.configDirs = typed.map(t => trim(t.trim()));
+      if (ws) raw.defaultWorkspace = ws; else delete raw.defaultWorkspace;
+    });
+    if (!wrote.ok) return { ok: false, field: 'file', reason: wrote.reason };
 
     running.configDirs = dirs;
     if (wsFull !== undefined) running.defaultWorkspace = wsFull; else delete running.defaultWorkspace;

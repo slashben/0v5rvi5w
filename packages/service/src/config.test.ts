@@ -53,3 +53,23 @@ test('defaultWorkspace of the wrong type, or missing, is absent', () => {
   writeCfg({});
   expect(loadConfig({}, home).defaultWorkspace).toBeUndefined();
 });
+
+const withFile = (body: unknown): void => {
+  mkdirSync(join(home, '.config', '0v5rvi5w'), { recursive: true });
+  writeFileSync(join(home, '.config', '0v5rvi5w', 'config.json'), JSON.stringify(body));
+};
+
+test('voiceEngine is browser unless the file says nemotron', () => {
+  expect(loadConfig({}, home).voiceEngine).toBe('browser');
+  withFile({ voiceEngine: 'whisper' });
+  expect(loadConfig({}, home).voiceEngine).toBe('browser');
+  withFile({ voiceEngine: 7 });
+  expect(loadConfig({}, home).voiceEngine).toBe('browser');
+  withFile({ voiceEngine: 'nemotron' });
+  expect(loadConfig({}, home).voiceEngine).toBe('nemotron');
+});
+
+test('dataDir is under ~/.local/share unless XDG_DATA_HOME is set', () => {
+  expect(loadConfig({}, home).dataDir).toBe(join(home, '.local', 'share', '0v5rvi5w'));
+  expect(loadConfig({ XDG_DATA_HOME: join(home, 'd') }, home).dataDir).toBe(join(home, 'd', '0v5rvi5w'));
+});
