@@ -18,7 +18,7 @@ All notable changes to 0v5rvi5w are listed here, newest first. The format follow
 ### Known limits
 
 - The Nemotron engine was run in Chrome on Linux x64 only. Firefox, Safari and macOS are untried.
-- Restoring sessions is covered by tests only so far; a real reboot on Linux and macOS is untried.
+- Restoring sessions was tried after a real reboot on Linux; macOS is untried.
 
 ### Changed
 
