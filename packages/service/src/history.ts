@@ -63,6 +63,12 @@ export interface ResumeRow {
 }
 export interface ResumeWorkspace { cwd: string; lastActive: number; sessions: ResumeRow[] }
 export interface ResumeList { workspaces: ResumeWorkspace[]; models: string[]; home: string }
+/** One session of the restore list, joined with the scan; `reason` only when it cannot be resumed. */
+export interface RestoreRow {
+  sessionId: string; restorable: boolean; reason?: string;
+  cwd?: string; configDir?: string; name?: string; title?: string; lastPrompt?: string; lastActive?: number;
+}
+export interface RestoreView { sessions: RestoreRow[]; home: string }
 export type ResumeTarget = { ok: true; entry: HistoryEntry } | { ok: false; reason: string };
 
 export interface HistoryDeps {
@@ -142,6 +148,27 @@ export class History {
       });
     }
     return { workspaces: [...by.values()], models: [...MODELS], home: this.home };
+  }
+
+  /** The restore list's sessions that are not running, restorable first, then newest activity first. */
+  restoreRows(sessionIds: string[], running: Set<string>): RestoreView {
+    const byId = new Map(this.scan().map(e => [e.sessionId, e]));
+    const rows: RestoreRow[] = [];
+    for (const sessionId of sessionIds) {
+      if (running.has(sessionId)) continue;
+      const e = byId.get(sessionId);
+      if (!e) { rows.push({ sessionId, restorable: false, reason: 'session not found' }); continue; }
+      const restorable = this.deps.isDir(e.cwd) === 'dir';
+      rows.push({
+        sessionId, restorable, ...(restorable ? {} : { reason: 'folder not found' }),
+        cwd: e.cwd, configDir: e.configDir,
+        ...(e.name !== undefined ? { name: clip(e.name, MAX_LABEL) } : {}),
+        ...(e.title !== undefined ? { title: clip(e.title, MAX_LABEL) } : {}),
+        lastPrompt: clip(e.lastPrompt, MAX_PROMPT), lastActive: e.lastActive,
+      });
+    }
+    rows.sort((a, b) => Number(b.restorable) - Number(a.restorable) || (b.lastActive ?? -1) - (a.lastActive ?? -1));
+    return { sessions: rows, home: this.home };
   }
 
   find(sessionId: unknown, running: Set<string>): ResumeTarget {

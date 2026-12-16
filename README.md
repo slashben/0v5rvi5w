@@ -57,7 +57,7 @@ Optional:
 ## Install
 
 ```
-npm install -g https://github.com/slashben/0v5rvi5w/releases/download/v0.3.0/0v5rvi5w-0.3.0.tgz
+npm install -g https://github.com/slashben/0v5rvi5w/releases/download/v0.4.0/0v5rvi5w-0.4.0.tgz
 0v5rvi5w install --dry-run   # preview
 0v5rvi5w install
 ```
@@ -66,7 +66,7 @@ If `npm install -g` fails with a permission error, the global npm folder belongs
 install into your home folder:
 
 ```
-npm install -g --prefix ~/.local https://github.com/slashben/0v5rvi5w/releases/download/v0.3.0/0v5rvi5w-0.3.0.tgz
+npm install -g --prefix ~/.local https://github.com/slashben/0v5rvi5w/releases/download/v0.4.0/0v5rvi5w-0.4.0.tgz
 ```
 
 and make sure `~/.local/bin` is on your PATH, or run the first line with `sudo`. In both cases run
@@ -273,6 +273,13 @@ Claude's title, last activity, config folder and last prompt. It opens in a new 
 way, under the session's own config folder, with the session's own model unless you pick another. Running
 sessions and sessions whose folder no longer exists are not listed.
 
+After a restart, the board offers to bring back the sessions that were open. It remembers every open session
+until you end it on purpose (Quit in the panel, `/exit` or Ctrl+D); a session that is killed, by a shutdown or
+a closed terminal window, stays remembered. Whenever the board is empty and some of those sessions can be
+resumed, "Restore last sessions?" lists them, all ticked. "Restore" resumes the ticked ones one after another,
+each in its own terminal window as "Resume…" does; "Not now" forgets them. Sessions not seen running for 7
+days are forgotten.
+
 Jump selects the terminal tab in VS Code and raises its window. The VS Code window must have a
 folder open, because the window is found by the folder name in its title. For GNOME Terminal it raises
 the window only, not the tab. For macOS see [macOS](#macos). Background sessions have no terminal; use `claude attach <name>`.
@@ -416,6 +423,7 @@ command that deletes it.
 `~/.local/state/0v5rvi5w/` (honors `XDG_STATE_HOME`):
 
 - `seen.json`: per session, when you last saw a finished turn. Survives restarts.
+- `restore.json`: the sessions "Restore last sessions?" offers, with when each was last seen running.
 - `spool.jsonl`: hook events the hook script saved while the service was down; replayed on start (capped at 1 MiB).
 - `events.jsonl`: log of the hook events the service received, for debugging.
 

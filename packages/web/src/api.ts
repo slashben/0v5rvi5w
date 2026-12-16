@@ -2,7 +2,7 @@ import type { Answer, PanelItem } from '@0v5rvi5w/core';
 import type { CommandList } from '@0v5rvi5w/service/commands';
 import type { JumpResult } from '@0v5rvi5w/service/http';
 import type { BrowseResult, LaunchOptions } from '@0v5rvi5w/service/launch';
-import type { ResumeList } from '@0v5rvi5w/service/history';
+import type { ResumeList, RestoreView } from '@0v5rvi5w/service/history';
 import type { SaveResult, SettingsValues, SettingsView } from '@0v5rvi5w/service/settings';
 import type { SessionView } from '@0v5rvi5w/service/store';
 import type { DiffView, FileView, GitSummary, Resolved, TreeEntry } from '@0v5rvi5w/service/workspaces';
@@ -127,6 +127,16 @@ export async function fetchResumeList(): Promise<ResumeList | undefined> {
   }
 }
 
+/** Sessions that were open before the board went empty (a restart); undefined when the service cannot be asked. */
+export async function fetchRestoreList(): Promise<RestoreView | undefined> {
+  try {
+    const r = await fetch('/api/restore');
+    if (!r.ok) return undefined;
+    return (await r.json()) as RestoreView;
+  } catch { return undefined; }
+}
+/** Takes sessions off the restore list, so the page stops offering them. */
+export const forgetRestore = (sessionIds: string[]): Promise<JumpResult> => launchPost<JumpResult>('/api/restore/forget', { sessionIds });
 /** Resumes a closed session in a new terminal window; the service takes its folder and config folder from its own scan. */
 export const resumeSession = (req: { sessionId: string; model: string }): Promise<JumpResult> => launchPost<JumpResult>('/api/resume', req);
 
